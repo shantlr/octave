@@ -251,6 +251,9 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   await expect(storage.getByRole("radio")).toHaveCount(3);
   await expect(row(/^\/data/)).toBeChecked();
   await expect(storage.locator(".disk").nth(1)).toContainText(/System disk~\/\.octave-runner1[.,]2 GB free/);
+  const effect = storage.locator(".storage-effect");
+  await expect(effect.locator("dd").first()).toContainText("New sessions, and Node, Claude Code and Codex as Octave installs them");
+  await expect(effect.locator("dd").last()).toHaveText("Existing sessions with their files, sign-ins, and programs you installed yourself.");
   await shot("disks");
   await row(/Other folder/).check();
   const path = storage.getByRole("textbox", { name: "Folder on Staging" });
@@ -274,7 +277,7 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
 
   await change.click();
   await use.click();
-  await expect(storage.getByRole("status")).toHaveText("New sessions on Staging use /data/octave.");
+  await expect(storage.getByRole("status")).toHaveText("New sessions and agent programs on Staging use /data/octave.");
   await expect(storage).toContainText("/data/octave · 20 GB free");
   await expect(warning).toHaveCount(0);
   expect(await saved()).toBe("/data/octave");
@@ -284,7 +287,7 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   await row(/Other folder/).check();
   await path.fill("/home/sample/work");
   await use.click();
-  await expect(storage.getByRole("status")).toHaveText("New sessions on Staging use /home/sample/work, on the system disk.");
+  await expect(storage.getByRole("status")).toHaveText("New sessions and agent programs on Staging use /home/sample/work, on the system disk.");
   await change.click();
   await expect(row(/Other folder/)).toBeChecked();
   await expect(path).toHaveValue("/home/sample/work");
@@ -302,7 +305,7 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   await again(on("~/.octave-runner", null, 5 * GB - 1, [{ ...system, free: 5 * GB - 1 }, { ...data, free: GB }]));
   await expect(warning).toHaveText(/^Only 4[.,]9 GB left on this disk\.$/);
   await again(on("/data/octave", "/data", null, [system]));
-  await expect(warning).toContainText("/data/octave is not available. Check that its disk is mounted.");
+  await expect(warning).toContainText("/data/octave is not available. Check that its disk is mounted. Agents cannot start until then.");
   await shot("missing");
 });
 
@@ -486,11 +489,27 @@ test("a runner that cannot be set up for agents says why, and a message that sta
     [{ problem: "unsupported", detail: "Needs glibc 2.28 or later" }, "Agents cannot run on the system of this runner, so nothing was sent. (Needs glibc 2.28 or later)"],
     [{ problem: "full" }, "The runner has no room for what its agents need, so nothing was sent. Free up space there and send again."],
     [{ problem: "not-writable" }, "Octave cannot write to its folder on the runner, so nothing was sent. Check its permissions and send again."],
+    [{ problem: "not-mounted", detail: "/data/octave" }, "The storage folder of this runner is not available, so nothing was sent. Check that its disk is mounted and send again. (/data/octave)"],
+    [{ problem: "incomplete", detail: "Claude Code for linux-x64 is missing" }, "Octave could not install the agents completely on the runner, so nothing was sent. Send again to install them once more. (Claude Code for linux-x64 is missing)"],
   ] as const) {
     await change("UPDATE runs SET status = 'failed', failure = 'runner-setup', runner_setup = ? WHERE discussion_id = 'setup'", JSON.stringify(issue));
     await expect(octave.page.getByText(words)).toBeVisible();
     await expect(octave.page.getByRole("button", { name: "Send again" })).toBeVisible();
     await shoot(octave.page, `runner-setup-${issue.problem}`);
+  }
+  // The agent was there and refused. What it said is saved with the run.
+  for (const [name, startError, words] of [
+    ["reason", { reason: "Sandbox required but unavailable: bubblewrap (bwrap) not installed, socat not installed" }, "Sandbox required but unavailable: bubblewrap (bwrap) not installed, socat not installed"],
+    ["output", { reason: "Error: Cannot find module './cli.js'\nNode.js v24.15.0", isOutput: true }, "The agent gave no reason. The last lines of its error output:"],
+    ["none", { reason: null }, "The agent gave no reason."],
+  ] as const) {
+    await change("UPDATE runs SET failure = 'start-failed', runner_setup = NULL, start_error = ? WHERE discussion_id = 'setup'", JSON.stringify(startError));
+    await expect(octave.page.getByText(/did not start/)).toBeVisible();
+    await expect(octave.page.locator(".start-error")).toContainText(words);
+    if (startError.reason !== null) await expect(octave.page.locator(".start-error samp")).toHaveText(startError.reason);
+    await expect(octave.page.getByText("Plan the seat map").first()).toBeVisible();
+    await expect(octave.page.getByRole("button", { name: "Send again" })).toBeVisible();
+    await shoot(octave.page, `start-error-${name}`);
   }
   await change("INSERT INTO steers (id, discussion_id, run_id, text, draft, status, undelivered) SELECT 'returned', discussion_id, id, 'Use this layout', 'Use this layout', 'returned', ? FROM runs WHERE discussion_id = 'setup'", JSON.stringify({ name: "seat-map.png", reason: "missing" }));
   const card = octave.page.getByRole("region", { name: "Message not delivered" });

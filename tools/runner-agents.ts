@@ -72,7 +72,7 @@ export async function runnerAgents({ config, directory, admin }: Fixture, { play
   if (!isEmpty && isCached) admin(`for part in ${parts.join(" ")}; do test ! -d /runtime/$part || { mkdir -p ${systemFolder} && cp -a /runtime/$part ${systemFolder}/; }; done; test ! -d ${systemFolder} || chown -R runner ${systemFolder}`);
   if (!hasAccounts) for (const name of ["claude", "codex"]) put(`${home}/.local/bin/${name}`, accountCli);
   put(`${folder}/bridge.ts`, readFileSync(join(repositoryRoot, "packages/agent-acp/test/steering/bridge.ts"), "utf8"));
-  put(`${folder}/bridge`, `#!/bin/sh\nexec ${systemFolder}/node-${node.version}/bin/node ${folder}/bridge.ts "$@"\n`);
+  put(`${folder}/bridge`, `#!/bin/sh\nfor node in ${systemFolder} /data/octave; do test ! -x $node/node-${node.version}/bin/node || exec $node/node-${node.version}/bin/node ${folder}/bridge.ts "$@"; done\n`);
   for (const name of ["claude", "codex"]) put(`${folder}/home/bin/${name}`, "#!/bin/sh\nexit 1\n");
   const sockets = { "claude-code": `${tunnels}/claude.sock`, codex: `${tunnels}/codex.sock` };
   admin(`id tunnels >/dev/null 2>&1 || { useradd -m -s /bin/sh tunnels && passwd -d tunnels >/dev/null && chmod 755 ${tunnels} && cp -r ${home}/.ssh ${tunnels}/ && chown -R tunnels ${tunnels}; }`);

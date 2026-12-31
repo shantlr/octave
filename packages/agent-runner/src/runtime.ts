@@ -15,6 +15,9 @@ export const runnerNode = {
   },
 };
 
+/** What the installed parts take at least, so that a full disk is noticed before a download. `check-runner-agents.ts install` compares it. */
+const space = { node: 120e6, adapters: 750e6 };
+
 const digestOf = (content: string) => createHash("sha256").update(content).digest("hex");
 
 /** Those that pnpm applies on the Mac, as far as a runner has the package. pnpm names each file after it: `@scope__name@1.0.0.patch`. */
@@ -34,5 +37,5 @@ export async function readRuntime(program: string, lock: string, patches: string
   const files = { runner: await readFile(program, "utf8"), lock: await readFile(lock, "utf8"), patches: "" };
   files.patches = await readPatches(patches, files.lock);
   // A runner never changes installed adapters, so everything that goes into them has to be part of their name.
-  return { manifest: { node: runnerNode, adapters: digestOf(`${files.lock}\0${files.patches}`), runner: digestOf(files.runner) }, files };
+  return { manifest: { node: runnerNode, adapters: digestOf(`${files.lock}\0${files.patches}`), runner: digestOf(files.runner), space }, files };
 }

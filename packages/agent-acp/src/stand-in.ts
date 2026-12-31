@@ -24,8 +24,8 @@ export const outageFile = (home: string, backendId: BackendId) => join(home, `of
 export const reachStandIn = ({ home }: StandIns): Reach => (backendId) => Promise.resolve(!existsSync(outageFile(home, backendId)));
 
 /** Starts the real, pinned adapter with the settings of Octave, above an agent that a test plays. There is no model, network or credential. */
-export function startStandIn({ backendId, packageName, env }: Provider, from: string, cwd: string, { bridge, home, sockets }: StandIns) {
+export function startStandIn({ backendId, packageName, env }: Provider, from: string, cwd: string, { bridge, home, sockets }: StandIns, keepsErrors = false) {
   const command = installedAdapter(packageName, from);
   const program = backendId === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE";
-  return startAdapter({ ...command, env: { ...command.env, ...env, HOME: home, OCTAVE_STEERING_SOCKET: sockets[backendId], [program]: bridge } }, cwd);
+  return startAdapter({ ...command, env: { ...command.env, ...env, HOME: home, OCTAVE_STEERING_SOCKET: sockets[backendId], [program]: bridge } }, cwd, { keepsErrors });
 }

@@ -17,6 +17,7 @@ const notes: Record<View, string> = {
   "other-account": "Use a subscription account. API billing is disabled.",
   "needs-npm": "Install Node.js with npm on the runner, then check again.",
   "install-failed": "Installation failed. Check network access and available disk space.",
+  "storage-missing": "The storage folder of this runner is not available. Check that its disk is mounted.",
   "check-failed": "Account check failed. Check the CLI and try again.",
   missing: "Installation not confirmed. Check again to retry.",
   timeout: "The account check timed out. Check again to retry.",

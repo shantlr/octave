@@ -75,6 +75,8 @@ export interface FakeBehavior {
   onCancel?: (turn: FakeTurn) => void;
   onMode?: () => Promise<boolean>;
   onResume?: () => void;
+  /** Before a new session. Can throw. */
+  onOpen?: () => void;
   /** Uses this model, whatever Octave asks for. */
   forcedModel?: string;
   pools?: { poolId: string; state: string }[];
@@ -99,7 +101,7 @@ export interface FakeTurn {
 }
 
 /** An adapter inside the test, with the real protocol over real bytes, and no process. */
-export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAccount, onPrompt, onSteer, onCancel, onResume, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools, commands }: FakeBehavior = {}) {
+export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAccount, onPrompt, onSteer, onCancel, onResume, onOpen, onMode, forcedModel, pools = [], onQuota, isStuck, carriesTools, commands }: FakeBehavior = {}) {
   const calls: { method: string; params: unknown }[] = [];
   const up = new TransformStream<Uint8Array, Uint8Array>();
   const down = new TransformStream<Uint8Array, Uint8Array>();
@@ -141,7 +143,7 @@ export function fakeAdapter({ identity, identityDelay, accountStatus, refusesAcc
       return { state: "authenticated" };
     })
     .onRequest(methods.agent.session.options, ({ params }) => (log("options", params), { configOptions: options() }))
-    .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), { sessionId: "session-1", configOptions: options(params.configOptions as never), ...offers }))
+    .onRequest(methods.agent.session.new, ({ params }) => (log("new", params), onOpen?.(), { sessionId: "session-1", configOptions: options(params.configOptions as never), ...offers }))
     .onRequest(methods.agent.session.resume, ({ params }) => (log("resume", params), onResume?.(), { configOptions: options(params.configOptions as never), ...offers }))
     .onRequest(methods.agent.session.setConfigOption, async ({ params }) => {
       log("mode", params);

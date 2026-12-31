@@ -67,6 +67,11 @@ export async function agentHost(runners: DiscussionRunners | undefined, place: R
   return host;
 }
 
+/** Asks again for the host, because the setting can have changed since the run began. Nobody waits for it, and the next start does the same. */
+export async function tidyPrograms(runners: DiscussionRunners | undefined, place: RunnerPlace) {
+  await agentHost(runners, place).then((host) => host.tidy?.()).catch(() => {});
+}
+
 /**
  * One run on a runner. The program there is the one that runs agents on this Mac. It keeps a journal, and goes on by itself while
  * the connection is gone. So everything that is sent from here can be sent again, and everything there is read again after a restart.
@@ -357,6 +362,7 @@ export class RemoteRun implements SteerableConnection {
       const wasOpen = this.#state === "open";
       this.#options.db.prepare("UPDATE discussion_launches SET cleaned=1 WHERE connection=?").run(this.#options.id);
       this.#state = "gone";
+      void tidyPrograms(this.#options.runners, this.#options.place);
       // Somebody emptied the runner, and what the agent did last is not known.
       if (wasOpen) this.#options.receive({ type: "disconnected" });
       return;

@@ -256,6 +256,24 @@ test("a runner that cannot be set up ends the run unsent, and says why", async (
   expect(program.started).toEqual([]);
 });
 
+test("an agent that did not start says why, also over the runner", async () => {
+  const { received } = begin();
+  await started();
+  program.finish({ type: "failed", code: "start-failed", startError: { reason: "Sandbox required but unavailable" }, isUnsent: true });
+  await vi.waitFor(() => expect(received).toEqual([{ type: "failed", code: "start-failed", startError: { reason: "Sandbox required but unavailable" }, isUnsent: true, sequence: 1 }]));
+});
+
+test("after a run, the runner removes programs that nobody needs any more", async () => {
+  let tidied = 0;
+  Object.assign(program, { tidy: async () => void tidied++ });
+  const { connection } = begin();
+  await started();
+  program.finish();
+  expect(tidied).toBe(0);
+  connection.close();
+  await vi.waitFor(() => expect(tidied).toBe(1));
+});
+
 test("a start without an answer is asked for, and not repeated", async () => {
   program.onStart = () => {
     program.disconnect();

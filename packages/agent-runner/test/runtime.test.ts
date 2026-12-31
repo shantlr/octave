@@ -9,7 +9,7 @@ import { installedAdapter } from "../../agent-acp/src/adapter.ts";
 import { readRuntime, runnerNode } from "../src/runtime.ts";
 
 const root = join(import.meta.dirname, "../../..");
-const lock = JSON.parse(readFileSync(join(import.meta.dirname, "../runtime/package-lock.json"), "utf8")) as { packages: Record<string, { version?: string; integrity?: string; libc?: string[]; dependencies?: Record<string, string> }> };
+const lock = JSON.parse(readFileSync(join(import.meta.dirname, "../runtime/package-lock.json"), "utf8")) as { packages: Record<string, { version?: string; integrity?: string; libc?: string[]; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; optional?: boolean }> };
 
 test("a runner gets the Node of the app", () => {
   const electron = createRequire(join(root, "apps/desktop/package.json"))("electron") as string;
@@ -36,6 +36,17 @@ test("every package is checked, and only the matching build of an agent is loade
   const builds = packages.filter(([path]) => /claude-agent-sdk-linux-/.test(path));
   expect(builds.length).toBeGreaterThan(0);
   expect(builds.filter(([, { libc }]) => !libc).map(([path]) => path)).toEqual([]);
+});
+
+/** `worker.py` turns these into required packages, so that npm cannot leave one out and still report success. */
+test("both agents have a build for each system of a runner", async () => {
+  for (const name of ["@openai/codex", "@anthropic-ai/claude-agent-sdk"]) for (const arch of ["x64", "arm64"]) {
+    const build = `${name}-linux-${arch}`;
+    expect(lock.packages[`node_modules/${name}`]!.optionalDependencies![build]).toBeTruthy();
+    expect(lock.packages[`node_modules/${build}`]!.optional).toBe(true);
+  }
+  const { manifest } = await runtime();
+  expect(manifest.space!.adapters).toBeGreaterThan(manifest.space!.node);
 });
 
 let folder: string;

@@ -450,7 +450,9 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .queued .choices button { height: 30px; padding: 0 10px; font-size: 13px; }
 .status.outage { display: grid; gap: 2px; }
 .status.outage strong { color: var(--warning); font-weight: 600; }
-.status:has(.uncertain-actions) { flex-wrap: wrap; }
+.status:has(.uncertain-actions, .start-error) { flex-wrap: wrap; }
+.start-error { flex: 0 0 100%; color: var(--sub); overflow-wrap: anywhere; }
+.start-error samp { display: block; margin-top: 4px; padding: 9px 12px; border-radius: 9px; background: var(--bubble); color: var(--ink); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; user-select: text; }
 .uncertain-actions { display: grid; justify-items: start; gap: 4px; flex-basis: 100%; }
 .uncertain-actions code { overflow-wrap: anywhere; color: var(--ink); }
 .undelivered { margin: 0 0 28px; }

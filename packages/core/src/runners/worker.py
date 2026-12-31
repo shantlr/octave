@@ -21,10 +21,12 @@ from contextlib import contextmanager
 from urllib.parse import quote
 
 os.umask(0o077)
-# The worker and the agents stay here. Everything of a session is in its storage folder, which is this one by default.
+# The worker, its locks and its notes about programs stay here. Everything of a session is in its storage folder, and everything
+# large that Octave installs is in the one of the current setting. Both are this one by default.
 home = Path(__file__).resolve().parent
 version = Path(__file__).stem
 root = home
+programs = home
 db = None
 
 schema = """
@@ -75,6 +77,11 @@ def open_storage(folder):
         except sqlite3.OperationalError:
             raise StorageMissing from None
     db.executescript(schema)
+
+
+def available(folder):
+    """Every chosen folder has these records. Without them, its disk is not mounted, and what is there belongs to the disk below."""
+    return folder == home or (folder / "worker.sqlite").is_file()
 
 
 def own_storage():
@@ -577,7 +584,7 @@ def serves(command):
         worker = Path(command[1])
         return worker.suffix == ".py" and worker.resolve().parent == home
     program = next((index for index, part in enumerate(command) if part.endswith(".mjs")), 0)
-    return (program > 0 and Path(command[program]).resolve().parent == home and Path(command[program]).name.startswith("runner-")
+    return (program > 0 and Path(command[program]).resolve().parent in program_folders() and Path(command[program]).name.startswith("runner-")
             and command[program + 1:program + 2] == ["serve"])
 
 
@@ -803,32 +810,84 @@ packages = {"codex": "@openai/codex", "claude": "@anthropic-ai/claude-code"}
 def executable(agent):
     if agent not in packages:
         raise ValueError("Unknown agent")
-    for path in (home / ("cli-" + agent) / "bin" / agent, Path.home() / ".local/bin" / agent):
+    for path in (*(folder / ("cli-" + agent) / "bin" / agent for folder in program_folders()), Path.home() / ".local/bin" / agent):
         if path.is_file() and os.access(path, os.X_OK):
             return str(path)
     return shutil.which(agent)
 
 
+@contextmanager
+def install_lock(agent, wait=True):
+    with open(home / ("install-" + agent), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
 def install_agent(agent):
     # One installer per agent. A disconnected installer cannot expose partial files.
-    with open(home / ("install-" + agent), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with install_lock(agent):
         if executable(agent):
             return None
         if not shutil.which("npm"):
             return "needs-npm"
-        with tempfile.TemporaryDirectory(dir=home) as stage:
-            prefix = Path(stage) / "new"
-            args = ["npm", "install", "--cache", str(Path(stage) / "cache"), "--no-audit", "--no-fund", "--prefix", str(prefix), "-g"]
-            if agent == "codex":
-                args.append("--ignore-scripts")
-            for command in [args + [packages[agent]], [str(prefix / "bin" / agent), "--version"]]:
-                result = subprocess.run(command, cwd=stage, stdin=subprocess.DEVNULL,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150)
-                if result.returncode:
-                    return "install-failed"
-            prefix.rename(home / ("cli-" + agent))
+        try:
+            remember_programs()
+            with staging("cli-" + agent) as stage:
+                prefix = stage / "new"
+                # The agents themselves are optional packages, and the person can have turned those off.
+                args = ["npm", "install", "--cache", str(stage / "cache"), "--no-audit", "--no-fund", "--include=optional", "--prefix", str(prefix), "-g"]
+                if agent == "codex":
+                    args.append("--ignore-scripts")
+                for command in [args + [packages[agent]], [str(prefix / "bin" / agent), "--version"]]:
+                    result = subprocess.run(command, cwd=stage, stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=150)
+                    if result.returncode:
+                        return "install-failed"
+                prefix.rename(programs / ("cli-" + agent))
+        except OSError:
+            return "install-failed"
     return None
+
+
+def bring_agents(unused_check):
+    """Copies what Octave installed for an earlier setting. The old copy goes once nobody runs it, and is of use until then."""
+    for agent in packages:
+        name = "cli-" + agent
+        with install_lock(agent, wait=False) as free:
+            if not free:
+                continue
+            try:
+                folders = [folder for folder in program_folders() if available(folder)]
+                for folder in folders:
+                    delete_tree(folder / ("installing-" + name))
+                    delete_tree(folder / ("removing-" + name))
+                old = [folder / name for folder in folders if folder != programs and (folder / name).is_dir()]
+                if old and not (programs / name).exists():
+                    copy_agent(agent, old[0])
+                for folder in old:
+                    if unused_check(folder):
+                        remove_program(folder)
+            except (OSError, shutil.Error, subprocess.SubprocessError, ProcessInspectionDenied):
+                # Nothing waits for this. The next start tries again.
+                continue
+
+
+def copy_agent(agent, source):
+    size = sum(path.lstat().st_size for path in source.rglob("*"))
+    if free_space(programs) < size + 100 * spare_space:
+        raise OSError("No room")
+    with staging("cli-" + agent) as stage:
+        new = stage / "new"
+        shutil.copytree(source, new, symlinks=True)
+        cli = new / "bin" / agent
+        if new not in cli.resolve().parents:
+            raise OSError("It leads to the old folder")
+        subprocess.run([str(cli), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=True)
+        new.rename(programs / ("cli-" + agent))
 
 
 def codex_subscription(cli):
@@ -889,6 +948,8 @@ def codex_subscription(cli):
 
 
 def setup_agent(agent, install):
+    if not available(programs):
+        return "storage-missing"
     try:
         cli = executable(agent)
         if not cli and install:
@@ -1230,9 +1291,11 @@ def choose_storage(name):
 
 # Agents run in a program of Octave, which is the same one as on the Mac. It needs its own version of Node and of the adapters.
 # Each version has a folder of its own that never changes, so an update leaves every agent that works alone:
-# node-<version>, adapters-<digest> and runner-<digest>.mjs in the folder of the worker.
+# node-<version>, adapters-<digest> and runner-<digest>.mjs in the folder of the current setting.
 runtime_names = re.compile(r"(node|adapters|runner)-[a-zA-Z0-9.]{1,80}")
-unused_runtime_days = 14
+adapters_cache = "adapters-cache"
+# In a folder of adapters whose agents ran once. Without it, nobody knows whether they are complete.
+complete_mark = ".octave-complete"
 
 
 class RuntimeProblem(Exception):
@@ -1242,12 +1305,53 @@ class RuntimeProblem(Exception):
         self.detail = detail
 
 
-def runtime_paths(manifest):
+def remember_programs():
+    """Another setting can come later, and somebody has to find what is in this folder then."""
+    notes = home / "program-folders"
+    note = notes / hashlib.sha256(str(programs).encode()).hexdigest()
+    if programs != home and not note.exists():
+        notes.mkdir(exist_ok=True)
+        write_file(note, str(programs).encode())
+
+
+def program_folders():
+    """Everywhere that Octave installed something, with the current folder first."""
+    notes = home / "program-folders"
+    known = [Path(note.read_text()) for note in notes.iterdir() if re.fullmatch("[a-f0-9]{64}", note.name)] if notes.exists() else []
+    return list(dict.fromkeys([programs, home, *known]))
+
+
+def runtime_paths(manifest, folder):
     names = {"node": "node-" + manifest["node"]["version"], "adapters": "adapters-" + manifest["adapters"],
              "runner": "runner-" + manifest["runner"] + ".mjs"}
     if not all(runtime_names.fullmatch(name) for name in names.values()):
         raise ValueError("Invalid runtime")
-    return {part: home / name for part, name in names.items()}
+    return {part: folder / name for part, name in names.items()}
+
+
+def recorded_paths(record):
+    # A run from before the programs had a folder of their own used the one of the worker.
+    return {part: Path(path) for part, path in record["paths"].items()} if "paths" in record else runtime_paths(record, home)
+
+
+def copies_of(adapters):
+    """An agent can work with an incomplete copy, so a new one gets another name."""
+    return [path for path in (adapters, *sorted(adapters.parent.glob(adapters.name + ".*"))) if path.exists()]
+
+
+def is_complete(adapters):
+    try:
+        sizes = json.loads((adapters / complete_mark).read_text())
+        return bool(sizes) and all((adapters / name).stat().st_size == size for name, size in sizes.items())
+    except (OSError, ValueError):
+        return False
+
+
+def installed_runtime(manifest):
+    """None when something is missing. Never installs or checks anything."""
+    paths = runtime_paths(manifest, programs)
+    paths["adapters"] = next(filter(is_complete, copies_of(paths["adapters"])), None)
+    return paths if paths["adapters"] and paths["node"].exists() and paths["runner"].exists() else None
 
 
 @contextmanager
@@ -1276,36 +1380,71 @@ def machine():
 def ensure_runtime(data):
     """Installs what is missing. Returns the names of files that only the Mac has, and None when everything is here."""
     import errno
-    manifest = data["runtime"]
-    files = data.get("files", {})
-    paths = runtime_paths(manifest)
+    if not available(programs):
+        raise RuntimeProblem("not-mounted", str(programs))
     arch = machine()
     try:
         with runtime_lock():
-            wanted = [name for name, part in (("lock", "adapters"), ("patches", "adapters"), ("runner", "runner")) if not paths[part].exists() and name not in files]
+            remember_programs()
+            wanted = install_missing(data["runtime"], data.get("files", {}), arch)
             if wanted:
                 return wanted
-            if not paths["runner"].exists():
-                source = files["runner"].encode()
-                if hashlib.sha256(source).hexdigest() != manifest["runner"]:
-                    raise ValueError("Incomplete runner")
-                write_file(paths["runner"], source)
-            if not paths["node"].exists():
-                install_node(manifest["node"], arch, paths["node"])
-            if not paths["adapters"].exists():
-                if hashlib.sha256((files["lock"] + "\0" + files["patches"]).encode()).hexdigest() != manifest["adapters"]:
-                    raise ValueError("Incomplete lock file or patches")
-                install_adapters(files["lock"], files["patches"], paths["node"], paths["adapters"])
-            for path in paths.values():
-                os.utime(path)
-            remove_runtimes(paths.values())
+            # Only now. Until everything new is there, what was there before may still be needed.
+            remove_runtimes(installed_runtime(data["runtime"]).values())
+        bring_agents(unused_now)
     except OSError as error:
         if error.errno in (errno.ENOSPC, errno.EDQUOT):
-            raise RuntimeProblem("full") from None
+            raise RuntimeProblem("full", room()) from None
         if error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise RuntimeProblem("not-writable") from None
         raise
     return None
+
+
+def install_missing(manifest, files, arch):
+    paths = runtime_paths(manifest, programs)
+    copies = copies_of(paths["adapters"])
+    # One from before there was a mark can be complete as well. That takes a second, and a download takes minutes.
+    has_adapters = any(is_complete(copy) for copy in copies) or (
+        paths["node"].exists() and any(not missing_agents(copy, paths["node"], arch) for copy in copies))
+    wanted = [name for name, is_here in (("lock", has_adapters), ("patches", has_adapters), ("runner", paths["runner"].exists())) if not is_here and name not in files]
+    if wanted:
+        return wanted
+    if not has_adapters:
+        # Nothing can go on with these, and their space may be needed.
+        used = used_runtimes()
+        for copy in copies:
+            if (copy.parent, copy.name) not in used and paths["node"].exists():
+                remove_program(copy)
+    needed = sum(manifest.get("space", {}).get(part, 0) for part, is_here in (("node", paths["node"].exists()), ("adapters", has_adapters)) if not is_here)
+    if free_space(programs) < needed:
+        raise RuntimeProblem("full", room(needed))
+    if not paths["runner"].exists():
+        source = files["runner"].encode()
+        if hashlib.sha256(source).hexdigest() != manifest["runner"]:
+            raise ValueError("Incomplete runner")
+        write_file(paths["runner"], source)
+    if not paths["node"].exists():
+        install_node(manifest["node"], arch, paths["node"])
+    # Without Node, nobody could tell before whether these are complete.
+    if not has_adapters and all(missing_agents(copy, paths["node"], arch) for copy in copies_of(paths["adapters"])):
+        if hashlib.sha256((files["lock"] + "\0" + files["patches"]).encode()).hexdigest() != manifest["adapters"]:
+            raise ValueError("Incomplete lock file or patches")
+        target = paths["adapters"]
+        number = 1
+        while target.exists():
+            number += 1
+            target = paths["adapters"].with_name(paths["adapters"].name + "." + str(number))
+        install_adapters(files["lock"], files["patches"], arch, paths["node"], target)
+    return None
+
+
+def room(needed=0):
+    """How full the disk is, in words for the person."""
+    folder = home if free_space(home) < spare_space else programs
+    name = "~/" + str(folder.relative_to(Path.home())) if Path.home() in folder.parents else str(folder)
+    text = name + " has " + str(free_space(folder) // 1000000) + " MB free"
+    return text + " and needs about " + str(needed // 1000000) + " MB" if needed else text
 
 
 def write_file(path, content):
@@ -1319,7 +1458,7 @@ def write_file(path, content):
 @contextmanager
 def staging(name):
     # Whatever an interrupted installation left is of no use.
-    stage = home / ("installing-" + name)
+    stage = programs / ("installing-" + name)
     delete_tree(stage)
     stage.mkdir()
     try:
@@ -1366,6 +1505,57 @@ def install_node(wanted, arch, target):
         (stage / "new").rename(target)
 
 
+# The adapters start these. npm counts them as optional, because each system has its own.
+agent_packages = {"Claude Code": ("@anthropic-ai/claude-agent-sdk", "claude"), "Codex": ("@openai/codex", "vendor/*/bin/codex")}
+
+
+def require_agents(lock, arch):
+    """
+    npm leaves out an optional package that it cannot install, or that a setting of the person excludes, and still reports success.
+    For a required one it fails, and says why.
+    """
+    for name, _ in agent_packages.values():
+        build = name + "-linux-" + arch
+        lock["packages"][""]["dependencies"][build] = lock["packages"]["node_modules/" + name]["optionalDependencies"][build]
+        lock["packages"]["node_modules/" + build].pop("optional", None)
+
+
+def missing_agents(adapters, node, arch):
+    """Runs both agents once. Marks the folder as complete, or returns what is wrong with it."""
+    problems = []
+    sizes = {}
+    for agent, (name, place) in agent_packages.items():
+        modules = adapters / "node_modules"
+        found = sorted((modules / (name + "-linux-" + arch)).glob(place))
+        if not found:
+            problems.append(agent + " for linux-" + arch + " is missing")
+            continue
+        # As the adapter starts it.
+        command = [str(found[0])] if agent == "Claude Code" else [str(node / "bin/node"), str(modules / name / "bin/codex.js")]
+        problem = failure_of([*command, "--version"], adapters)
+        if problem:
+            problems.append(agent + " does not run: " + problem)
+        else:
+            sizes[str(found[0].relative_to(adapters))] = found[0].stat().st_size
+    if not problems:
+        write_file(adapters / complete_mark, json.dumps(sizes).encode())
+    return problems
+
+
+def failure_of(command, folder):
+    try:
+        result = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+    except subprocess.TimeoutExpired:
+        return "no answer within a minute"
+    except OSError as error:
+        return error.strerror or type(error).__name__
+    if result.returncode < 0:
+        return "ended by signal " + str(-result.returncode)
+    lines = [line.strip() for line in result.stderr.decode(errors="replace").splitlines() if line.strip()]
+    said = next((line for line in lines if "rror" in line), lines[-1] if lines else "")
+    return (said[:200] or "exit code " + str(result.returncode)) if result.returncode else ""
+
+
 def patch_adapters(folder, patches):
     """Changes the adapters as pnpm does on the Mac. Only the exact result counts. Anything else ends the run with
     a setup problem, because an unknown error looks like a lost connection, and Octave would install everything again and again."""
@@ -1383,8 +1573,8 @@ def patch_adapters(folder, patches):
         try:
             git(place, "apply", "-", content=patch.encode(), env=env)
         except subprocess.CalledProcessError:
-            if free_space(home) < spare_space:
-                raise RuntimeProblem("full") from None
+            if min(free_space(home), free_space(programs)) < spare_space:
+                raise RuntimeProblem("full", room()) from None
             raise RuntimeProblem("unsupported", "The patch does not fit " + package) from None
         for file, digest in changes:
             content = (place / file).read_bytes()
@@ -1392,48 +1582,90 @@ def patch_adapters(folder, patches):
                 raise RuntimeProblem("unsupported", "The patch does not fit " + package)
 
 
-def install_adapters(lock, patches, node, target):
+def install_adapters(lock, patches, arch, node, target):
     with staging("adapters") as stage:
         new = stage / "new"
         new.mkdir()
-        packages = json.loads(lock)
-        (new / "package.json").write_text(json.dumps({"private": True, "dependencies": packages["packages"][""]["dependencies"]}))
-        (new / "package-lock.json").write_text(lock)
+        wanted = json.loads(lock)
+        require_agents(wanted, arch)
+        (new / "package.json").write_text(json.dumps({"private": True, "dependencies": wanted["packages"][""]["dependencies"]}))
+        (new / "package-lock.json").write_text(json.dumps(wanted))
         # What was downloaded before an interruption stays here for the next try.
-        cache = home / "adapters-cache"
+        cache = programs / adapters_cache
         env = {name: value for name, value in os.environ.items() if not name.lower().startswith("npm_config_")}
         env["PATH"] = str(node / "bin") + ":" + env.get("PATH", "/usr/bin:/bin")
         # The person can have named a registry of their own, and that is the one that works here.
         result = subprocess.run([str(node / "bin/node"), str(node / "lib/node_modules/npm/bin/npm-cli.js"), "ci", "--ignore-scripts", "--no-audit",
-                                 "--no-fund", "--no-update-notifier", "--cache", str(cache)], cwd=new, env=env,
+                                 "--no-fund", "--no-update-notifier", "--include=optional", "--cache", str(cache)], cwd=new, env=env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         if result.returncode:
             text = result.stderr.decode(errors="replace")
             code = re.search(r"npm (?:error|ERR!) code (\w+)", text)
             if "ENOSPC" in text or "EDQUOT" in text:
-                raise RuntimeProblem("full")
-            raise RuntimeProblem("no-download", "npm: " + (code[1] if code else "failed"))
+                # npm has deleted what it unpacked. The rest is of less use than its space.
+                free = room()
+                delete_tree(cache)
+                raise RuntimeProblem("full", free)
+            missing = [agent for agent, (name, _) in agent_packages.items() if name + "-linux-" + arch in text or name + "/-/" in text]
+            raise RuntimeProblem("no-download", " and ".join(missing) + (" from " if missing else "") + "npm: " + (code[1] if code else "failed"))
         # Only complete adapters get their name, so none ever runs without its patch.
         patch_adapters(new, patches)
+        problems = missing_agents(new, node, arch)
+        if problems:
+            raise RuntimeProblem("incomplete", "; ".join(problems))
         new.rename(target)
         delete_tree(cache)
 
 
-def remove_runtimes(current):
-    """Removes versions that no agent needs. Callers hold the lock, so no run can start with one of them now."""
-    keep = {path.name for path in current}
+def used_runtimes():
+    """What agents were started with, as folders and names. Callers hold the lock, so no run can start with something else now."""
+    used = set()
     uses = home / "uses"
     for use in uses.glob("*") if uses.exists() else ():
-        note = json.loads(use.read_text())
+        try:
+            note = json.loads(use.read_text())
+        except ValueError:
+            continue
         # A disk that is not mounted says nothing about the runs on it.
         if (Path(note["storage"]) / "worker.sqlite").exists() and not (Path(note["storage"]) / "agents" / use.name).exists():
             use.unlink()
         else:
-            keep.update(note["runtime"])
-    for path in home.iterdir():
-        name = path.name
-        if runtime_names.fullmatch(name) and name not in keep and time.time() - path.stat().st_mtime > unused_runtime_days * 86400 and name != "adapters-cache":
-            delete_tree(path) if path.is_dir() else path.unlink()
+            used.update((Path(note.get("programs", home)), name) for name in note["runtime"])
+    return used
+
+
+def remove_program(path):
+    # Renamed first. Half of a program must never look like a whole one.
+    aside = path.with_name("removing-" + path.name)
+    delete_tree(aside)
+    path.rename(aside)
+    delete_tree(aside) if aside.is_dir() else aside.unlink()
+
+
+def remove_runtimes(current):
+    """Removes everything that no agent uses, also where an earlier setting put it. Callers hold the lock."""
+    keep = used_runtimes() | {(path.parent, path.name) for path in current}
+    for folder in program_folders():
+        try:
+            for path in list(folder.iterdir()) if available(folder) else ():
+                if re.fullmatch(r"(installing|removing)-(node|adapters|runner)[a-zA-Z0-9.-]*", path.name):
+                    delete_tree(path) if path.is_dir() else path.unlink()
+                elif runtime_names.fullmatch(path.name) and (folder, path.name) not in keep:
+                    remove_program(path)
+        except OSError:
+            # A disk with problems must not keep agents from starting on another one.
+            continue
+
+
+def tidy(data):
+    """After a run. It can have been the last one that needed an old version."""
+    with runtime_lock(wait=False) as free:
+        current = installed_runtime(data["runtime"]) if free and available(programs) else None
+        if not current:
+            return False
+        remove_runtimes(current.values())
+    bring_agents(unused)
+    return True
 
 
 def agent_journal(key):
@@ -1489,7 +1721,6 @@ def prepare_agent(data):
 def start_agent(data):
     key, session = identifier(data["id"]), identifier(data["session"])
     kind = data["kind"]
-    paths = runtime_paths(data["runtime"])
     with agent_lock(key), runtime_lock(exclusive=False):
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -1504,10 +1735,20 @@ def start_agent(data):
             writing = db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone()
             if bool(writing) != (kind == "implementation"):
                 raise ValueError("Unexpected checkout")
+            if state and agent_journal(key).exists():
+                # An answer was lost, and the agent may work already.
+                paths = recorded_paths(json.loads(db.execute("SELECT runtime FROM agents WHERE id=?", (key,)).fetchone()[0]))
+            else:
+                paths = installed_runtime(data["runtime"])
+                if not paths:
+                    raise ValueError("The programs changed. Prepare again.")
+            record = json.dumps(dict(data["runtime"], paths={part: str(path) for part, path in paths.items()}))
             if not state:
                 if writing and not inactive(session):
                     raise ValueError("Implementation busy")
-                db.execute("INSERT INTO agents VALUES(?,?,?,'starting')", (key, session, json.dumps(data["runtime"])))
+                db.execute("INSERT INTO agents VALUES(?,?,?,'starting')", (key, session, record))
+            else:
+                db.execute("UPDATE agents SET runtime=? WHERE id=?", (record, key))
             folder = discussion_folder(session) if kind == "brainstorm" else project
         run = data["run"]
         thread = run["session"]["providerSessionId"]
@@ -1524,7 +1765,7 @@ def start_agent(data):
         journal_file.parent.mkdir(parents=True, exist_ok=True)
         uses = home / "uses"
         uses.mkdir(exist_ok=True)
-        write_file(uses / key, json.dumps({"storage": str(root), "runtime": [path.name for path in paths.values()]}).encode())
+        write_file(uses / key, json.dumps({"storage": str(root), "programs": str(paths["node"].parent), "runtime": [path.name for path in paths.values()]}).encode())
         launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"])}}
         if "agents" in data:
             launch["agents"] = data["agents"]
@@ -1576,7 +1817,7 @@ def serve_agent():
         (home / "uses" / key).unlink(missing_ok=True)
         print(json.dumps({"type": "removed"}))
         return
-    paths = runtime_paths(json.loads(row[1]))
+    paths = recorded_paths(json.loads(row[1]))
     env = run_environment(root / ("session-" + row[0]))
     db.close()
     os.chdir(journal_file.parent)
@@ -1587,6 +1828,8 @@ def serve_agent():
 def request(data):
     if data["action"] == "prepare-agent":
         return prepare_agent(data)
+    if data["action"] == "tidy":
+        return tidy(data)
     if data["action"] == "start-agent":
         return start_agent(data)
     if data["action"] == "agent-state":
@@ -1724,6 +1967,8 @@ arguments = sys.argv[1:]
 chosen = None
 if arguments[:1] == ["--storage"]:
     chosen, arguments = arguments[1], arguments[2:]
+if arguments[:1] == ["--programs"]:
+    programs, arguments = Path(arguments[1]), arguments[2:]
 if len(arguments) == 1 and arguments[0] in packages:
     agent = arguments[0]
     cli = executable(agent)
@@ -1741,6 +1986,7 @@ elif len(arguments) == 2:
     supervise(arguments[0], arguments[1], json.load(sys.stdin))
 else:
     data = json.load(sys.stdin)
+    programs = Path(data["programs"]) if data.get("programs") else home
     try:
         if data["action"] != "storage":
             open_storage(data.get("storage"))

@@ -9,18 +9,19 @@ import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, Se
 
 const setup = new RunnerSetup();
 const clients = new Map<string, SshCommands>();
-/** `storage` only matters for sessions, and each one keeps the folder that it began in. */
+/** `storage` only matters for sessions, and each one keeps the folder that it began in. The programs are where the setting says now. */
 async function runner(id: string, enabledOnly = true, storage: string | null = null) {
   const host = getRunning().core.runnerHost(id, enabledOnly);
   if (!host) return undefined;
-  const key = JSON.stringify([host, storage]);
+  const programs = getRunning().core.runnerStorage(id);
+  const key = JSON.stringify([host, storage, programs]);
   const existing = clients.get(key);
   if (existing) return existing;
   const [source, runtime] = await Promise.all([
     readFile(join(import.meta.dirname, "worker.py"), "utf8"),
     readRuntime(join(import.meta.dirname, "runner.js"), join(import.meta.dirname, "runner-lock.json"), join(import.meta.dirname, "patches")),
   ]);
-  const client = new SshCommands(host, source, { storage, runtime });
+  const client = new SshCommands(host, source, { storage, programs, runtime });
   clients.set(key, client);
   return client;
 }

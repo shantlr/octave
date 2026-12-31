@@ -77,7 +77,7 @@ export function createAgents(sample: ScriptedAgent, settings: RunSettings, recor
   const connect = () => {
     // A recording says nothing about the person's subscription, and its profile can also be used live.
     if (agents.mode === "replay") return replayConnector(agents.recordings, { ...options, onQuota: () => {} });
-    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", ...(agents.hasRules && { hasRules: true }), reach, isInstalled: (id) => hasProgram(id, [join(agents.home, "bin")]), limits: { quiet: 500, recheck: 200, ...(agents.accountLimit !== undefined && { identity: agents.accountLimit }) }, start: (provider, cwd) => startStandIn(provider, from, cwd, agents) });
+    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", ...(agents.hasRules && { hasRules: true }), reach, isInstalled: (id) => hasProgram(id, [join(agents.home, "bin")]), limits: { quiet: 500, recheck: 200, ...(agents.accountLimit !== undefined && { identity: agents.accountLimit }) }, start: (provider, cwd) => startStandIn(provider, from, cwd, agents, !!settings.runner) });
     // The adapters bring the agents along, and nobody has to install them on a runner.
     if (settings.runner) return new AcpConnector({ ...options, source: "live", reach, start: (provider, cwd) => startUnattended(provider, from, cwd, { folder: dirname(settings.databasePath), relay: [process.execPath, process.argv[1]!, "codex"] }) });
     return new AcpConnector({ ...options, source: "live", reach, isInstalled, start: (provider, cwd) => startAgent(provider, from, cwd) });

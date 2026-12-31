@@ -30,9 +30,10 @@ export async function octave(fixture: Fixture, agents: Pick<Agents, "client" | "
   let source = workerSource;
   let runtime = agents.runtime;
   const clients = new Map<string, ReturnType<Agents["client"]>>();
-  const runners = sshDiscussions(async ({ storage }: RunnerPlace) => {
-    const key = String(storage);
-    if (!clients.has(key)) clients.set(key, agents.client({ config: isOnlineFile, storage, runtime }, source));
+  const runners = sshDiscussions(async ({ runner, storage }: RunnerPlace) => {
+    const programs = core.runnerStorage(runner);
+    const key = JSON.stringify([storage, programs]);
+    if (!clients.has(key)) clients.set(key, agents.client({ config: isOnlineFile, storage, programs, runtime }, source));
     return clients.get(key)!;
   }, async ({ id }) => files.get(id) ?? Promise.reject(new Error("Gone")));
   const open = () => Core.start({

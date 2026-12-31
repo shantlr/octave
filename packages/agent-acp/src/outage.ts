@@ -29,6 +29,9 @@ export function isAgentGone(backendId: BackendId, code: unknown, message: unknow
   return code === -32603 && typeof message === "string" && /Claude Code stopped\.|process exited unexpectedly/.test(message);
 }
 
+/** The agent itself is fine, but has no such session any more. Every other refusal of a session is one to start. */
+export const isSessionGone = (code: unknown, message: unknown) => code === -32002 || (typeof message === "string" && /no (?:archived )?rollout found for thread id|No conversation found with session ID/.test(message));
+
 /** The adapter of Codex adds this to the reply, as if the agent had said it. */
 export const saysAgentIsGone = (backendId: BackendId, update: SessionUpdate) =>
   backendId === "codex" && SessionUpdate.isAgentMessageChunk(update) && update.content.type === "text" && update.content.text === codexGone;

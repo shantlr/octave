@@ -481,6 +481,8 @@ export const migrations: readonly string[] = [
   `ALTER TABLE runs ADD COLUMN runner_setup TEXT;
    ALTER TABLE steers ADD COLUMN undelivered TEXT;`,
   questionPaneMigration,
+  `-- JSON. Why an agent on a runner did not start, without account details and keys.
+   ALTER TABLE runs ADD COLUMN start_error TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

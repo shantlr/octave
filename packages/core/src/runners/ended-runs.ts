@@ -1,6 +1,6 @@
 import type { AgentRunner, RunnerPlace } from "./command.ts";
 import type { DiscussionLaunches, DiscussionRunners } from "./discussions.ts";
-import { agentHost } from "./remote-run.ts";
+import { agentHost, tidyPrograms } from "./remote-run.ts";
 
 interface Host {
   launches: DiscussionLaunches;
@@ -53,6 +53,7 @@ export class EndedRuns {
         if (!(await this.#remove(connection, place).catch(() => false))) return false;
         if (!this.#isClosed) launches.markCleaned(connection);
       }
+      await tidyPrograms(runners, runs[0]!);
       return true;
     }));
     if (answers.includes(false)) this.soon(runners.retryMs ?? patience);

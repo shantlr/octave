@@ -134,11 +134,21 @@ export interface UndeliveredAttachment {
 
 /**
  * Why Octave could not install what an agent needs on a runner. `no-download`: nothing came from the internet. `unsupported`: agents
- * cannot run on that system. `full` and `not-writable`: about the disk of the runner. `detail` is for the person, and names no account.
+ * cannot run on that system. `full` and `not-writable`: about the disk of the runner. `not-mounted`: the folder in `detail` is not
+ * there. `incomplete`: an agent is missing or does not run. `detail` is for the person, and names no account.
  */
 export interface RunnerSetupIssue {
-  problem: "no-download" | "unsupported" | "full" | "not-writable";
+  problem: "no-download" | "unsupported" | "full" | "not-writable" | "not-mounted" | "incomplete";
   detail?: string;
+}
+
+/**
+ * Why an agent on a runner did not start, in its own words, shortened and without account details and keys. `isOutput`: it named no
+ * reason, and these are the last lines of its error output. `null`: there were none.
+ */
+export interface AgentStartError {
+  reason: string | null;
+  isOutput?: true;
 }
 
 /** `streaming`, `waiting` and `stopping` are live. The others are final. */
@@ -240,6 +250,8 @@ export interface Run {
   undelivered?: UndeliveredAttachment;
   /** Only for `runner-setup`. */
   runnerSetup?: RunnerSetupIssue;
+  /** Only for an agent on a runner that did not start. */
+  startError?: AgentStartError;
   /** The choice this run started with. Later changes to settings never touch it. */
   agent: AgentSelection;
   /** What the backend reported to use instead of its defaults or this choice. */

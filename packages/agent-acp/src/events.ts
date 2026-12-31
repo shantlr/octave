@@ -1,4 +1,4 @@
-import type { AccountProblem, BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage, SessionInventory } from "@octave/contracts";
+import type { AccountProblem, BackgroundCheck, AgentSelection, RunFailure, RunOutage, RunUsage, SessionInventory, AgentStartError } from "@octave/contracts";
 import type { SteerUpdate, ToolEffect } from "@octave/core";
 
 export { backendIds, type BackendId } from "./backends.ts";
@@ -30,7 +30,7 @@ export type SessionEvent =
   | { type: "ended"; end: SessionEnd };
 
 /** `isUnsent` when it ended before the first message was sent. */
-export type SessionEnd = { type: "completed" } | { type: "cancelled"; isUnsent?: true } | { type: "failed"; reason: RunFailure; accountProblem?: AccountProblem | undefined; isUnsent?: true } | { type: "disconnected" };
+export type SessionEnd = { type: "completed" } | { type: "cancelled"; isUnsent?: true } | { type: "failed"; reason: RunFailure; accountProblem?: AccountProblem | undefined; startError?: AgentStartError; isUnsent?: true } | { type: "disconnected" };
 
 /** Carries a code only. The backend's own text can quote private content. */
 export class SessionError extends Error {

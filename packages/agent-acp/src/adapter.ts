@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { Readable, Writable } from "node:stream";
+import { setTimeout as wait } from "node:timers/promises";
 import { ndJsonStream, type AnyMessage, type Stream } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 
 export interface AdapterCommand {
@@ -17,6 +18,8 @@ export interface Adapter {
   readonly pid: number | undefined;
   /** Resolves when the program is gone, or could not start. Never rejects. */
   exited: Promise<"exited" | "not-started">;
+  /** The last of its error output. Waits a moment for the rest when the program has just ended. Missing when nobody reads it. */
+  errorOutput?: () => Promise<string>;
   stop(): Promise<void>;
 }
 
@@ -58,9 +61,31 @@ export function killGroup(pid: number | undefined) {
   }
 }
 
-export function startAdapter({ command, args, env }: AdapterCommand, cwd: string): Adapter {
+/** Far more than anybody reads, so what is cut off here is never missed. */
+const keptErrors = 16_384;
+
+function lastErrors(output: Readable) {
+  let text = "";
+  let isCut = false;
+  const closed = new Promise<void>((resolve) => output.once("close", resolve));
+  output.setEncoding("utf8").on("data", (part: string) => {
+    text += part;
+    if (text.length <= keptErrors) return;
+    text = text.slice(-keptErrors);
+    isCut = true;
+  }).on("error", () => {});
+  return async () => {
+    await Promise.race([closed, wait(300)]);
+    // The first line has lost its beginning, and a part of a key could not be told from a word.
+    return isCut ? text.slice(text.indexOf("\n") + 1) : text;
+  };
+}
+
+/** `keepsErrors` for a program whose error output somebody may need. It can say anything, so it stays in memory. */
+export function startAdapter({ command, args, env }: AdapterCommand, cwd: string, { keepsErrors = false } = {}): Adapter {
   // A group of its own lets a forced stop reach the agent below the adapter as well.
-  const child = spawn(command, args, { cwd, env: adapterEnvironment(process.env, env), stdio: ["pipe", "pipe", "ignore"], detached: true });
+  const child = spawn(command, args, { cwd, env: adapterEnvironment(process.env, env), stdio: ["pipe", "pipe", keepsErrors ? "pipe" : "ignore"], detached: true }) as ChildProcessByStdio<Writable, Readable, Readable | null>;
+  const errorOutput = child.stderr && lastErrors(child.stderr);
   const exited = new Promise<"exited" | "not-started">((resolve) => {
     child.once("exit", () => resolve("exited"));
     child.once("error", () => resolve(child.pid === undefined ? "not-started" : "exited"));
@@ -76,6 +101,7 @@ export function startAdapter({ command, args, env }: AdapterCommand, cwd: string
     stream: ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>),
     pid: child.pid,
     exited,
+    ...(errorOutput && { errorOutput }),
     /** Ends the input first. Codex holds a session until its own server has stopped, and a kill would leave that behind. */
     stop: () =>
       (stopping ??= (async () => {

@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
+import { RemoteProgram } from "./support/remote-program.ts";
 import type { CommandRunner, Status } from "../src/runners/command.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
@@ -43,6 +44,40 @@ test("a message to a run from before the update of its runner waits, and can be 
     state = "completed";
     await vi.waitFor(() => expect(view().runs).toHaveLength(2));
     expect(view().entries.filter(({ role }) => role === "user").map(({ text }) => text)).toEqual(["Start", "Use tabs"]);
+  } finally {
+    core.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("why an agent did not start is still there after a restart, and its message can go out again", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-start-error-"));
+  const databasePath = join(folder, "core.sqlite");
+  const logged: unknown[] = [];
+  let program = new RemoteProgram();
+  const open = () => Core.start({
+    databasePath, agent: new ScriptedAgent({ script: scenarios.empty.script }), scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects }, record: (...entry) => void logged.push(entry), onEvent() {},
+    discussionRunners: { resolve: () => program as unknown as CommandRunner, prepare: async () => {}, pollMs: 5 },
+  });
+  let core = open();
+  const view = () => core.handle({ type: "workspace.get" });
+  const send = (submissionId: string) => core.handle({ type: "message.submit", submissionId, discussionId: "talk", text: "Start", selection: sampleSelection });
+  const reason = "Sandbox required but unavailable: socat not installed";
+  try {
+    core.handle({ type: "runner.add", name: "Paris", host: "paris" });
+    core.handle({ type: "discussion.create", projectId: fixtureIds.octave, discussionId: "talk", title: "Talk", runner: view().runners![0]!.id });
+    expect(send("first").status).toBe("accepted");
+    await vi.waitFor(() => expect(program.started).toHaveLength(1));
+    program.finish({ type: "failed", code: "start-failed", startError: { reason }, isUnsent: true });
+    await vi.waitFor(() => expect(view().runs[0]).toMatchObject({ status: "failed", failure: "start-failed", startError: { reason } }));
+    core.close();
+    core = open();
+    expect(view().runs[0]).toMatchObject({ startError: { reason } });
+    expect(view().entries.map(({ role, text }) => [role, text])).toEqual([["user", "Start"]]);
+    program = new RemoteProgram();
+    expect(send("second").status).toBe("accepted");
+    await vi.waitFor(() => expect(program.started).toHaveLength(1));
+    expect(JSON.stringify(logged)).not.toContain("Sandbox");
   } finally {
     core.close();
     rmSync(folder, { recursive: true, force: true });

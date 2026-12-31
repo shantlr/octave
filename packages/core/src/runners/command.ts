@@ -13,15 +13,15 @@ export class RunnerStorageError extends RunnerSetupError {}
 export class RunnerRuntimeError extends RunnerSetupError {
   readonly issue: RunnerSetupIssue;
 
-  constructor(issue: RunnerSetupIssue) {
-    super("The runner could not be set up: " + issue.problem);
+  constructor(issue: RunnerSetupIssue, message = "The runner could not be set up: " + issue.problem) {
+    super(message);
     this.issue = issue;
   }
 }
 
 export class RunnerAccountError extends Error {
   readonly problem: AccountProblem;
-  constructor(state: Exclude<RunnerSetupState, "verified">) {
+  constructor(state: Exclude<RunnerSetupState, "verified" | "storage-missing">) {
     super("Subscription check: " + state + ". Nothing was sent.");
     this.problem = state === "signed-out" ? "account-signed-out" :
       state === "other-account" ? "account-not-subscription" :
@@ -107,7 +107,13 @@ export type AttachmentAnswer = { received: number; complete: boolean } | { probl
 
 /** The version of everything that runs agents on a runner, and the files that only Octave has. */
 export interface RunnerRuntime {
-  manifest: { node: { version: string; sha256: Record<"x64" | "arm64", string>; /** Only for tests: another place than nodejs.org. */ from?: string }; adapters: string; runner: string };
+  manifest: {
+    node: { version: string; sha256: Record<"x64" | "arm64", string>; /** Only for tests: another place than nodejs.org. */ from?: string };
+    adapters: string;
+    runner: string;
+    /** Bytes that each part takes at least. With less, the runner does not even begin to download. */
+    space?: { node: number; adapters: number };
+  };
   files: { runner: string; lock: string; /** By package and version, as JSON. */ patches: string };
 }
 
@@ -134,6 +140,8 @@ export interface AgentRunner {
   startRun(request: NewRemoteRun): Promise<RemoteRunState>;
   runState(id: string): Promise<RemoteRunState | "starting" | null>;
   cancelRun(id: string): Promise<RemoteRunState>;
+  /** Removes programs that no run needs any more. */
+  tidy?(): Promise<unknown>;
   /** `onClosed` is called once, also when there never was a connection. */
   follow(id: string, onMessage: (message: FromRun) => void, onClosed: () => void): RunStream;
 }

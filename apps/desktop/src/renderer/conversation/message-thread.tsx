@@ -8,7 +8,7 @@ import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
 import { GeneratedImages, IsGrowing, useGeneratedImages } from "../file-preview.tsx";
 import { SandboxWarning } from "./sandbox-warning.tsx";
-import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage } from "@octave/contracts";
+import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage, type AgentStartError } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import icon from "../../../../../docs/brand/octave-app-icon.svg";
 import { describeAgent, explainRejection, explainFailure, explainPause } from "../agent-choice.tsx";
@@ -169,6 +169,15 @@ function Uncertain({ actions }: { actions: string[] }) {
   );
 }
 
+/** The agent did not start on its runner. Nobody can look there, so this is all there is to go by. */
+function WhyNotStarted({ reason, isOutput }: AgentStartError) {
+  return (
+    <span className="start-error">
+      {reason === null ? "The agent gave no reason." : <>{isOutput && "The agent gave no reason. The last lines of its error output:"}<samp>{reason}</samp></>}
+    </span>
+  );
+}
+
 const outcomes = {
   waiting: "Waiting for your answer",
   stopping: "Stopping…",
@@ -198,6 +207,7 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
     <p className={`status ${isProblem ? "interrupted" : ""}`}>
       {problem || (run.status === "failed" ? explainFailure(run, agentName, hasWorked) : run.pause ? explainPause(run.pause, agentName) : outcomes[run.status])}
       <RunDuration run={run} />
+      {!problem && run.startError && <WhyNotStarted {...run.startError} />}
       {!problem && run.pause && run.pause.actions.length > 0 && <Uncertain actions={run.pause.actions} />}
       {canRepeat && (
         <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose a model below first"} onClick={() => agent && void repeat(agent)}>

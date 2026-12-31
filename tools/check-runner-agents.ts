@@ -14,6 +14,7 @@ import { providers } from "../packages/agent-acp/src/providers.ts";
 import { threadId } from "../packages/agent-acp/test/steering/fake-codex.ts";
 import { stuckCodex } from "../packages/agent-acp/test/steering/stand-in.ts";
 import { runnerAgents, systemFolder, workerSource } from "./runner-agents.ts";
+import { SshCommands } from "../packages/core/src/runners/ssh.ts";
 import { octave, type Agents } from "./runner-octave.ts";
 import { withVps, type Fixture } from "./vps-fixture.ts";
 
@@ -72,6 +73,9 @@ const parts: Record<string, () => Promise<void>> = {
       // The second try went on with what was there.
       assert.equal(admin(`stat -c %i ${systemFolder}/node-24*/bin/node`), node);
       assert.equal(admin("node --version; ls -la /usr/local/bin | md5sum"), before);
+      const { space } = agents.runtime.manifest;
+      const bytes = (part: string) => Number(admin(`du -sb ${systemFolder}/${part} | cut -f1`));
+      assert.ok(bytes("node-24*") >= space!.node && bytes("adapters-*") >= space!.adapters, "The space that Octave asks for is more than an installation takes");
       console.log(`Problems with the setup are named, and the next try installed the rest in ${seconds} s. The runner's own Node stayed. ${admin(`du -sh ${systemFolder} | cut -f1`).trim()} in use.`);
     } finally {
       app.close();
@@ -276,6 +280,117 @@ const parts: Record<string, () => Promise<void>> = {
   }),
 };
 
+/** The storage folder changes while an agent works, and the sessions from before go on. */
+parts["storage"] = () => withVps(async (fixture) => {
+  const { admin } = fixture;
+  const agents = await runnerAgents(fixture);
+  const app = await octave(fixture, agents);
+  const data = "/data/octave";
+  const installed = (folder: string) => admin(`ls ${folder} | grep -E '^(node|adapters|runner)-.' | grep -v -e lock -e cache || true`).split("\n").filter(Boolean).length;
+  const programsOf = () => admin("for one in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < $one 2>/dev/null; echo; done | grep -E 'mjs execute ' || true");
+  try {
+    app.discuss("talk");
+    app.submit("talk", "Start");
+    const agent = await agents.agents.claude("Start");
+    const first = await agent.message(1);
+    agent.takes(first);
+    agent.init();
+    agent.says("Working.");
+    agent.usesTool("t1");
+    await app.until(() => app.transcript("talk").length === 2, "the text before");
+    const session = admin(`ls ${systemFolder} | grep '^session-'`).trim();
+    admin("chown runner /data");
+    const chosen = await agents.client().chooseStorage(data);
+    assert.equal(chosen.status, "accepted");
+    app.core().saveRunnerStorage(app.runner, data);
+    // Another session begins on the new disk.
+    app.discuss("other");
+    app.submit("other", "Another one", "codex");
+    await app.until(() => agents.agents.codexes.length > 0, "the installation", 300);
+    const other = await agents.agents.codex("Another one");
+    const start = await other.started(1);
+    other.records(start);
+    assert.ok(programsOf().includes(`${data}/node-`) && programsOf().includes(`${systemFolder}/node-`));
+    other.completes(start.turnId);
+    await app.until(() => app.lastRun("other").status === "completed", "the run on the new disk");
+    assert.deepEqual([installed(systemFolder), installed(data)], [3, 3], "The working agent keeps its programs");
+    app.steer("talk", "Use tabs");
+    const steer = await agent.message(2);
+    agent.toolEnds("t1");
+    agent.folds(steer);
+    agent.says("With tabs.");
+    agent.result([first, steer], 100);
+    agent.idle();
+    await app.until(() => app.lastRun("talk").status === "completed", "the run from before the change");
+    for (const end = Date.now() + 30_000; installed(systemFolder) && Date.now() < end; ) await delay(200);
+    assert.equal(installed(systemFolder), 0, "Its programs go as soon as it is done");
+    // The same conversation, in the same checkout, with the programs of the new disk.
+    app.submit("talk", "Go on");
+    const next = await agents.agents.claude("Go on");
+    assert.equal(next.resumed, agent.sessionId);
+    assert.ok(next.folder.startsWith(`${systemFolder}/`), next.folder);
+    assert.ok(programsOf().includes(`${data}/node-`) && !programsOf().includes(`${systemFolder}/node-`));
+    next.takes(await next.message(1));
+    next.init();
+    next.result(next.received, 10);
+    next.idle();
+    await app.until(() => app.lastRun("talk").status === "completed", "the next message");
+    assert.equal(admin(`ls ${systemFolder} | grep '^session-'`).trim(), session);
+    assert.equal(installed(systemFolder), 0);
+    // Without the disk, the session from before cannot begin either, and its message stays.
+    admin(`mv ${data} /data/unmounted`);
+    app.submit("talk", "Once more");
+    await app.until(() => app.lastRun("talk").status === "failed", "the missing disk");
+    assert.deepEqual(app.lastRun("talk").runnerSetup, { problem: "not-mounted", detail: data });
+    assert.equal(app.transcript("talk").at(-1), "user: Once more");
+    assert.equal(installed(systemFolder), 0);
+    console.log("After a change of the disk, a working agent goes on, its programs go when it is done, and its session continues with those on the new disk.");
+  } finally {
+    app.close();
+    await agents.close();
+  }
+}, "storage");
+
+/** The real agents, with settings and a machine that do not suit them. Nobody is signed in, so no model hears anything. */
+parts["refusals"] = () => withVps(async (fixture) => {
+  const agents = await runnerAgents(fixture);
+  const { runtime } = agents;
+  const real: Pick<Agents, "client" | "runtime"> = { runtime, client: (more, source = workerSource) => new SshCommands("fixture", source, { config: fixture.config, runtime, ...more }) };
+  // An invented account. The two providers stay in reach, because without them Octave waits for the connection instead.
+  fixture.admin("for name in claude.ai console.anthropic.com platform.claude.com statsig.anthropic.com auth.openai.com api.openai.com ab.chatgpt.com; do echo 127.0.0.1 $name >> /etc/hosts; done");
+  const later = Date.now() + 86_400_000;
+  const token = [{ alg: "none" }, { exp: Math.floor(later / 1000), email: "sample@example.invalid", "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_id: "sample" } }, "sample"].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".");
+  agents.ssh("mkdir -p ~/.claude ~/.codex");
+  agents.ssh("cat > ~/.claude/.credentials.json", JSON.stringify({ claudeAiOauth: { accessToken: "sample", refreshToken: "sample", expiresAt: later, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } }));
+  agents.ssh("cat > ~/.codex/auth.json", JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { id_token: token, access_token: token, refresh_token: "sample", account_id: "sample" }, last_refresh: new Date().toISOString() }));
+  const app = await octave(fixture, real);
+  try {
+    const fails = async (discussionId: string) => {
+      await app.until(() => app.lastRun(discussionId)?.status === "failed", discussionId, 60);
+      const { failure, startError } = app.lastRun(discussionId);
+      return { failure, reason: startError?.reason ?? "" };
+    };
+    const talks = async (name: string, agent: "claude-code" | "codex") => {
+      app.discuss(name);
+      app.submit(name, "Hello", agent);
+      return fails(name);
+    };
+    const sandbox = await fails(app.implement("Improve the sample", "claude-code"));
+    fixture.admin("apt-get install -y --no-install-recommends bubblewrap socat ripgrep >/dev/null 2>&1");
+    agents.ssh("echo '{ \"model\": ' > ~/.claude/settings.json && echo 'model = [' > ~/.codex/config.toml");
+    const [claude, codex] = await Promise.all([talks("claude-settings", "claude-code"), talks("codex-settings", "codex")]);
+    agents.ssh("rm ~/.claude/settings.json ~/.codex/config.toml");
+    for (const { failure } of [sandbox, claude, codex]) assert.equal(failure, "start-failed");
+    assert.match(sandbox.reason, /^Sandbox required but unavailable: .*bubblewrap/);
+    assert.match(claude.reason, /invalid settings file ~\/\.claude\/settings\.json/);
+    assert.match(codex.reason, /invalid configuration at ~\/\.codex\/config\.toml:1/);
+    console.log("Claude Code and Codex say themselves that the sandbox is missing or a settings file is invalid.");
+  } finally {
+    app.close();
+    await agents.close();
+  }
+});
+
 /** What an older Octave left on the runner: its worker ran the program of the person once for each message. */
 const olderCodex = `#!/usr/bin/python3
 import json, pathlib, sys, time
@@ -408,6 +523,8 @@ parts["patches"] = () => withVps(async (fixture) => {
     next.codex.completes(next.start.turnId);
     await app.until(() => app.lastRun("other").status === "completed", "the run after the update");
     assert.equal(digest(`${patched}/${file}`), onMac, "The runner has the same adapter as this Mac");
+    assert.equal(digest(`${old}/${file}`), unpatched, "The working agent keeps its adapters as they were");
+    const slow = await stopTime(old);
 
     app.steer("talk", "Use tabs");
     const steer = await codex.steered(1);
@@ -416,12 +533,13 @@ parts["patches"] = () => withVps(async (fixture) => {
     codex.completes(start.turnId);
     await app.until(() => app.lastRun("talk").status === "completed", "the run from before the update");
     assert.deepEqual(app.transcript("talk"), ["user: Start", "agent: Working.", "user: Use tabs", "agent: With tabs."]);
-    assert.equal(digest(`${old}/${file}`), unpatched, "Its adapters stay as they were");
+    for (const end = Date.now() + 30_000; admin(`test -e ${old} && echo yes || true`) && Date.now() < end; ) await delay(200);
+    assert.equal(admin(`test -e ${old} && echo yes || true`), "", "Its adapters go as soon as it is done");
 
     const log = `${dirname(agents.access.home)}/log`;
     agents.ssh(`cat > ${dirname(log)}/stuck.mjs`, stuckCodex(`${dirname(log)}/bridge.ts`, log));
     agents.ssh(`cat > ${dirname(log)}/stuck && chmod 700 ${dirname(log)}/stuck`, `#!/bin/sh\nexec ${node} ${dirname(log)}/stuck.mjs "$@"\n`);
-    const [slow, fast, stuck] = [await stopTime(old), await stopTime(patched), await stopTime(patched, `${dirname(log)}/stuck`)];
+    const [fast, stuck] = [await stopTime(patched), await stopTime(patched, `${dirname(log)}/stuck`)];
     const times = `The adapter of Codex needed ${slow} ms to end before the update and ${fast} ms after it, and ${stuck} ms with a Codex that hangs.`;
     assert.ok(slow > 1900 && fast < 1500 && stuck > 1900 && stuck < 4500, times);
     const [pid, how] = agents.ssh(`cat ${log}`).trim().split("\n");

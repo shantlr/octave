@@ -33,7 +33,7 @@ function lowSpace({ mount, free, disks }: RunnerStorage) {
   return better ? `${left} ${better.mount ?? "The system disk"} has ${space(better.free)} free.` : left;
 }
 
-/** Where new sessions of a runner keep their data. `saved` changes when another window has chosen a folder. */
+/** Where new sessions of a runner keep their data, and all of them their programs. `saved` changes when another window has chosen a folder. */
 export function RunnerStorageSetting({ id, name, saved }: { id: string; name: string; saved: string | undefined }) {
   const [storage, show] = useState<RunnerStorage | null>();
   const [choice, choose] = useState<string>();
@@ -76,7 +76,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
     show(answer.storage);
     choose(undefined);
     const { folder: used, mount } = answer.storage;
-    setStatus(`New sessions on ${name} use ${used}${choice === other && mount === null ? ", on the system disk" : ""}.`);
+    setStatus(`New sessions and agent programs on ${name} use ${used}${choice === other && mount === null ? ", on the system disk" : ""}.`);
   }
 
   if (!storage) {
@@ -89,7 +89,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
   }
   const { folder, free, disks } = storage;
   const isOpen = choice !== undefined;
-  const warning = free === null ? `${folder} is not available. Check that its disk is mounted. New sessions cannot start until then.` : lowSpace(storage);
+  const warning = free === null ? `${folder} is not available. Check that its disk is mounted. Agents cannot start until then.` : lowSpace(storage);
   return <section className="runner-storage" aria-label="Storage">
     <div className="setup-line">
       <div><b>Storage</b><small>{folder} · {free === null ? "Not available" : space(free) + " free"}</small></div>
@@ -111,7 +111,10 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
           </label>
         </div>
       </fieldset>
-      <small>New sessions use this folder. Existing ones stay where they are.</small>
+      <dl className="storage-effect">
+        <dt>Moves</dt><dd>New sessions, and Node, Claude Code and Codex as Octave installs them, about 1 GB. They are installed again when the next agent starts, and the old copies are removed once no agent uses them.</dd>
+        <dt>Stays</dt><dd>Existing sessions with their files, sign-ins, and programs you installed yourself.</dd>
+      </dl>
       <div className="disk-actions">
         <button type="button" className="outline" disabled={saving} onClick={() => { choose(undefined); setStatus(""); }}>Cancel</button>
         <SubmitButton type="submit" disabled={saving}>Use this folder</SubmitButton>

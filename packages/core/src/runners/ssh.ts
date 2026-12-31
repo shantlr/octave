@@ -27,6 +27,9 @@ if not target.exists() or target.read_bytes() != source:
     os.replace(file.name, target)
 print(digest)`;
 
+/** One word for the shell of the runner. */
+const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+
 /** Until a dead connection is noticed. The keys of a person can have their own values, and these come first. */
 const aliveOptions = ["-oServerAliveInterval=5", "-oServerAliveCountMax=3"];
 /** Node and the adapters are about 250 MB to download. */
@@ -36,6 +39,8 @@ export interface SshOptions {
   config?: string | undefined;
   /** Holds the sessions that this one can reach. */
   storage?: string | null;
+  /** Where Node, the adapters and the agents belong. It follows the setting, also for a session that is somewhere else. */
+  programs?: string | null;
   /** Without it, no agent can be started. */
   runtime?: RunnerRuntime | undefined;
   /** Only for tests: takes the place of the real agents. */
@@ -48,16 +53,18 @@ export class SshCommands implements CommandRunner, AgentRunner {
   readonly #config: string | undefined;
   readonly #version: string;
   readonly #storage: string | null;
+  readonly #programs: string | null;
   readonly #runtime: RunnerRuntime | undefined;
   readonly #agents: object | undefined;
   #ready: Promise<void> | undefined;
 
-  constructor(host: string, source: string, { config, storage = null, runtime, agents }: SshOptions = {}) {
+  constructor(host: string, source: string, { config, storage = null, programs = null, runtime, agents }: SshOptions = {}) {
     if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(host)) throw new Error("Invalid SSH destination");
     this.#host = host;
     this.#source = source;
     this.#config = config;
     this.#storage = storage;
+    this.#programs = programs;
     this.#runtime = runtime;
     this.#agents = agents;
     this.#version = createHash("sha256").update(source).digest("hex");
@@ -99,7 +106,11 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   #pack(data: object) {
-    return JSON.stringify(this.#storage === null ? data : { ...data, storage: this.#storage });
+    return JSON.stringify({ ...data, ...(this.#storage !== null && { storage: this.#storage }), ...(this.#programs !== null && { programs: this.#programs }) });
+  }
+
+  #notMounted(folder: string | null) {
+    return new RunnerRuntimeError({ problem: "not-mounted", detail: folder ?? defaultRunnerFolder }, `The storage folder ${folder} is not available on the runner. Check that its disk is mounted and retry.`);
   }
 
   async #request<T>(data: object, timeout?: number): Promise<T> {
@@ -107,7 +118,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
       await (this.#ready ??= this.#install());
       const result = await this.#ssh(`python3 ~/.octave-runner/${this.#version}.py`, this.#pack(data), timeout);
       const value = JSON.parse(result);
-      if (value?.runnerSetupError === "folder") throw new RunnerSetupError(`The storage folder ${this.#storage} is not available on the runner. Check that its disk is mounted and retry.`);
+      if (value?.runnerSetupError === "folder") throw this.#notMounted(this.#storage);
       if (value?.runnerSetupError === "git") throw new RunnerSetupError("Install Git on the runner and retry.");
       if (value?.runnerSetupError === "storage") throw new RunnerStorageError("Check free space and write permissions on the runner and retry.");
       if (value?.runnerSetupError === "checkout") throw new RunnerSetupError("Check the selected commit and the runner checkout before retrying.");
@@ -136,7 +147,8 @@ export class SshCommands implements CommandRunner, AgentRunner {
 
   login(agent: RunnerAgent) {
     if (agent !== "codex" && agent !== "claude") throw Error("Invalid agent");
-    return this.#terminal(`python3 ~/.octave-runner/${this.#version}.py ${agent}`, agent === "codex");
+    const programs = this.#programs === null ? "" : `--programs ${quoted(this.#programs)} `;
+    return this.#terminal(`python3 ~/.octave-runner/${this.#version}.py ${programs}${agent}`, agent === "codex");
   }
 
   #terminal(command: string, browserForward = false) {
@@ -155,7 +167,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
       git --version >/dev/null 2>&1 || echo git
       if ! npm --version >/dev/null 2>&1; then
         for cli in codex claude; do
-          test -x "$HOME/.octave-runner/cli-$cli/bin/$cli" || test -x "$HOME/.local/bin/$cli" ||
+          test -x "$HOME/.octave-runner/cli-$cli/bin/$cli" || test -x ${quoted(this.#programs ?? "")}"/cli-$cli/bin/$cli" || test -x "$HOME/.local/bin/$cli" ||
             command -v "$cli" >/dev/null || { echo npm; break; }
         done
       fi
@@ -211,6 +223,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
       await new Promise(resolve => setTimeout(resolve, 5000));
       account = await this.setup(agent);
     }
+    if (account === "storage-missing") throw this.#notMounted(this.#programs);
     if (account !== "verified") throw new RunnerAccountError(account);
   }
 
@@ -223,6 +236,10 @@ export class SshCommands implements CommandRunner, AgentRunner {
     if ("problem" in answer) throw new RunnerRuntimeError(answer);
     if ("wanted" in answer) throw new Error("The runner did not take the program");
     return answer;
+  }
+
+  tidy() {
+    return this.#request<boolean>({ action: "tidy", runtime: this.#needRuntime().manifest }, installTimeout);
   }
 
   startRun(request: NewRemoteRun) {

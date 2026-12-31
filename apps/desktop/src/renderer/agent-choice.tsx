@@ -85,6 +85,8 @@ const setupProblems: Record<RunnerSetupIssue["problem"], string> = {
   unsupported: "Agents cannot run on the system of this runner, so nothing was sent.",
   full: "The runner has no room for what its agents need, so nothing was sent. Free up space there and send again.",
   "not-writable": "Octave cannot write to its folder on the runner, so nothing was sent. Check its permissions and send again.",
+  "not-mounted": "The storage folder of this runner is not available, so nothing was sent. Check that its disk is mounted and send again.",
+  incomplete: "Octave could not install the agents completely on the runner, so nothing was sent. Send again to install them once more.",
 };
 
 /** The next try goes on with what is there already. */

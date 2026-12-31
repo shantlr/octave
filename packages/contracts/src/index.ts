@@ -215,7 +215,7 @@ export const lowRunnerSpace = 5 * 1024 ** 3;
 export const isRunnerFolder = (folder: string) => folder.length <= 1024 && /^(?:\/|~\/)[^/]/.test(folder) && !/\p{Cc}/u.test(folder);
 
 export type RunnerAgent = "codex" | "claude";
-export type RunnerSetupState = "missing" | "needs-npm" | "install-failed" | "check-failed" | "other-account" | "signed-out" | "signed-in" | "verified" | "timeout";
+export type RunnerSetupState = "missing" | "needs-npm" | "install-failed" | "check-failed" | "other-account" | "signed-out" | "signed-in" | "verified" | "timeout" | "storage-missing";
 export type SetupReply = { state: RunnerSetupState | "offline" | "terminal" | "closed"; output?: string };
 export interface SetupRequest {
   id: string;

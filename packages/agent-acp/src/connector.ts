@@ -547,7 +547,7 @@ function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (k
     case "session":
       return { type: "session", providerSessionId: event.providerSessionId, effective: event.selection };
     case "ended":
-      return event.end.type === "failed" ? { type: "failed", code: event.end.reason, ...(event.end.accountProblem && { accountProblem: event.end.accountProblem }), ...(event.end.isUnsent && { isUnsent: true }) } : event.end;
+      return event.end.type === "failed" ? { type: "failed", code: event.end.reason, ...(event.end.accountProblem && { accountProblem: event.end.accountProblem }), ...(event.end.startError && { startError: event.end.startError }), ...(event.end.isUnsent && { isUnsent: true }) } : event.end;
     default:
       return event;
   }

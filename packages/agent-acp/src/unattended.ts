@@ -71,7 +71,7 @@ export function startUnattended(provider: Provider, from: string, cwd: string, {
     writeFileSync(env["CODEX_PATH"], `#!/bin/sh\nexec ${[...relay, codex].map(quoted).join(" ")} "$@"\n`);
     chmodSync(env["CODEX_PATH"], 0o700);
   }
-  return startAdapter({ ...command, env }, cwd);
+  return startAdapter({ ...command, env }, cwd, { keepsErrors: true });
 }
 
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;

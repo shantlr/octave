@@ -3,7 +3,7 @@ import {
   BackgroundWork, type ClientConnection, IdleStateUpdate, methods, SessionConfigOption, SessionUpdate, StateUpdate,
   type AvailableCommand, type ClientContext, type McpServerAcpDeclaration, type QuotaPool, type RequestPermissionRequest,
 } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import type { AccountProblem, Decision, ModelUsage, RunFailure, SessionInventory } from "@octave/contracts";
+import type { AccountProblem, Decision, ModelUsage, RunFailure, SessionInventory, AgentStartError } from "@octave/contracts";
 import type { AgentTool } from "@octave/core";
 import { accountLimit, connectClient, signInCode, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
@@ -12,7 +12,8 @@ import { afterOpening, afterRefusal, promptBlocks, squashTool, systemPrompt, typ
 import { takeInventory } from "./inventory.ts";
 import { isPlanUsedUp, offering, webTools, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
-import { isAgentGone, isConnectionProblem, retriedConnection, saysAgentIsGone } from "./outage.ts";
+import { explainStart } from "./start-error.ts";
+import { isAgentGone, isConnectionProblem, isSessionGone, retriedConnection, saysAgentIsGone } from "./outage.ts";
 import { isDeepStrictEqual } from "node:util";
 import { announcesSteering, Steering } from "./steering.ts";
 import { ToolServer } from "./tool-server.ts";
@@ -50,7 +51,7 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 
 export interface SessionOptions {
   role?: SessionRole;
-  /** It works on a runner, where `runnerQuestion` says what the person is asked about. `readOnly` is a folder that Octave protects from edits. */
+  /** It works on a runner, where `runnerQuestion` says what the person is asked about. `readOnly` is a folder that Octave protects from edits. When it does not start there, it says why, because nobody can look. */
   runner?: { readOnly?: string };
   keepActivityDetails?: boolean;
   researchRoots?: string[];
@@ -250,18 +251,19 @@ export class Session {
       await wait(0);
       if (this.#stopRequest) this.#finish(this.#stopRequest);
       else if (this.#prompt) this.#finish({ type: "disconnected" });
-      else this.#fail(how === "not-started" ? "not-installed" : "start-failed");
+      else await this.#failStart(how === "not-started" ? "not-installed" : "start-failed");
     });
     let isAskingQuota = false;
     const startTimer = setTimeout(() => {
       if (isAskingQuota) this.#options.onQuota?.({ type: "failed" });
-      this.#fail("start-timeout");
+      void this.#failStart("start-timeout");
     }, this.#limits.start);
     const { app, initialize, requireSubscription, refusedSignIn } = connectClient({}, {
       ...(this.#options.startedAt !== undefined && { startedAt: this.#options.startedAt }),
       // Closing the connection also breaks the question off. That says nothing about the account.
       onAccount: (check) => this.#isOver || this.#options.onAccount?.(check),
     });
+    let opening: Promise<string> | undefined;
     try {
       const tools = this.#options.tools?.length ? new ToolServer(...this.#options.tools) : undefined;
       if (tools) {
@@ -280,7 +282,8 @@ export class Session {
       const { _meta: meta, capabilities } = await initialize(agent);
       this.#steering.isAnnounced = announcesSteering(meta);
       const server = capabilities?.session?.mcp?.acp ? tools?.register(agent, () => this.#sessionId) : undefined;
-      const [sessionId] = await Promise.all([this.#openSession(agent, server), requireSubscription(agent, this.#limits.identity)]);
+      opening = this.#openSession(agent, server);
+      const [sessionId] = await Promise.all([opening, requireSubscription(agent, this.#limits.identity)]);
       isAskingQuota = true;
       const quota = await agent.request(methods.agent.quota.status, {}).catch(() => undefined);
       isAskingQuota = false;
@@ -321,15 +324,22 @@ export class Session {
     } catch (error) {
       // A stop also refuses a first message that the agent did not read yet, and can come during the account check.
       if (this.#stopRequest) return this.#finish(this.#stopRequest);
-      if (error instanceof SessionError) this.#fail(error.reason, error.accountProblem);
+      // A lost program also breaks the open request. Its exit says so more precisely.
+      const isProgramLost = () => Promise.race([adapter.exited.then(() => true), wait(200).then(() => false)]);
+      if (error instanceof SessionError) {
+        const isRefused = error.accountProblem === "account-request-failed" && this.#options.runner;
+        if (isRefused && (await isProgramLost())) return await lost;
+        // An agent that does not run cannot say who is signed in either, and says more about it when it is asked for a session.
+        const refusal = isRefused ? await Promise.race([opening?.then(() => undefined, (reason: unknown) => reason), wait(drainTime)]) : undefined;
+        await this.#failStart(error.reason, (refusal instanceof SessionError ? refusal.cause : refusal) ?? error.cause, error.accountProblem);
+      }
       else {
-        // A lost program also breaks the open request. Its exit says so more precisely.
-        const isLost = await Promise.race([adapter.exited.then(() => true), wait(200).then(() => false)]);
-        if (isLost) await lost;
+        if (await isProgramLost()) await lost;
         const { code, message } = error as { code?: unknown; message?: unknown };
         if (this.#prompt && isAgentGone(this.#options.provider.backendId, code, message)) return this.#finish({ type: "disconnected" });
         if (!this.#prompt && code === codes.signIn) return this.#fail("signed-out", refusedSignIn(error).accountProblem);
-        this.#fail(this.#prompt ? this.#failureOf(code, message) : code === codes.quota ? "usage-limit" : "start-failed");
+        if (this.#prompt || code === codes.quota) this.#fail(this.#prompt ? this.#failureOf(code, message) : "usage-limit");
+        else await this.#failStart("start-failed", error);
       }
     } finally {
       clearTimeout(startTimer);
@@ -376,8 +386,10 @@ export class Session {
         ({ configOptions: options, availableCommands: this.#commands } = await agent.request(methods.agent.session.resume, { ...settings, sessionId }));
       }
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
+      const { code, message } = error as { code?: unknown; message?: unknown };
       if (code === codes.signIn || code === codes.quota) throw error;
+      // Without this, a missing sandbox would cost the session.
+      if (providerSessionId !== undefined && this.#options.runner && !isSessionGone(code, message) && code !== codes.invalidParams) throw error;
       if (providerSessionId !== undefined) throw new SessionError("session-lost", error);
       if (code === codes.invalidParams) throw new SessionError("option-unavailable", error);
       throw error;
@@ -763,8 +775,17 @@ export class Session {
     if (!this.#turn && this.#lastEnd && this.#steering.pending.length === 0) this.#finish(this.#lastEnd);
   }
 
-  #fail(reason: RunFailure, accountProblem?: AccountProblem) {
-    this.#finish({ type: "failed", reason, ...(accountProblem && { accountProblem }) });
+  #fail(reason: RunFailure, accountProblem?: AccountProblem, startError?: AgentStartError) {
+    this.#finish({ type: "failed", reason, ...(accountProblem && { accountProblem }), ...(startError && { startError }) });
+  }
+
+  /** `error` is what the agent answered, if it did. */
+  async #failStart(reason: RunFailure, error?: unknown, accountProblem?: AccountProblem) {
+    if (this.#isOver || !this.#options.runner || (reason !== "start-failed" && reason !== "start-timeout")) return this.#fail(reason, accountProblem);
+    const startError = await explainStart(this.#options.adapter, error);
+    if (this.#stopRequest) return this.#finish(this.#stopRequest);
+    // One that was only slow did not refuse anything.
+    this.#fail(reason, accountProblem, reason === "start-timeout" && startError.reason === null ? undefined : startError);
   }
 
   #finish(how: SessionEnd) {
