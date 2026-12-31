@@ -152,15 +152,17 @@ test("the upgrade keeps all commits in every known repository, and every merge o
     PRAGMA foreign_keys = OFF;
     INSERT INTO project_repositories (id, project_id, path, position, removed_at) VALUES ('chosen', 'p', '/a', 0, NULL), ('open', 'p', '/b', 1, NULL), ('left', 'p', '/c', 2, '2026-01-01');
     INSERT INTO repository_delivery VALUES ('chosen', 'local', 'refs/heads/main', 0);
-    INSERT INTO implementation_completions VALUES ('m', 'i', 'merge', 's', '1', 't', '2', '3', '4', 'now', 'merged', NULL, 'now', 'kept', NULL, 'v');
+    INSERT INTO implementation_completions VALUES ('m', 'i', 'merge', 'source-ref', 'source', 'target-ref', 'target', 'result', 'tree', 'created', 'merged', 'issue', 'merged-at', 'kept', 'cleanup-issue', 'ignored');
   `);
+  const merges = () => database.prepare("SELECT * FROM implementation_completions").all();
+  const old = merges();
   database.exec(squashMigration);
   expect(database.prepare("SELECT * FROM repository_delivery ORDER BY repository_id").all().map((row) => ({ ...row }))).toEqual([
     { repository_id: "chosen", mode: "local", target_ref: "refs/heads/main", removes_checkout: 0, method: "merge" },
     { repository_id: "left", mode: null, target_ref: null, removes_checkout: 1, method: "merge" },
     { repository_id: "open", mode: null, target_ref: null, removes_checkout: 1, method: "merge" },
   ]);
-  expect(database.prepare("SELECT id, kind, status, cleanup FROM implementation_completions").get()).toEqual({ id: "m", kind: "merge", status: "merged", cleanup: "kept" });
+  expect(merges()).toEqual(old);
   expect(() => database.exec("UPDATE implementation_completions SET result = 'x'")).toThrow("What was approved never changes");
   expect(() => database.exec("INSERT INTO implementation_completions SELECT 'n', implementation_id, 'squash', source_ref, source, target_ref, target, result, tree, created_at, status, issue, merged_at, cleanup, cleanup_issue, ignored_version FROM implementation_completions")).toThrow("UNIQUE");
   database.close();

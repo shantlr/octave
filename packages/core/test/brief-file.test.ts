@@ -234,11 +234,13 @@ test("the migration keeps comments on replies with everything that refers to the
     INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'D', 'p', 0);
     INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, agent) VALUES ('r', 'd', 's', 'c', 'completed', 'user', '{}');
     INSERT INTO entries (id, discussion_id, run_id, role, text) VALUES ('e', 'd', 'r', 'agent', 'Noted.');
-    INSERT INTO passage_comments (id, discussion_id, entry_id, start_offset, end_offset, quote, place, places, text, run_id) VALUES ('c', 'd', 'e', 0, 5, 'Noted', 1, 1, 'Where?', 'r');`);
-  const read = () => ({ ...database.prepare("SELECT * FROM passage_comments").get() });
+    INSERT INTO steers (id, discussion_id, run_id, text, draft, status) VALUES ('m', 'd', 'r', 'Message', 'Draft', 'pending');
+    INSERT INTO passage_comments (id, discussion_id, entry_id, start_offset, end_offset, quote, place, places, text, run_id, steer_id) VALUES
+      ('sent', 'd', 'e', 0, 5, 'Noted', 1, 2, 'Where?', 'r', NULL), ('waiting', 'd', 'e', 6, 7, '.', 3, 4, 'Why?', NULL, 'm');`);
+  const read = () => database.prepare("SELECT * FROM passage_comments ORDER BY rowid").all().map((row) => ({ ...row }));
   const old = read();
   migrate(database);
-  expect(read()).toMatchObject({ ...old, is_question: 0 });
+  expect(read()).toMatchObject(old.map((row) => ({ ...row, is_question: 0 })));
   database.close();
 });
 

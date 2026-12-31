@@ -1,16 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { renderMessage, type CoreCommand, type PassageComment, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
-import { migrations } from "../src/migrations.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
-import { Store } from "../src/store.ts";
 import { databasePath } from "./support/database.ts";
 
 let folder: string;
@@ -116,19 +113,4 @@ test("a refused message keeps its comments, and a message elsewhere cannot take 
   expect(handle({ type: "message.submit", discussionId: "other", submissionId: "four", text: "Hello", selection: sampleSelection, draft: { text: "", commentIds: ["c1"] } })).toMatchObject({ status: "accepted" });
   expect(workspace().comments).toEqual([comment]);
   core.close();
-});
-
-test("a profile from the version before keeps its data and can have comments", () => {
-  const path = join(folder, "old.db");
-  const old = new Store(path, migrations.slice(0, 5));
-  old.addProject({ id: "p", name: "P", color: "#000000", agentOverride: null });
-  old.addDiscussion({ id: "d", title: "D", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });
-  old.saveDraft("d", "kept");
-  old.close();
-  const store = new Store(path);
-  expect(store.snapshot()).toMatchObject({ drafts: { d: "kept" }, comments: [] });
-  store.close();
-  const database = new DatabaseSync(path);
-  expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: migrations.length });
-  database.close();
 });

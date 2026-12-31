@@ -1,13 +1,11 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { CoreCommand, DesignPlace, DesignsCommand, PhoneSize, WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
-import { migrations } from "../src/migrations.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
@@ -168,17 +166,4 @@ test("a snapshot has no markup, because it would be sent with every start of a w
   const octave = start();
   octave.add("one", { type: "separate" }, { html: "<p>secret</p>" });
   expect(JSON.stringify([octave.designs(), octave.events])).not.toContain("secret");
-});
-
-test("a profile from before the Studio keeps its data", () => {
-  const path = join(folder, "octave.db");
-  const old = new Store(path, migrations.slice(0, 9));
-  old.addProject({ id: "p", name: "Garden", color: "#000000", agentOverride: null });
-  old.close();
-  const store = new Store(path);
-  expect(store.snapshot()).toMatchObject({ projects: [{ id: "p" }], designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 } });
-  store.close();
-  const database = new DatabaseSync(path);
-  expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: migrations.length });
-  database.close();
 });

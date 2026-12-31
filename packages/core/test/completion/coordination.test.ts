@@ -16,9 +16,9 @@ test("a diamond accepts two parallel outcomes and rejects cycles and dangling ed
   const parse = () => parsePlan({ branch: "main", outcomes });
   expect(parse().outcomes.map(n => n.id)).toEqual(["merge","editor","suggestions","review"]);
   outcomes[3]!.requires = ["review"];
-  expect(parse).toThrow();
+  expect(parse).toThrow("The prerequisites form a cycle");
   outcomes.pop();
-  expect(parse).toThrow();
+  expect(parse).toThrow('requires "merge", which is not in the plan');
 });
 
 test("agents can find and contact a parallel implementation while another outcome stays blocked", async () => {

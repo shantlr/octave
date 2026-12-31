@@ -151,7 +151,10 @@ test("a populated M0 profile keeps its conversation, and its links between recor
     requests: [{ id: "q1", status: "pending" }],
     drafts: { d: "half a thought" },
     sidebarWidth: 300,
+    comments: [],
+    designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
   });
+  expect(["r1", "r2"].map((id) => store.findRun(id))).toMatchObject([{ connectionId: "c1", lastSequence: 3 }, { connectionId: "c2", lastSequence: 2 }]);
   store.setRunStatus("r2", "stopping");
   expect(store.liveRunRefs()).toHaveLength(1);
   expect(() => store.addEntry({ id: "e4", discussionId: "d", runId: "missing", role: "user", text: "" })).toThrow();
