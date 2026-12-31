@@ -14,8 +14,8 @@ import { implementAlone } from "../../../tests/support/implementers.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -46,7 +46,7 @@ const codex: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", think
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
 const root = realpathSync(mkdtempSync(join(parent, "implementation-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 /** Appears when a program that the repository names was started. */
 const marker = join(root, "started-by-the-repository");
 const touch = { command: "/usr/bin/touch", args: [marker] };
@@ -430,8 +430,7 @@ function commandsOf(backendId: BackendId) {
 try {
   if (values.save) mkdirSync(values.save, { recursive: true });
   if (ledger) console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   await open();
   if (values.peers) await peerExchange();
   else {
@@ -459,5 +458,5 @@ try {
   ledger?.close();
   server.close();
   await standIns?.close();
-  for (const path of [root, build]) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

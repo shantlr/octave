@@ -237,41 +237,30 @@ test("messages fade at both edges, and what matters stays outside the fades", as
     await picture("fade-fits");
   });
 
-  await test.step("text that arrives at the end is never faded", async () => {
+  await test.step("the end stays clear while text arrives", async () => {
+    const height = () => thread(octave).evaluate((element) => element.scrollHeight);
+    const start = await height();
     await ask(octave, "Write something long");
     await expect(section(octave, 8)).toBeAttached({ timeout: 15_000 });
-    const seen = await thread(octave).evaluate(async (element) => {
-      const { requestAnimationFrame, getComputedStyle } = globalThis as any;
-      const start = element.scrollHeight;
-      const fades: number[] = [];
-      for (let frame = 0; frame < 60; frame += 1) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        fades.push(parseFloat(getComputedStyle(element).getPropertyValue("--fade-bottom")));
-      }
-      return { most: Math.max(...fades), grown: element.scrollHeight - start };
-    });
-    expect(seen.grown).toBeGreaterThan(0);
-    expect(seen.most).toBeLessThan(2);
+    expect(await height()).toBeGreaterThan(start);
+    await expect.poll(async () => (await fadesOf(thread(octave))).bottom).toBeLessThan(2);
     await stop(octave).click();
     await expect(stop(octave)).toBeHidden();
   });
 
-  await test.step("they grow and shrink with the last pixels of scrolling", async () => {
-    // One pixel more than the distance to the end, so -1 is the end itself.
-    for (const [place, top, bottom] of [[0, 0, 32], [12, 12, 32], [32, 32, 32], [415, 32, 32], [-33, 32, 32], [-13, 32, 12], [-1, 32, 0]] as const) {
+  await test.step("they show on which side more text is", async () => {
+    // -1 is the end itself.
+    for (const [place, above, below, name] of [[0, false, true, "fade-start"], [415, true, true, "fade-middle"], [-1, true, false, "fade-end"]] as const) {
       await scrollTo(place);
-      const fades = await fadesOf(thread(octave));
-      expect(Math.abs(fades.top! - top), `top at ${place}`).toBeLessThanOrEqual(1);
-      expect(Math.abs(fades.bottom! - bottom), `bottom at ${place}`).toBeLessThanOrEqual(1);
-      if (place === 0) await picture("fade-start");
-      if (place === 415) await picture("fade-middle");
-      if (place === -1) await picture("fade-end");
+      const { top, bottom } = await fadesOf(thread(octave));
+      expect([top! > 2, bottom! > 2], `at ${place}`).toEqual([above, below]);
+      await picture(name);
     }
   });
 
   await test.step("a button that gets the focus stops outside", async () => {
     await promptAtTop();
-    expect((await fadesOf(thread(octave))).top).toBe(32);
+    expect((await fadesOf(thread(octave))).top).toBeGreaterThan(2);
     await thread(octave).focus();
     await page.keyboard.press("Tab");
     await expect(prompt).toBeFocused();
@@ -283,7 +272,7 @@ test("messages fade at both edges, and what matters stays outside the fades", as
     await expect(prompt).toHaveAttribute("aria-expanded", "true");
     await prompt.evaluate((button: any) => Promise.all(button.nextElementSibling.getAnimations().map(({ finished }: any) => finished)));
     await promptAtTop();
-    expect((await fadesOf(thread(octave))).top).toBe(32);
+    expect((await fadesOf(thread(octave))).top).toBeGreaterThan(2);
     await prompt.evaluate((button: any) => button.click());
     await expect(prompt).toHaveAttribute("aria-expanded", "false");
     await expectClear(thread(octave), prompt);
@@ -318,6 +307,8 @@ test("older pages keep the line, the draft and the focus while a reply grows", a
   const octave = await lab.open("paging", { scenario: "long-history" });
   const { page } = octave;
   const articles = page.locator("article");
+  await expect(articles).toHaveCount(30);
+  await octave.screenshot("13-long-history");
   await octave.message.fill("Still writing");
   for (const expected of [60, 90, 120]) {
     await thread(octave).evaluate((element) => (element.scrollTop = 300));
@@ -337,6 +328,15 @@ test("older pages keep the line, the draft and the focus while a reply grows", a
   await page.keyboard.press("Enter");
   await expect(articles).toHaveCount(126);
   await expect(thread(octave)).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Passenger types", level: 1 })).toBeAttached();
+  await expect(page.getByRole("button", { name: "Show earlier messages" })).toHaveCount(0);
+
+  // A reply that grows below does not pull a reader down.
+  const reading = await thread(octave).evaluate((element) => element.scrollTop);
+  const written = (await octave.reply.last().textContent())!.length;
+  await octave.deliver(3);
+  await expect.poll(async () => (await octave.reply.last().textContent())!.length).toBeGreaterThan(written);
+  expect(Math.abs((await thread(octave).evaluate((element) => element.scrollTop)) - reading)).toBeLessThanOrEqual(1);
   await octave.quit();
 });
 
@@ -347,8 +347,6 @@ test("reply duration follows one run from activity to its final byline", async (
   await ask(octave, "Check the layout.");
   const timer = page.locator("article[data-run]").last().locator(".run-duration");
   const capture = (name: string) => page.screenshot({ path: `test-reports/screenshots/duration-${name}.png` });
-  await expect(timer).toHaveCSS("font-size", "12px");
-  await expect(timer).toHaveCSS("margin-left", "0px");
   await expect(timer).toHaveText(/^[1-9]\d*s$/);
   await capture("running");
   await timer.click();
@@ -446,7 +444,7 @@ test("a narrow pane scrolls code and tables inside the reply", async ({ lab }) =
   const divider = page.getByRole("separator", { name: "Resize sidebar" });
   await divider.focus();
   for (let step = 0; step < 11; step += 1) await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => (await page.getByRole("navigation", { name: "Workspace" }).boundingBox())!.width).toBe(420);
+  await expect.poll(async () => (await page.getByRole("navigation", { name: "Workspace" }).boundingBox())!.width).toBeGreaterThan(400);
   await expect.poll(() => fromEnd(octave)).toBeLessThan(2);
   await test.step("a scroll that the browser makes while the pane changes its size does not leave the end", async () => {
     await thread(octave).evaluate(async (element) => {

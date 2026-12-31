@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { connect } from "node:net";
 import { expect } from "@playwright/test";
 
 export function processTree(root: number) {
@@ -32,6 +33,27 @@ export function listeners(pids?: number[]) {
     if ((error as { status?: number }).status === 1) return [];
     throw error;
   }
+}
+
+/**
+ * Which of these addresses still answer, no matter which program does. They look as `lsof` writes them, such as
+ * "127.0.0.1:52100", "[::1]:52100" or "*:52100". Asking `lsof` for every port of the computer takes much longer.
+ */
+export async function stillListening(addresses: string[]) {
+  const answers = await Promise.all(addresses.map((address) => new Promise<boolean>((resolve) => {
+    const at = address.lastIndexOf(":");
+    const host = address.slice(0, at).replace(/^\[|\]$/g, "");
+    const socket = connect({ host: host === "*" ? "127.0.0.1" : host, port: Number(address.slice(at + 1)) });
+    const finish = (isListening: boolean) => {
+      socket.destroy();
+      resolve(isListening);
+    };
+    // A program that is too busy to answer is still there.
+    socket.setTimeout(1000, () => finish(true));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  })));
+  return addresses.filter((_, index) => answers[index]);
 }
 
 export async function expectGone(pids: number[]) {

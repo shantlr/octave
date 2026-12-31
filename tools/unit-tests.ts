@@ -1,8 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { parseCLI } from "vitest/node";
+import { useDeveloperGit } from "./developer-git.ts";
 import { acquireTestLock } from "./test-lock.ts";
 
 export function runKind(args: string[]) {
@@ -29,7 +27,7 @@ export default async function setup() {
 
   const release = full ? await acquireTestLock("unit") : undefined;
   try {
-    const restore = process.platform === "darwin" ? useDeveloperGit() : undefined;
+    const restore = useDeveloperGit();
     return () => {
       release?.();
       restore?.();
@@ -38,23 +36,4 @@ export default async function setup() {
     release?.();
     throw error;
   }
-}
-
-function useDeveloperGit() {
-  // Apple's launcher looks up the developer tools on every Git invocation.
-  // Resolve it once, without overriding a custom Git or changing other tools.
-  const which = spawnSync("/usr/bin/which", ["git"], { encoding: "utf8" });
-  if (which.stdout?.trim() !== "/usr/bin/git") return;
-  const found = spawnSync("/usr/bin/xcrun", ["--find", "git"], { encoding: "utf8" });
-  const git = found.stdout?.trim();
-  if (found.status !== 0 || !git || git === "/usr/bin/git") return;
-
-  const path = process.env["PATH"]!;
-  const bin = mkdtempSync(join(tmpdir(), "octave-git-"));
-  symlinkSync(git, join(bin, "git"));
-  process.env["PATH"] = `${bin}:${path}`;
-  return () => {
-    process.env["PATH"] = path;
-    rmSync(bin, { recursive: true, force: true });
-  };
 }

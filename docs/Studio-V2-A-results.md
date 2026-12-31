@@ -22,11 +22,11 @@ The first version had one card for each direction, with arrows for its revisions
 ## Check it
 
     pnpm typecheck && pnpm test
-    pnpm test:e2e --scenario canvas
+    pnpm test:e2e --scenario map
     pnpm test:e2e --scenario studio
     pnpm build && pnpm start --profile canvas   # by hand, with the scripted agent
 
-Pictures of each step: `OCTAVE_SCREENSHOTS=<folder> pnpm test:e2e --scenario canvas`.
+Pictures of each step: `OCTAVE_SCREENSHOTS=<folder> pnpm test:e2e --scenario map`.
 
 ### Walkthrough
 

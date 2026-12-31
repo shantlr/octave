@@ -14,6 +14,8 @@ const project = ({ page }: Instance, name: string) => page.getByRole("navigation
 const closed = ({ page }: Instance) => expect(page.locator("dialog")).toHaveCount(0);
 
 async function openNew(octave: Instance, name: string, mode: "Discussion" | "Implementation") {
+  // The shortcut does nothing before the workspace is there, as right after a reload.
+  await expect(octave.row("Octave", "Agent diagnostics")).toBeVisible();
   await octave.page.keyboard.press("ControlOrMeta+n");
   await project(octave, name);
   await octave.page.getByRole("group", { name: "Mode" }).getByRole("button", { name: mode }).click();
@@ -170,8 +172,6 @@ test("a cleared prompt stays empty when an earlier save is answered late", async
   await letGo(octave);
   await expect(first(octave)).toHaveValue("");
   await page.reload();
-  // The shortcut does nothing before the workspace is there.
-  await expect(octave.row("Octave", "Agent diagnostics")).toBeVisible();
   await openNew(octave, "Octave", "Discussion");
   await expect(first(octave)).toHaveValue("");
 });

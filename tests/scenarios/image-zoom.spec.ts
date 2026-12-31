@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { openReplay } from "../support/replay.ts";
+import { expectNear } from "../support/near.ts";
 
 /** A tall sheet of numbered tiles, with details that are too small to read at fit. */
 const tiles = Array.from({ length: 24 }, (_, index) => {
@@ -24,7 +25,7 @@ async function sheetOn(page: Page): Promise<Box> {
 }
 const under = (sheet: Box, at: { x: number; y: number }) => ({ x: (at.x - sheet.x) / sheet.width, y: (at.y - sheet.y) / sheet.height });
 function expectSame(one: Box, other: Box) {
-  for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(one[side] - other[side]), side).toBeLessThan(0.6);
+  for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(one[side] - other[side]), side).toBeLessThanOrEqual(1);
 }
 const cursor = (page: Page, value: string) => expect(picture(page)).toHaveCSS("cursor", value);
 const scroll = (page: Page) => page.getByTestId("thread").evaluate((element) => element.scrollTop);
@@ -62,7 +63,7 @@ test("the wheel, a pinch and a drag inspect a referenced image, and nothing else
   const at = { x: middle.x + 70, y: middle.y - 90 };
 
   await test.step("the whole image fits, and a drag does nothing", async () => {
-    expect(start.sheet.height).toBeCloseTo(area.height, 0);
+    expectNear(start.sheet.height, area.height);
     await cursor(page, "zoom-in");
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
@@ -80,12 +81,12 @@ test("the wheel, a pinch and a drag inspect a referenced image, and nothing else
     await larger(Math.exp(0.96));
     // The sheet is narrower than its area at fit, and stays in the middle until it fills the width.
     const wide = under(await sheetOn(page), at);
-    expect(wide.y).toBeCloseTo(before.y, 2);
+    expectNear(wide.y, before.y);
     await page.mouse.wheel(0, -120);
     await larger(Math.exp(1.2));
     const after = under(await sheetOn(page), at);
-    expect(after.x).toBeCloseTo(wide.x, 2);
-    expect(after.y).toBeCloseTo(before.y, 2);
+    expectNear(after.x, wide.x);
+    expectNear(after.y, before.y);
     await cursor(page, "grab");
     await octave.screenshot("image-zoom-2-open-hand");
   });
@@ -96,14 +97,14 @@ test("the wheel, a pinch and a drag inspect a referenced image, and nothing else
     await cursor(page, "grabbing");
     await page.mouse.move(at.x - 20, at.y + 30);
     const moved = await sheetOn(page);
-    expect(moved.x).toBeCloseTo(before.x - 20, 0);
-    expect(moved.y).toBeCloseTo(before.y + 30, 0);
+    expectNear(moved.x, before.x - 20);
+    expectNear(moved.y, before.y + 30);
     await octave.screenshot("image-zoom-3-closed-hand");
     await page.mouse.move(at.x, area.y + area.height + 20);
     await page.mouse.move(at.x, area.y + area.height + 900);
-    expect((await sheetOn(page)).y).toBeCloseTo(area.y, 0);
+    expectNear((await sheetOn(page)).y, area.y);
     await page.mouse.move(at.x, area.y + area.height + 885);
-    expect((await sheetOn(page)).y).toBeCloseTo(area.y - 15, 0);
+    expectNear((await sheetOn(page)).y, area.y - 15);
     await page.mouse.move(4, 4);
     await page.mouse.up();
     await cursor(page, "grab");

@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { installedAdapter } from "../packages/agent-acp/src/adapter.ts";
+import { providers } from "../packages/agent-acp/src/providers.ts";
 import { buildDesktop } from "./build.ts";
 import { giveOwnUuid } from "./executable-id.ts";
 import { electronPath, repositoryRoot } from "./launch.ts";
@@ -41,6 +43,11 @@ try {
   run("pnpm", "--filter", "@octave/desktop", "deploy", "--legacy", "--prod", "--offline", deploy);
   const modules = join(payload, "node_modules");
   run("cp", "-Rc", join(deploy, "node_modules"), modules);
+  // pnpm patches one of the adapters. The app has to bring the same code that the tests ran.
+  for (const { packageName } of Object.values(providers)) {
+    const [tested, packaged] = [join(repositoryRoot, "packages/agent-acp/package.json"), join(realpathSync(join(modules, "@octave/agent-acp")), "package.json")].map((from) => readFileSync(installedAdapter(packageName, from).args[0]!, "utf8"));
+    if (tested !== packaged) throw new Error(`The app has another ${packageName} than this checkout. Run pnpm install, and look at the patches in pnpm-workspace.yaml.`);
+  }
   chmodSync(join(modules, "node-pty/prebuilds", "darwin-" + process.arch, "spawn-helper"), 0o755);
   giveOwnUuid(join(contents, "MacOS/Octave"), "local.octave.desktop");
   run("codesign", "--force", "--sign", "-", app);

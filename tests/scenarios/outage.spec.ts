@@ -148,262 +148,271 @@ const codex: Player = {
   received: ({ codexes }) => codexes.flatMap(({ starts: turns, steers }: FakeCodex) => [...turns, ...steers].map(({ text }) => withoutNote(text))),
 };
 
-for (const player of [claude, codex]) {
-  test.describe(player.name, () => {
-    test("messages written offline wait on disk and arrive in order, without the cancelled one and the draft", async ({ lab, agents }) => {
-      let octave = await open(lab, agents, player.selection);
-      agents.goOffline(player.backendId);
-      await write(octave, "Message one");
-      await expect(outage(octave)).toContainText("Waiting for a connection");
-      await write(octave, "Message two");
-      await write(octave, "Message three");
-      await octave.message.fill("Message four");
-      await expect(queued(octave)).toHaveCount(2);
-      await expect(octave.page.locator(".composer .actions > [role=status]")).toHaveText("Goes into the queue");
-      await octave.screenshot(`outage-${player.backendId}-1-queued`);
-      await queued(octave).filter({ hasText: "Message two" }).getByRole("button", { name: "Cancel message" }).click();
-      await expect(queued(octave)).toHaveCount(1);
-
-      octave = await reopen(lab, agents, octave);
-      await expect(outage(octave)).toContainText("Waiting for a connection");
-      await expect(octave.page.getByText("Message one", { exact: true })).toBeVisible();
-      await expect(queued(octave)).toContainText(["Message three"]);
-      await expect(octave.message).toHaveValue("Message four");
-      expect(player.received(agents)).toEqual([]);
-      expect(starts(octave)).toBe(0);
-
-      agents.goOnline(player.backendId);
-      const one = await player.begin(agents, "Message one");
-      await expect(outage(octave)).toHaveCount(0);
-      one.says("Answer one.");
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(1);
-      one.completes();
-      const three = await player.begin(agents, "Message three");
-      three.says("Answer three.");
-      three.completes();
-      await expect(octave.reply.last()).toHaveText("Answer three.");
-      await expect(queued(octave)).toHaveCount(0);
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(2);
-      expect(player.received(agents).join()).not.toMatch(/Message (two|four)/);
-      await expect(octave.message).toHaveValue("Message four");
-      await octave.quit();
-    });
-
-    test("a follow-up with an unknown delivery holds what comes after it until the person decides", async ({ lab, agents }) => {
-      const octave = await open(lab, agents, player.selection);
-      await write(octave, "Read the page");
-      const turn = await player.begin(agents, "Read the page");
-      turn.says("Reading.");
-      await expect(octave.reply.last()).toHaveText("Reading.");
-      if (player === codex) (await agents.codex("Read the page")).onSteer = () => {};
-      await write(octave, "Only the title");
-      await expect.poll(() => player.received(agents).length).toBe(2);
-      agents.goOffline(player.backendId);
-      turn.crash();
-      await expect(uncertain(octave)).toContainText("Only the title");
-      await expect(outage(octave)).toContainText("Connection lost");
-      await write(octave, "Then the footer");
-      await expect(queued(octave)).toContainText("Waits for your decision about the message above");
-      await octave.screenshot(`outage-${player.backendId}-2-uncertain`);
-
-      agents.goOnline(player.backendId);
-      const next = await player.begin(agents, isContinuation);
-      expect(next.text).not.toContain("Only the title");
-      next.says("The page is read.");
-      next.completes();
-      await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(3);
-      await uncertain(octave).getByRole("button", { name: "Discard" }).click();
-      const footer = await player.begin(agents, "Then the footer");
-      footer.completes();
-      await expect(queued(octave)).toHaveCount(0);
-      expect(player.received(agents)).toHaveLength(4);
-      await octave.quit();
-    });
-
-    test("a provider that is away stops only its own run, and the same turn goes on afterwards", async ({ lab, agents }) => {
-      let octave = await open(lab, agents, player.selection);
-      const other = player === claude ? codex : claude;
-      await octave.page.evaluate(([id, agent]) => (globalThis as unknown as Window).octave.chooseAgent(id, agent), [fixtureIds.checkout, other.selection] as const);
-      await write(octave, "Read the log");
-      const turn = await player.begin(agents, "Read the log");
-      turn.says("I read the first half.");
-      await expect(octave.reply.last()).toHaveText("I read the first half.");
-      await show(octave, "OES", "Passenger types");
-      await write(octave, "Which fares?");
-      const unrelated = await other.begin(agents, "Which fares?");
-
-      agents.goOffline(player.backendId);
-      if (player === codex) {
-        const agent = await agents.codex("Read the log");
-        agent.reconnects("turn-1");
-      }
-      await expect(octave.row("Octave", "Agent diagnostics")).toContainText("Offline");
-      unrelated.says("All of them.");
-      unrelated.completes();
-      await expect(octave.reply.last()).toHaveText("All of them.");
-      await expect(outage(octave)).toHaveCount(0);
-      await expect.poll(async () => (await lastRun(octave, fixtureIds.checkout))?.status).toBe("completed");
-      await octave.screenshot(`outage-${player.backendId}-3-other-run`);
-
-      // The night passes, and the person looks in between.
-      octave = await reopen(lab, agents, octave);
-      await expect(outage(octave)).toContainText("Connection lost");
-      await expect(octave.reply.last()).toHaveText("I read the first half.");
-      await octave.screenshot(`outage-${player.backendId}-4-lost`);
-      await aWhile(octave);
-      expect(starts(octave)).toBe(2);
-
-      agents.goOnline(player.backendId);
-      turn.says("I read the second half.");
-      await expect(outage(octave)).toHaveCount(0);
-      turn.completes();
-      await expect(octave.reply.last()).toHaveText("I read the second half.");
-      await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
-      expect(player.received(agents)).toHaveLength(1);
-      expect(starts(octave)).toBe(2);
-      await octave.quit();
-    });
-
-    test("an agent that gave up offline is continued after a restart, without repeating what it finished", async ({ lab, agents }) => {
-      let octave = await open(lab, agents, player.selection);
-      await write(octave, "Fix the price and test it");
-      const turn = await player.begin(agents, "Fix the price and test it");
-      turn.says("I fix the price.");
-      turn.runs("edit", "git commit -m price");
-      turn.ends("edit", "git commit -m price");
-      turn.runs("test", "pnpm test");
-      await expect(octave.reply.last()).toHaveText("I fix the price.");
-      const run = (await lastRun(octave))!;
-      agents.goOffline(player.backendId);
-      if (player === claude) turn.givesUp();
-      else turn.crash();
-      await expect(outage(octave)).toContainText("Connection lost");
-      octave = await reopen(lab, agents, octave);
-      await expect(outage(octave)).toContainText("Connection lost");
-      await expect(octave.reply.last()).toContainText("I fix the price.");
-      await aWhile(octave);
-      // Nobody works meanwhile, so nothing can loop.
-      expect(starts(octave)).toBe(1);
-      expect(player.received(agents)).toHaveLength(1);
-
-      agents.goOnline(player.backendId);
-      const next = await player.begin(agents, isContinuation);
-      expect(next.resumed).toBeTruthy();
-      expect(next.text).toMatch(/Do not repeat them: \[.*git commit -m price/);
-      expect(next.text).toMatch(/cut off.*\[.*pnpm test/);
-      await expect(outage(octave)).toHaveCount(0);
-      next.runs("again", "pnpm test");
-      next.ends("again", "pnpm test");
-      next.says("The test passes.");
-      next.completes();
-      await expect(octave.reply.last()).toHaveText("The test passes.");
-      await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
-      // It is one reply to one message.
-      expect((await lastRun(octave))!.id).toBe(run.id);
-      expect((await workspace(octave)).entries.filter(({ runId, role }) => runId === run.id && role === "user")).toHaveLength(1);
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(2);
-      await octave.screenshot(`outage-${player.backendId}-5-continued`);
-      await octave.quit();
-    });
-
-    test("an action with an unknown outcome pauses the run, and keeps the queue", async ({ lab, agents }) => {
-      const octave = await open(lab, agents, player.selection);
-      await write(octave, "Publish it");
-      const turn = await player.begin(agents, "Publish it");
-      turn.says("I publish it.");
-      turn.runs("push", "git push origin main");
-      await expect(octave.reply.last()).toHaveText("I publish it.");
-      agents.goOffline(player.backendId);
-      await expect(outage(octave)).toContainText("Connection lost");
-      await write(octave, "Then tell me");
-      await expect(queued(octave)).toHaveCount(1);
-      turn.crash();
-      await expect(paused(octave)).toContainText("cannot check whether it took effect");
-      await expect(paused(octave)).toContainText("git push origin main");
-      await expect(button(octave, "Send again")).toHaveCount(0);
-      await octave.screenshot(`outage-${player.backendId}-6-paused`);
-      agents.goOnline(player.backendId);
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(1);
-      expect(starts(octave)).toBe(1);
-      await queued(octave).getByRole("button", { name: "Send now" }).click();
-      (await player.begin(agents, "Then tell me")).completes();
-      await expect(queued(octave)).toHaveCount(0);
-      await octave.quit();
-    });
-
-    test("a prompt that may have arrived is not repeated", async ({ lab, agents }) => {
-      const octave = await open(lab, agents, player.selection);
-      await write(octave, "Send the report");
-      await expect.poll(() => player.received(agents).length).toBe(1);
-      agents.goOffline(player.backendId);
-      if (player === claude) agents.claudes.find(({ received }) => received.length)!.crash();
-      else agents.codexes.find(({ starts: turns }) => turns.length)!.crash();
-      await expect(paused(octave)).toContainText("did not send it again");
-      agents.goOnline(player.backendId);
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(1);
-      await expect(button(octave, "Send again")).toBeVisible();
-      await octave.quit();
-    });
-
-    test("a run that is stopped offline stays stopped", async ({ lab, agents }) => {
-      let octave = await open(lab, agents, player.selection);
-      await write(octave, "Read the log");
-      const turn = await player.begin(agents, "Read the log");
-      turn.says("Reading.");
-      await expect(octave.reply.last()).toHaveText("Reading.");
-      agents.goOffline(player.backendId);
-      turn.crash();
-      await expect(outage(octave)).toContainText("Connection lost");
-      await write(octave, "Then the footer");
-      await button(octave, "Stop").click();
-      await expect.poll(async () => (await lastRun(octave))?.status).toBe("cancelled");
-      await expect(queued(octave)).toContainText("because you stopped the reply before it");
-      await octave.screenshot(`outage-${player.backendId}-7-stopped`);
-      agents.goOnline(player.backendId);
-      await aWhile(octave);
-      octave = await reopen(lab, agents, octave);
-      await aWhile(octave);
-      expect((await lastRun(octave))?.status).toBe("cancelled");
-      expect(player.received(agents)).toHaveLength(1);
-      await octave.quit();
-    });
-
-    test("a connection that keeps dropping is followed every time, and a used-up limit is not", async ({ lab, agents }) => {
-      const octave = await open(lab, agents, player.selection);
-      await write(octave, "Read the log");
-      let turn = await player.begin(agents, "Read the log");
-      for (const part of ["Part one.", "Part two."]) {
-        const seen = player.received(agents).length;
-        turn.says(part);
-        await expect(octave.reply.last()).toHaveText(part);
-        agents.goOffline(player.backendId);
-        turn.crash();
-        await expect(outage(octave)).toContainText("Connection lost");
-        agents.goOnline(player.backendId);
-        await expect.poll(() => player.received(agents).length, { timeout: 15_000 }).toBe(seen + 1);
-        // The newest one has no words yet.
-        const newest = player === claude ? agents.claudes.findLast(({ received }) => received.length) : agents.codexes.findLast(({ starts: turns }) => turns.length);
-        const isNewest = (text: string) => text === (newest && ("received" in newest ? newest.received[0]!.text : newest.starts[0]!.text));
-        turn = await player.begin({ ...agents, claude: () => Promise.resolve(newest), codex: () => Promise.resolve(newest) } as unknown as StandInAgents, isNewest);
-      }
-      turn.says("Part three.");
-      await expect(octave.reply.last()).toHaveText("Part three.");
-      turn.reachesLimit();
-      await expect(octave.page.getByText("The agent's usage limit is reached.")).toBeVisible();
-      await aWhile(octave);
-      expect(player.received(agents)).toHaveLength(3);
-      expect((await lastRun(octave))).toMatchObject({ status: "failed", failure: "usage-limit" });
-      await octave.quit();
-    });
-  });
+/** Runs with one agent where a test of the adapters or the core already has the other. */
+function playedBy(players: Player[], title: string, play: (lab: Lab, agents: StandInAgents, player: Player) => Promise<void>) {
+  for (const player of players) test(`${player.name}: ${title}`, ({ lab, agents }) => play(lab, agents, player));
 }
+
+// The queue is the same for every agent, and nobody has started one yet.
+playedBy([claude], "messages written offline wait on disk and arrive in order, without the cancelled one and the draft", async (lab, agents, player) => {
+  let octave = await open(lab, agents, player.selection);
+  agents.goOffline(player.backendId);
+  await write(octave, "Message one");
+  await expect(outage(octave)).toContainText("Waiting for a connection");
+  await write(octave, "Message two");
+  await write(octave, "Message three");
+  await octave.message.fill("Message four");
+  await expect(queued(octave)).toHaveCount(2);
+  await expect(octave.page.locator(".composer .actions > [role=status]")).toHaveText("Goes into the queue");
+  await octave.screenshot(`outage-${player.backendId}-1-queued`);
+  await queued(octave).filter({ hasText: "Message two" }).getByRole("button", { name: "Cancel message" }).click();
+  await expect(queued(octave)).toHaveCount(1);
+
+  octave = await reopen(lab, agents, octave);
+  await expect(outage(octave)).toContainText("Waiting for a connection");
+  await expect(octave.page.getByText("Message one", { exact: true })).toBeVisible();
+  await expect(queued(octave)).toContainText(["Message three"]);
+  await expect(octave.message).toHaveValue("Message four");
+  expect(player.received(agents)).toEqual([]);
+  expect(starts(octave)).toBe(0);
+
+  agents.goOnline(player.backendId);
+  const one = await player.begin(agents, "Message one");
+  await expect(outage(octave)).toHaveCount(0);
+  one.says("Answer one.");
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(1);
+  one.completes();
+  const three = await player.begin(agents, "Message three");
+  three.says("Answer three.");
+  three.completes();
+  await expect(octave.reply.last()).toHaveText("Answer three.");
+  await expect(queued(octave)).toHaveCount(0);
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(2);
+  expect(player.received(agents).join()).not.toMatch(/Message (two|four)/);
+  await expect(octave.message).toHaveValue("Message four");
+  await octave.quit();
+});
+
+// `steering.spec.ts` and `claude-session.test.ts` lose Claude Code in the same moment.
+playedBy([codex], "a follow-up with an unknown delivery holds what comes after it until the person decides", async (lab, agents, player) => {
+  const octave = await open(lab, agents, player.selection);
+  await write(octave, "Read the page");
+  const turn = await player.begin(agents, "Read the page");
+  turn.says("Reading.");
+  await expect(octave.reply.last()).toHaveText("Reading.");
+  if (player === codex) (await agents.codex("Read the page")).onSteer = () => {};
+  await write(octave, "Only the title");
+  await expect.poll(() => player.received(agents).length).toBe(2);
+  agents.goOffline(player.backendId);
+  turn.crash();
+  await expect(uncertain(octave)).toContainText("Only the title");
+  await expect(outage(octave)).toContainText("Connection lost");
+  await write(octave, "Then the footer");
+  await expect(queued(octave)).toContainText("Waits for your decision about the message above");
+  await octave.screenshot(`outage-${player.backendId}-2-uncertain`);
+
+  agents.goOnline(player.backendId);
+  const next = await player.begin(agents, isContinuation);
+  expect(next.text).not.toContain("Only the title");
+  next.says("The page is read.");
+  next.completes();
+  await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(3);
+  await uncertain(octave).getByRole("button", { name: "Discard" }).click();
+  const footer = await player.begin(agents, "Then the footer");
+  footer.completes();
+  await expect(queued(octave)).toHaveCount(0);
+  expect(player.received(agents)).toHaveLength(4);
+  await octave.quit();
+});
+
+// Codex is the other agent here. How each one waits for its provider is in `outage.test.ts`.
+playedBy([claude], "a provider that is away stops only its own run, and the same turn goes on afterwards", async (lab, agents, player) => {
+  let octave = await open(lab, agents, player.selection);
+  const other = player === claude ? codex : claude;
+  await octave.page.evaluate(([id, agent]) => (globalThis as unknown as Window).octave.chooseAgent(id, agent), [fixtureIds.checkout, other.selection] as const);
+  await write(octave, "Read the log");
+  const turn = await player.begin(agents, "Read the log");
+  turn.says("I read the first half.");
+  await expect(octave.reply.last()).toHaveText("I read the first half.");
+  await show(octave, "OES", "Passenger types");
+  await write(octave, "Which fares?");
+  const unrelated = await other.begin(agents, "Which fares?");
+
+  agents.goOffline(player.backendId);
+  if (player === codex) {
+    const agent = await agents.codex("Read the log");
+    agent.reconnects("turn-1");
+  }
+  await expect(octave.row("Octave", "Agent diagnostics")).toContainText("Offline");
+  unrelated.says("All of them.");
+  unrelated.completes();
+  await expect(octave.reply.last()).toHaveText("All of them.");
+  await expect(outage(octave)).toHaveCount(0);
+  await expect.poll(async () => (await lastRun(octave, fixtureIds.checkout))?.status).toBe("completed");
+  await octave.screenshot(`outage-${player.backendId}-3-other-run`);
+
+  // The night passes, and the person looks in between.
+  octave = await reopen(lab, agents, octave);
+  await expect(outage(octave)).toContainText("Connection lost");
+  await expect(octave.reply.last()).toHaveText("I read the first half.");
+  await octave.screenshot(`outage-${player.backendId}-4-lost`);
+  await aWhile(octave);
+  expect(starts(octave)).toBe(2);
+
+  agents.goOnline(player.backendId);
+  turn.says("I read the second half.");
+  await expect(outage(octave)).toHaveCount(0);
+  turn.completes();
+  await expect(octave.reply.last()).toHaveText("I read the second half.");
+  await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
+  expect(player.received(agents)).toHaveLength(1);
+  expect(starts(octave)).toBe(2);
+  await octave.quit();
+});
+
+// Both, because each one resumes and names what it did in its own way, and no smaller test puts that together.
+playedBy([claude, codex], "an agent that gave up offline is continued after a restart, without repeating what it finished", async (lab, agents, player) => {
+  let octave = await open(lab, agents, player.selection);
+  await write(octave, "Fix the price and test it");
+  const turn = await player.begin(agents, "Fix the price and test it");
+  turn.says("I fix the price.");
+  turn.runs("edit", "git commit -m price");
+  turn.ends("edit", "git commit -m price");
+  turn.runs("test", "pnpm test");
+  await expect(octave.reply.last()).toHaveText("I fix the price.");
+  const run = (await lastRun(octave))!;
+  agents.goOffline(player.backendId);
+  if (player === claude) turn.givesUp();
+  else turn.crash();
+  await expect(outage(octave)).toContainText("Connection lost");
+  octave = await reopen(lab, agents, octave);
+  await expect(outage(octave)).toContainText("Connection lost");
+  await expect(octave.reply.last()).toContainText("I fix the price.");
+  await aWhile(octave);
+  // Nobody works meanwhile, so nothing can loop.
+  expect(starts(octave)).toBe(1);
+  expect(player.received(agents)).toHaveLength(1);
+
+  agents.goOnline(player.backendId);
+  const next = await player.begin(agents, isContinuation);
+  expect(next.resumed).toBeTruthy();
+  expect(next.text).toMatch(/Do not repeat them: \[.*git commit -m price/);
+  expect(next.text).toMatch(/cut off.*\[.*pnpm test/);
+  await expect(outage(octave)).toHaveCount(0);
+  next.runs("again", "pnpm test");
+  next.ends("again", "pnpm test");
+  next.says("The test passes.");
+  next.completes();
+  await expect(octave.reply.last()).toHaveText("The test passes.");
+  await expect.poll(async () => (await lastRun(octave))?.status).toBe("completed");
+  // It is one reply to one message.
+  expect((await lastRun(octave))!.id).toBe(run.id);
+  expect((await workspace(octave)).entries.filter(({ runId, role }) => runId === run.id && role === "user")).toHaveLength(1);
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(2);
+  await octave.screenshot(`outage-${player.backendId}-5-continued`);
+  await octave.quit();
+});
+
+// `outage.test.ts` and `effects.test.ts` have the same end with Claude Code.
+playedBy([codex], "an action with an unknown outcome pauses the run, and keeps the queue", async (lab, agents, player) => {
+  const octave = await open(lab, agents, player.selection);
+  await write(octave, "Publish it");
+  const turn = await player.begin(agents, "Publish it");
+  turn.says("I publish it.");
+  turn.runs("push", "git push origin main");
+  await expect(octave.reply.last()).toHaveText("I publish it.");
+  agents.goOffline(player.backendId);
+  await expect(outage(octave)).toContainText("Connection lost");
+  await write(octave, "Then tell me");
+  await expect(queued(octave)).toHaveCount(1);
+  turn.crash();
+  await expect(paused(octave)).toContainText("cannot check whether it took effect");
+  await expect(paused(octave)).toContainText("git push origin main");
+  await expect(button(octave, "Send again")).toHaveCount(0);
+  await octave.screenshot(`outage-${player.backendId}-6-paused`);
+  agents.goOnline(player.backendId);
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(1);
+  expect(starts(octave)).toBe(1);
+  await queued(octave).getByRole("button", { name: "Send now" }).click();
+  (await player.begin(agents, "Then tell me")).completes();
+  await expect(queued(octave)).toHaveCount(0);
+  await octave.quit();
+});
+
+// Both, because sending a prompt twice does harm, and each one says in its own way that it has it.
+playedBy([claude, codex], "a prompt that may have arrived is not repeated", async (lab, agents, player) => {
+  const octave = await open(lab, agents, player.selection);
+  await write(octave, "Send the report");
+  await expect.poll(() => player.received(agents).length).toBe(1);
+  agents.goOffline(player.backendId);
+  if (player === claude) agents.claudes.find(({ received }) => received.length)!.crash();
+  else agents.codexes.find(({ starts: turns }) => turns.length)!.crash();
+  await expect(paused(octave)).toContainText("did not send it again");
+  agents.goOnline(player.backendId);
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(1);
+  await expect(button(octave, "Send again")).toBeVisible();
+  await octave.quit();
+});
+
+// `outage.test.ts` stops both agents in an outage.
+playedBy([codex], "a run that is stopped offline stays stopped", async (lab, agents, player) => {
+  let octave = await open(lab, agents, player.selection);
+  await write(octave, "Read the log");
+  const turn = await player.begin(agents, "Read the log");
+  turn.says("Reading.");
+  await expect(octave.reply.last()).toHaveText("Reading.");
+  agents.goOffline(player.backendId);
+  turn.crash();
+  await expect(outage(octave)).toContainText("Connection lost");
+  await write(octave, "Then the footer");
+  await button(octave, "Stop").click();
+  await expect.poll(async () => (await lastRun(octave))?.status).toBe("cancelled");
+  await expect(queued(octave)).toContainText("because you stopped the reply before it");
+  await octave.screenshot(`outage-${player.backendId}-7-stopped`);
+  agents.goOnline(player.backendId);
+  await aWhile(octave);
+  octave = await reopen(lab, agents, octave);
+  await aWhile(octave);
+  expect((await lastRun(octave))?.status).toBe("cancelled");
+  expect(player.received(agents)).toHaveLength(1);
+  await octave.quit();
+});
+
+// `outage.test.ts` ends Codex in an outage and at its limit.
+playedBy([claude], "a connection that keeps dropping is followed every time, and a used-up limit is not", async (lab, agents, player) => {
+  const octave = await open(lab, agents, player.selection);
+  await write(octave, "Read the log");
+  let turn = await player.begin(agents, "Read the log");
+  for (const part of ["Part one.", "Part two."]) {
+    const seen = player.received(agents).length;
+    turn.says(part);
+    await expect(octave.reply.last()).toHaveText(part);
+    agents.goOffline(player.backendId);
+    turn.crash();
+    await expect(outage(octave)).toContainText("Connection lost");
+    agents.goOnline(player.backendId);
+    await expect.poll(() => player.received(agents).length, { timeout: 15_000 }).toBe(seen + 1);
+    // The newest one has no words yet.
+    const newest = player === claude ? agents.claudes.findLast(({ received }) => received.length) : agents.codexes.findLast(({ starts: turns }) => turns.length);
+    const isNewest = (text: string) => text === (newest && ("received" in newest ? newest.received[0]!.text : newest.starts[0]!.text));
+    turn = await player.begin({ ...agents, claude: () => Promise.resolve(newest), codex: () => Promise.resolve(newest) } as unknown as StandInAgents, isNewest);
+  }
+  turn.says("Part three.");
+  await expect(octave.reply.last()).toHaveText("Part three.");
+  turn.reachesLimit();
+  await expect(octave.page.getByText("The agent's usage limit is reached.")).toBeVisible();
+  await aWhile(octave);
+  expect(player.received(agents)).toHaveLength(3);
+  expect((await lastRun(octave))).toMatchObject({ status: "failed", failure: "usage-limit" });
+  await octave.quit();
+});
 
 test("a plan that Codex finished needs no other turn", async ({ lab, agents }) => {
   const octave = await open(lab, agents, codexAgent);

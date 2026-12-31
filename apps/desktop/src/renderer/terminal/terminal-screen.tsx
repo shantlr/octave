@@ -107,8 +107,8 @@ export function TerminalScreen({ place, tabId, isStarting, fades }: TerminalScre
           appearWithText();
         });
       } else {
-        // In turn, or what is still waiting to be drawn would appear after it.
-        terminal.write("", () => terminal.reset());
+        // In turn, or what is still waiting to be drawn would appear after it. A screen that is gone would fail in its next frame.
+        terminal.write("", () => !isGone && terminal.reset());
         terminal.write(event.data, appearWithText);
       }
     });

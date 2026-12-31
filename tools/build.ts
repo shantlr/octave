@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { build, type InlineConfig, type Plugin, type Rolldown } from "vite";
@@ -32,6 +33,19 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/** Collects every file that goes into a build. Watching does not need them. */
+function collectFiles(files: Set<string>): Plugin {
+  return {
+    name: "octave-collect-files",
+    buildEnd() {
+      for (const id of this.getModuleIds()) {
+        const file = id.replace(/\?.*$/, "");
+        if (isAbsolute(file)) files.add(file);
+      }
+    },
+  };
+}
+
 /** Scripts for the inside of a mockup, as text. The main process gives them to a page, and never runs them itself. */
 const pageScripts = {
   /** Finds elements while someone comments. */
@@ -40,7 +54,7 @@ const pageScripts = {
   "virtual:studio-outline": { entry: "outline-collector.ts", files: ["outline-collector.ts"], global: "octaveStudioOutline" },
 };
 
-function studioScripts(): Plugin {
+function studioScripts(files?: Set<string>): Plugin {
   const folder = join(source, "renderer/studio");
   return {
     name: "octave-studio-scripts",
@@ -52,6 +66,7 @@ function studioScripts(): Plugin {
       const built = (await build({
         configFile: false,
         logLevel: "warn",
+        plugins: files ? [collectFiles(files)] : [],
         build: { write: false, minify: false, target: "chrome140", lib: { entry: join(folder, script.entry), formats: ["iife"], name: script.global } },
       })) as Rolldown.RolldownOutput[];
       return `export default ${JSON.stringify(built[0]!.output[0].code)};`;
@@ -59,12 +74,12 @@ function studioScripts(): Plugin {
   };
 }
 
-function processConfig(outDir: string, watch: boolean, input: Record<string, string>, output: Rolldown.OutputOptions): InlineConfig {
+function processConfig(outDir: string, watch: boolean, files: Set<string>, input: Record<string, string>, output: Rolldown.OutputOptions): InlineConfig {
   return {
     configFile: false,
     root: desktopRoot,
     logLevel: "warn",
-    plugins: [studioScripts()],
+    plugins: watch ? [studioScripts()] : [studioScripts(files), collectFiles(files)],
     ssr: { noExternal: true },
     build: {
       ssr: true,
@@ -77,45 +92,75 @@ function processConfig(outDir: string, watch: boolean, input: Record<string, str
   };
 }
 
-function processConfigs(outDir: string, watch: boolean) {
+function processConfigs(outDir: string, watch: boolean, files = new Set<string>()) {
   return [
-    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
+    processConfig(outDir, watch, files, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
     // One file, because Octave also takes it to runners.
-    processConfig(outDir, watch, { runner: join(repositoryRoot, "packages/agent-runner/src/program.ts") }, { format: "es", entryFileNames: "[name].js", codeSplitting: false }),
+    processConfig(outDir, watch, files, { runner: join(repositoryRoot, "packages/agent-runner/src/program.ts") }, { format: "es", entryFileNames: "[name].js", codeSplitting: false }),
     // A sandboxed preload script must be a single CommonJS file.
-    processConfig(outDir, watch, { preload: join(source, "preload/preload.ts") }, { format: "cjs", entryFileNames: "preload.cjs" }),
+    processConfig(outDir, watch, files, { preload: join(source, "preload/preload.ts") }, { format: "cjs", entryFileNames: "preload.cjs" }),
   ];
 }
+
+/** Where each file comes from that a build takes as it is. */
+const copies = {
+  "worker.py": join(repositoryRoot, "packages/core/src/runners/worker.py"),
+  "runner-lock.json": join(repositoryRoot, "packages/agent-runner/runtime/package-lock.json"),
+  "icon.png": join(repositoryRoot, "docs/brand/octave-app-icon.png"),
+};
 
 function prepare(outDir: string) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  copyFileSync(join(repositoryRoot, "packages/core/src/runners/worker.py"), join(outDir, "worker.py"));
-  copyFileSync(join(repositoryRoot, "packages/agent-runner/runtime/package-lock.json"), join(outDir, "runner-lock.json"));
-  copyFileSync(join(repositoryRoot, "docs/brand/octave-app-icon.png"), join(outDir, "icon.png"));
+  for (const [name, file] of Object.entries(copies)) copyFileSync(file, join(outDir, name));
 }
 
-/** A complete build that needs no server. */
-export async function buildDesktop(outDir: string) {
+/** A complete build that needs no server. Returns the files that went into it. */
+export async function buildDesktop(outDir: string): Promise<string[]> {
+  const files = new Set<string>(Object.values(copies));
   prepare(outDir);
   try {
-    await Promise.all([build({ ...rendererConfig(), build: { outDir: join(outDir, "renderer"), emptyOutDir: false, rolldownOptions: { input: join(source, "renderer", "index.html") } } }), ...processConfigs(outDir, false).map((config) => build(config))]);
+    await Promise.all([build({ ...rendererConfig(), plugins: [...rendererConfig().plugins!, collectFiles(files)], build: { outDir: join(outDir, "renderer"), emptyOutDir: false, rolldownOptions: { input: join(source, "renderer", "index.html") } } }), ...processConfigs(outDir, false, files).map((config) => build(config))]);
   } catch (error) {
     // Half a build would start without a window.
     rmSync(outDir, { recursive: true, force: true });
     throw error;
   }
+  return [...files];
 }
 
-/** Builds everything except the renderer, and again after each change. Resolves after the first build. */
+/** Tells what came out of the last build. */
+function readOutput() {
+  let output = "";
+  const plugin: Plugin = {
+    name: "octave-read-output",
+    generateBundle(_options, bundle) {
+      const hash = createHash("sha256");
+      for (const [name, file] of Object.entries(bundle).toSorted(([one], [other]) => (one < other ? -1 : 1))) hash.update(name).update("\0").update(file.type === "chunk" ? file.code : file.source).update("\0");
+      output = hash.digest("hex");
+    },
+  };
+  return { plugin, last: () => output };
+}
+
+/**
+ * Builds everything except the renderer, and again after each change. Resolves after the first build. The system can
+ * report one change more than once, and reports older ones late when it is busy, so only different code counts.
+ */
 export async function watchProcesses(outDir: string, onRebuilt: () => void) {
   prepare(outDir);
-  const watchers = (await Promise.all(processConfigs(outDir, true).map((config) => build(config)))) as Rolldown.RolldownWatcher[];
+  const watchers = await Promise.all(
+    processConfigs(outDir, true).map(async (config) => {
+      const output = readOutput();
+      return { watcher: (await build({ ...config, plugins: [...config.plugins!, output.plugin] })) as Rolldown.RolldownWatcher, output };
+    }),
+  );
   await Promise.all(
     watchers.map(
-      (watcher) =>
+      ({ watcher, output }) =>
         new Promise<void>((resolve, reject) => {
           let isFirst = true;
+          let shown = "";
           let hasFailed = false;
           watcher.on("event", (event) => {
             if (event.code === "START") hasFailed = false;
@@ -126,14 +171,16 @@ export async function watchProcesses(outDir: string, onRebuilt: () => void) {
             }
             // END also follows an error. The running Octave then keeps the last working build.
             if (event.code !== "END" || hasFailed) return;
-            if (!isFirst) onRebuilt();
+            const isDifferent = output.last() !== shown;
+            shown = output.last();
+            if (!isFirst && isDifferent) onRebuilt();
             isFirst = false;
             resolve();
           });
         }),
     ),
   );
-  return () => Promise.all(watchers.map((watcher) => watcher.close()));
+  return () => Promise.all(watchers.map(({ watcher }) => watcher.close()));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

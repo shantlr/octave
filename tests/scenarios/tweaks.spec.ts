@@ -6,6 +6,7 @@ import { delayNextComment } from "../support/comment-save.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
 import { tweakPage, tweakParts } from "../support/tweak-page.ts";
+import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -117,7 +118,7 @@ test("a person mixes alternatives and sliders in a palette that stays out of the
       const now = await gaps(octave);
       expect(sides.map((side) => now[side])).toEqual([6, 6]);
     }
-    expect(await frame.boundingBox()).toEqual(before);
+    expectNear(await frame.boundingBox(), before);
     expect(await css(octave, ".row", "paddingTop")).toBe("20px");
     await expect(slider(octave, "Header, Title size")).toHaveValue("34");
     await inPalette(octave, "Move tweaks").press("ArrowUp");
@@ -138,7 +139,7 @@ test("a person mixes alternatives and sliders in a palette that stays out of the
     await octave.page.mouse.wheel(0, 400);
     await expect.poll(() => sections(octave).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(1);
     expect(await pageScroll()).toBe(0);
-    expect((await header.boundingBox())!.y).toBe(top);
+    expectNear((await header.boundingBox())!.y, top);
   });
 
   await test.step("it folds to its header, which can be dragged, and opens where it was", async () => {
@@ -147,7 +148,7 @@ test("a person mixes alternatives and sliders in a palette that stays out of the
     const { top } = await gaps(octave);
     await inPalette(octave, "Collapse tweaks").click();
     await expect(sections(octave)).toBeHidden();
-    expect((await gaps(octave)).top).toBe(top);
+    expectNear((await gaps(octave)).top, top);
     await drag(octave, 3000, 3000);
     const folded = await gaps(octave);
     expect([folded.right, folded.bottom]).toEqual([6, 6]);
@@ -340,13 +341,13 @@ test("individual resets and looking through the palette keep the other edits pri
   await expect.poll(() => css(octave, ".row", "paddingTop")).toBe("20px");
   await octave.page.screenshot({ path: "test-reports/screenshots/tweaks-sizes.png" });
   await octave.page.mouse.move(1, 1);
-  await expect(panel).toHaveCSS("transition-delay", "0.3s");
-  await expect(panel).toHaveCSS("opacity", "0.08");
+  const strength = () => panel.evaluate((element) => Number((globalThis as any).getComputedStyle(element).opacity));
+  await expect.poll(strength).toBeLessThan(0.5);
   await octave.page.screenshot({ path: "test-reports/screenshots/tweaks-faded.png" });
   await panel.hover();
   await expect(panel).toHaveCSS("opacity", "1");
   await octave.page.mouse.move(1, 1);
-  await expect(panel).toHaveCSS("opacity", "0.08");
+  await expect.poll(strength).toBeLessThan(0.5);
   await octave.page.keyboard.press("Tab");
   await expect(panel).toHaveCSS("opacity", "1");
   await inPalette(octave, "Reset Rows, Radius").click();

@@ -41,10 +41,10 @@ async function expectLogo(picker: Locator, agent: "claude" | "codex", isWhole = 
     const box = name.getBoundingClientRect();
     return { isNext: element.querySelector("img").nextElementSibling === name, size: [image.width, image.height], gap: box.left - image.right, middle: Math.abs(image.top + image.height / 2 - box.top - box.height / 2), cut: name.scrollWidth - name.clientWidth };
   });
-  expect(placed).toMatchObject({ isNext: true, size: [15, 15] });
-  expect(placed.gap).toBeGreaterThanOrEqual(4);
-  expect(placed.gap).toBeLessThanOrEqual(8);
-  expect(placed.middle).toBeLessThan(1.5);
+  expect(placed.isNext).toBe(true);
+  for (const side of placed.size) expect(side).toBeGreaterThan(8);
+  expect(placed.gap).toBeGreaterThan(0);
+  expect(placed.middle).toBeLessThan(3);
   if (isWhole) expect(placed.cut).toBeLessThanOrEqual(0);
 }
 

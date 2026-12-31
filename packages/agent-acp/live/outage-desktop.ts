@@ -12,8 +12,8 @@ import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import { AcpConnector } from "../src/connector.ts";
 import { startAgent } from "../src/launch.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
@@ -44,7 +44,7 @@ const tokenLimit = 60_000;
 type Global = { octave: OctaveBridge };
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-outage-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: isLive ? "development" : "test" };
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
@@ -149,8 +149,7 @@ const steps = {
 
 async function goOnAfterExit() {
   if (standIns) standIns.onAgent = (agent) => void (agent instanceof FakeClaude ? playClaude(agent, false) : playCodex(agent, false));
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "busy-workspace", hidden: true, agents: standIns?.access ?? { mode: "live" } };
   app = await _electron.launch({ executablePath: electronPath({ hidden: true }), args: [join(build, "main.js")], env: launchEnvironment(launch) });
   const page: Page = await app.firstWindow();
@@ -277,7 +276,7 @@ try {
   ledger?.close();
   for (const proxy of Object.values(proxies)) proxy.close();
   await standIns?.close();
-  for (const path of [root, build]) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 // A rehearsed agent that nobody wrote to still waits.
 process.exit();

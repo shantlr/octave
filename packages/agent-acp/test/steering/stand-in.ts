@@ -16,7 +16,7 @@ import { listen, type Agent } from "./listen.ts";
  * Starts the real, pinned adapter with the settings of Octave. Only the program below it is replaced.
  * Its home is an empty folder, so it cannot reach the settings or the account of a person.
  */
-export async function start(backendId: BackendId, agent: Agent) {
+export async function start(backendId: BackendId, agent: Agent, program = join(import.meta.dirname, "bridge.ts")) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "octave-steer-")));
   const socketPath = join(folder, "agent.sock");
   const stopListening = await listen(socketPath, () => agent);
@@ -31,13 +31,13 @@ export async function start(backendId: BackendId, agent: Agent) {
         ...provider.env,
         HOME: folder,
         OCTAVE_STEERING_SOCKET: socketPath,
-        [backendId === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE"]: join(import.meta.dirname, "bridge.ts"),
+        [backendId === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE"]: program,
       },
     },
     folder,
   );
   const close = async (end: () => Promise<unknown>) => {
-    // There is no real agent to end well, and Codex's adapter would take two seconds for it.
+    // There is no real agent that has to end well.
     try {
       process.kill(-adapter.pid!, "SIGKILL");
     } catch {

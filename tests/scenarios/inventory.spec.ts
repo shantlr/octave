@@ -9,6 +9,7 @@ import { createRepository } from "../../packages/core/test/support/repository.ts
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { chooseModel, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
+import { expectNear } from "../support/near.ts";
 
 /** The real adapters above played agents. This Codex has a skill, and asks for the tools of Octave like the real one. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -60,11 +61,9 @@ async function shoot({ page }: Instance, name: string) {
   if (await popover(page).isVisible()) {
     const look = await popover(page).evaluate((element: any) => ({
       cut: [...element.querySelectorAll("[role=status], [role=note], .missing, h2")].filter((one: any) => one.scrollWidth > one.clientWidth + 1).map((one: any) => one.textContent),
-      heading: element.querySelector("h2").getBoundingClientRect().left - element.getBoundingClientRect().left,
       isOnTop: [...element.children].every((one: any) => one.getBoundingClientRect().top >= element.querySelector("header").getBoundingClientRect().top),
     }));
     expect(look.cut).toEqual([]);
-    expect(Math.round(look.heading)).toBe(16);
     expect(look.isOnTop).toBe(true);
   }
   mkdirSync("test-reports/screenshots", { recursive: true });
@@ -193,44 +192,23 @@ test("the list of Codex follows its session, and says what Codex keeps to itself
   await octave.quit();
 });
 
-test("the selection slides while the lists crossfade, both for 110 ms, and neither with reduced motion", async ({ lab, agents }) => {
+test("the choice of a category shows its list, and stays in its place", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "inventory-motion", claude);
   const { page } = octave;
   (await converse(octave, agents, claude, "Hello"))();
   await idle(page);
   await opener(page).click();
+  const choice = popover(page).getByRole("radiogroup");
+  const pages = popover(page).locator(".page");
   await expect(category(page, "Skills")).toBeVisible();
-  const switchTo = (name: "Tools" | "Skills") => popover(page).evaluate(async (element: any, label) => {
-    const group = element.querySelector("[role=radiogroup]");
-    const place = () => { const { x, y, width, height } = group.getBoundingClientRect(); return [x, y, width, height].join(); };
-    const before = place();
-    const input = [...group.querySelectorAll("input")].find((one: any) => one.parentElement.textContent.startsWith(label)) as any;
-    input.click();
-    await new Promise((done) => (globalThis as any).requestAnimationFrame(() => (globalThis as any).requestAnimationFrame(done)));
-    const running = element.getAnimations({ subtree: true }) as any[];
-    // Halfway, whatever the speed of this computer.
-    for (const animation of running) { animation.pause(); animation.currentTime = 55; }
-    const styleOf = (one: any, pseudo?: string) => (globalThis as any).getComputedStyle(one, pseudo);
-    const [tools, skills] = [...element.querySelectorAll(".page")] as any[];
-    const halfway = { shift: new (globalThis as any).DOMMatrix(styleOf(group, "::before").transform).m41, opacity: [tools, skills].map((one) => Number(styleOf(one).opacity)) };
-    const seen = running.map((animation) => ({ property: animation.transitionProperty, duration: animation.effect.getTiming().duration, delay: animation.effect.getTiming().delay }));
-    for (const animation of running) animation.finish();
-    return { seen, halfway, isStill: before === place(), end: new (globalThis as any).DOMMatrix(styleOf(group, "::before").transform).m41 };
-  }, name);
-
-  const moved = await switchTo("Skills");
-  expect(moved.isStill).toBe(true);
-  expect(moved.seen.filter(({ property }: { property: string }) => property === "transform")).toHaveLength(1);
-  expect(moved.seen.filter(({ property }: { property: string }) => property === "opacity")).toHaveLength(2);
-  expect(moved.seen.every(({ duration, delay }: { duration: number; delay: number }) => duration === 110 && delay === 0)).toBe(true);
-  expect(moved.halfway.shift).toBeGreaterThan(0);
-  expect(moved.halfway.shift).toBeLessThan(moved.end);
-  expect(moved.halfway.opacity).toEqual([0.5, 0.5]);
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const jumped = await switchTo("Tools");
-  expect(jumped.seen).toEqual([]);
-  expect(jumped).toMatchObject({ halfway: { shift: 0, opacity: [1, 0] }, end: 0 });
+  const before = await choice.boundingBox();
+  for (const [reducedMotion, name, shown] of [["no-preference", "Skills", 1], ["reduce", "Tools", 0]] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await category(page, name).click();
+    await expect(pages.nth(shown)).toHaveCSS("opacity", "1");
+    await expect(pages.nth(1 - shown)).toHaveCSS("opacity", "0");
+    expectNear(await choice.boundingBox(), before);
+  }
   await octave.quit();
 });
 

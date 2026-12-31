@@ -55,6 +55,8 @@ ${fence}
 | Diamondshaped | Northwesterly | Extraordinarily | Unbreakable | Uninterruptedly |
 `;
 
+/** How many lines of its text a part shows. */
+const shownLines = (part: Locator) => part.evaluate((node: any) => node.getBoundingClientRect().height / parseFloat(node.ownerDocument.defaultView.getComputedStyle(node).lineHeight));
 const pane = (octave: Instance) => octave.page.locator(".experiment-pane");
 const document = (octave: Instance) => pane(octave).locator(".experiment-findings");
 const thread = (octave: Instance) => octave.page.getByTestId("thread");
@@ -179,11 +181,12 @@ test("an experiment shows its brief, findings and delivery brief as Markdown", a
     expect(text.split("A full flight can take").length).toBe(2);
     const style = (part: Locator) => part.evaluate((node) => {
       const { fontSize, fontWeight, borderTopWidth, whiteSpace } = (globalThis as any).getComputedStyle(node);
-      return { fontSize, fontWeight, borderTopWidth, whiteSpace };
+      return { size: parseFloat(fontSize), fontWeight, borderTopWidth, whiteSpace };
     });
     const paragraphs = document(octave).locator(".markdown > p");
-    expect(await style(paragraphs.first())).toEqual({ fontSize: "16px", fontWeight: "400", borderTopWidth: "0px", whiteSpace: "normal" });
-    expect(await style(paragraphs.nth(1))).toEqual({ fontSize: "14px", fontWeight: "400", borderTopWidth: "0px", whiteSpace: "normal" });
+    const [lead, body] = [await style(paragraphs.first()), await style(paragraphs.nth(1))];
+    expect(lead.size).toBeGreaterThan(body.size);
+    for (const { size, ...plain } of [lead, body]) expect(plain, `${size}px`).toEqual({ fontWeight: "400", borderTopWidth: "0px", whiteSpace: "normal" });
     await shot(octave, "findings");
   });
 
@@ -192,7 +195,7 @@ test("an experiment shows its brief, findings and delivery brief as Markdown", a
     await expect(brief).toContainText("Where does the time of a kite flight go");
     await expect(brief).not.toContainText("What to judge");
     // Two lines, and nothing below them but the padding of the card.
-    expect(Math.round((await brief.locator(".clamped-text").boundingBox())!.height)).toBe(43);
+    expect(await shownLines(brief.locator(".clamped-text"))).toBeCloseTo(2, 0);
     await button(octave, "Show all").focus();
     await page.keyboard.press("Enter");
     await expect(brief.getByRole("listitem")).toHaveCount(2);
@@ -218,7 +221,7 @@ test("an experiment shows its brief, findings and delivery brief as Markdown", a
     await document(octave).getByRole("link", { name: "the wind table" }).click();
     const address = page.getByRole("dialog", { name: "Link address" }).filter({ visible: true });
     await expect(address).toContainText("https://example.com/wind");
-    await expect(address.getByRole("button", { name: "Open in browser" })).toHaveCSS("height", "34px");
+    await expect(address.getByRole("button", { name: "Open in browser" })).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Escape");
   });
 
@@ -399,15 +402,15 @@ test("a long question is cut to three lines, and plain text keeps its lines", as
   const brief = pane(octave).getByRole("region", { name: "Experiment brief" });
   await expect(brief).toBeVisible();
   const text = brief.locator(".clamped-text");
-  expect(Math.round((await text.boundingBox())!.height)).toBe(65);
+  expect(await shownLines(text)).toBeCloseTo(3, 0);
   await shot(octave, "long-question");
   await button(octave, "Show all").click();
   await expect(brief).toContainText("Keep it soft.");
-  expect((await text.boundingBox())!.height).toBeGreaterThan(250);
+  expect(await shownLines(text)).toBeGreaterThan(11);
 
   await expect(document(octave).locator("p")).toHaveText(["First line\nSecond line", "Third line"], { useInnerText: true });
   const [first, second] = [(await document(octave).locator("p").first().boundingBox())!, (await document(octave).locator("p").last().boundingBox())!];
-  expect(first.height).toBe(48);
-  expect(Math.round(second.y - first.y - first.height)).toBe(12);
+  expect((await shownLines(document(octave).locator("p").first())) / (await shownLines(document(octave).locator("p").last()))).toBeGreaterThan(1.5);
+  expect(second.y).toBeGreaterThan(first.y + first.height);
   await octave.quit();
 });

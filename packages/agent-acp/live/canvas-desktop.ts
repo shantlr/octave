@@ -14,8 +14,8 @@ import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { branch, cards, circlePreview, mapDrawn, openCard, startPaste, toMap } from "../../../tests/support/studio.ts";
 import { changedPages, firstPages, plannedScreens, writeMap } from "../../../tests/support/map-pages.ts";
 import { separatePages } from "../../../tests/support/variant-pages.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -39,7 +39,7 @@ const chosen = Object.entries(agents).filter(([name]) => values.only === undefin
 if (chosen.length === 0) throw new Error(`Unknown agent: ${values.only}`);
 type Global = { octave: OctaveBridge };
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-canvas-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: "development" };
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
 const seen = new Set<number>();
@@ -547,8 +547,7 @@ async function clickAt(element: ReturnType<Page["locator"]>) {
 try {
   if (values.save) mkdirSync(values.save, { recursive: true });
   if (ledger) console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   for (const [who, selection] of chosen) {
     await open();
     await run(who, selection);
@@ -570,5 +569,4 @@ try {
   if (ledger) console.log("after", ledger.today());
   ledger?.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  rmSync(build, { recursive: true, force: true });
 }

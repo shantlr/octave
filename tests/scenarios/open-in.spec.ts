@@ -7,6 +7,7 @@ import { expect, test as base, type Instance, type Lab } from "../support/lab.ts
 import { choose, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { addRepositories, createShop, implement, type Bridges } from "../support/terminal.ts";
+import { expectNear } from "../support/near.ts";
 
 /** The editors are empty apps, and a script in place of the system writes down what would have opened. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -236,7 +237,6 @@ test("an implementation opens its own worktree, also while its agent works", asy
   await test.step("it stands left of the panes, and opens the worktree while the agent works", async () => {
     await expect(action).toHaveText("Open in VS Code");
     await expect(action).toHaveAccessibleName("Open worktree in VS Code");
-    await expect(action).toHaveCSS("color", "rgb(99, 103, 127)");
     await octave.screenshot("worktree-button");
     await octave.message.fill("Now show the tax");
     await octave.message.press("Meta+Enter");
@@ -263,8 +263,9 @@ test("an implementation opens its own worktree, also while its agent works", asy
     await page.keyboard.press("Enter");
     await expect(message).toContainText("VS Code did not open. Start it once by itself, then try again.");
     const [above, below] = [await action.boundingBox(), await message.boundingBox()];
-    expect(below!.x).toBeCloseTo(above!.x, 0);
-    expect(below!.y - above!.y - above!.height).toBeCloseTo(6, 0);
+    expectNear(below!.x, above!.x);
+    expect(below!.y).toBeGreaterThanOrEqual(above!.y + above!.height);
+    expect(below!.y).toBeLessThan(above!.y + above!.height + 24);
     await octave.screenshot("worktree-problem-failed");
     editors.setFailing(false);
     await page.keyboard.press("Tab");

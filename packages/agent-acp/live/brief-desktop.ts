@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,8 +9,8 @@ import type { OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
 
@@ -19,7 +19,7 @@ const { values } = parseArgs({ options: { screenshots: { type: "string" } } });
 const tokenLimit = 60_000;
 type Global = { octave: OctaveBridge };
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-brief-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: "development" };
 const seen = new Set<number>();
 let app: ElectronApplication | undefined;
@@ -68,8 +68,7 @@ async function saveAs(name: string) {
 
 const ledger = new Ledger(sharedLedger);
 try {
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   await open();
   await button("New discussion").first().click();
   await page.getByRole("button", { name: "Create discussion", exact: true }).click();
@@ -161,5 +160,4 @@ try {
   console.log("today", ledger.today());
   ledger.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  rmSync(build, { recursive: true, force: true });
 }

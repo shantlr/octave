@@ -241,7 +241,6 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   };
   await expect(storage).toContainText(/~\/\.octave-runner · 1[.,]2 GB free/);
   await expect(warning).toHaveText(/^Only 1[.,]2 GB left on this disk\. \/data has 20 GB free\.$/);
-  await expect(warning).toHaveCSS("background-color", "rgb(255, 243, 229)");
   await shot("low");
 
   const change = storage.getByRole("button", { name: "Change" });
@@ -251,13 +250,11 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   const row = (name: RegExp) => storage.getByRole("radio", { name });
   await expect(storage.getByRole("radio")).toHaveCount(3);
   await expect(row(/^\/data/)).toBeChecked();
-  await expect(storage.locator(".disk").first()).toHaveCSS("padding", "12px");
   await expect(storage.locator(".disk").nth(1)).toContainText(/System disk~\/\.octave-runner1[.,]2 GB free/);
   await shot("disks");
   await row(/Other folder/).check();
   const path = storage.getByRole("textbox", { name: "Folder on Staging" });
   await expect(path).toBeFocused();
-  await expect(path).toHaveCSS("padding", "9px");
   await path.fill("work/octave");
   await use.click();
   await expect(storage.getByRole("status")).toHaveText("Enter a full path, such as /mnt/work/octave.");

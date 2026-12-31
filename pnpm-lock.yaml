@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@agentclientprotocol/codex-acp@2.17.0': 7f0982f023668aef8473acd42b8a8c391a81c9c694f3cddf6602c891f779d6fb
+
 importers:
 
   .:
@@ -104,7 +107,7 @@ importers:
         version: 0.119.2(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))
       '@agentclientprotocol/codex-acp':
         specifier: 2.17.0
-        version: 2.17.0
+        version: 2.17.0(patch_hash=7f0982f023668aef8473acd42b8a8c391a81c9c694f3cddf6602c891f779d6fb)
       '@agentclientprotocol/sdk':
         specifier: 2.16.0
         version: 2.16.0(zod@4.6.7)
@@ -1940,7 +1943,7 @@ snapshots:
       - '@modelcontextprotocol/sdk'
       - '@modelcontextprotocol/server'
 
-  '@agentclientprotocol/codex-acp@2.17.0':
+  '@agentclientprotocol/codex-acp@2.17.0(patch_hash=7f0982f023668aef8473acd42b8a8c391a81c9c694f3cddf6602c891f779d6fb)':
     dependencies:
       '@agentclientprotocol/sdk': 2.15.0(zod@4.6.7)
       '@openai/codex': 0.179.0

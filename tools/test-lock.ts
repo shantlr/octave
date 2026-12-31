@@ -11,7 +11,8 @@ export function tryTestLock(kind: "unit" | "e2e", folder: string) {
   return tryLock(join(folder, "test-runs.db"), kind);
 }
 
-function tryLock(path: string, kind: "unit" | "e2e") {
+/** `unit` needs the lock for itself, and any number of `e2e` can share it. */
+export function tryLock(path: string, kind: "unit" | "e2e") {
   const db = new DatabaseSync(path);
   try {
     // A read starts a shared lock, so independent Electron runs can overlap.

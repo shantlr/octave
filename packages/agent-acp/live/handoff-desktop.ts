@@ -12,8 +12,8 @@ import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { openCard } from "../../../tests/support/studio.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -28,7 +28,7 @@ const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thi
 const codex: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" };
 type Global = { octave: OctaveBridge };
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-handoff-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: "development" };
 const ledger = new Ledger(sharedLedger);
 const seen = new Set<number>();
@@ -238,8 +238,7 @@ async function claudeToFolder() {
 try {
   if (values.save) mkdirSync(values.save, { recursive: true });
   console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   if (values.only !== "codex") {
     await open();
     await claudeToFolder();
@@ -267,5 +266,4 @@ try {
   console.log("after", ledger.today());
   ledger.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  rmSync(build, { recursive: true, force: true });
 }

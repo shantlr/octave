@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,8 +9,8 @@ import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { chooseAgent as chooseIn } from "../../../tests/support/select.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -21,9 +21,8 @@ const codex: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", think
 const tokenLimit = 60_000;
 type Global = { octave: OctaveBridge };
 
-const id = newId();
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-desktop-")));
-const build = join(desktopRoot, "out", "live", id);
+let build: string;
 const ledger = new Ledger(sharedLedger);
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: "development" };
 const seen = new Set<number>();
@@ -91,8 +90,7 @@ function expect(what: string, isTrue: boolean) {
 }
 
 try {
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   await open();
   let originalRun: string | undefined;
   const first = await send("remember", "Remember the word maple. Reply with one word: ok.", claude, async run => {
@@ -137,5 +135,4 @@ try {
   for (const { backendId, sessionId } of sessions()) await forget(backendId, root, sessionId);
   ledger.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  rmSync(build, { recursive: true, force: true });
 }

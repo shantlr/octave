@@ -11,8 +11,8 @@ import { createRepository, git, write } from "../../../packages/core/test/suppor
 import { implementAlone } from "../../../tests/support/implementers.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -38,7 +38,7 @@ type Global = { octave: OctaveBridge };
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
 const root = realpathSync(mkdtempSync(join(parent, "completion-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const shop = createRepository(join(root, "shop"), { "src/price.ts": "export const price = 1;\n", "src/size.ts": "export const size = 1;\n", "README.md": "# Shop\n" });
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(shop, "config", name, value);
 
@@ -290,8 +290,7 @@ function sessions() {
 try {
   if (values.save) mkdirSync(values.save, { recursive: true });
   if (ledger) console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   await open();
   if (values.only !== "codex") await complete({ backendId: "claude-code", modelId: "haiku", thinkingId: null }, "price");
   if (values.only !== "claude") await complete({ backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" }, "size");
@@ -311,5 +310,5 @@ try {
   if (ledger) console.log("after", ledger.today());
   ledger?.close();
   await standIns?.close();
-  for (const path of [root, build]) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

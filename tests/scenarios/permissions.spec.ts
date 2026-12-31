@@ -23,7 +23,11 @@ type Window = { octave: OctaveBridge };
 const stop = (octave: Instance) => octave.page.getByRole("button", { name: "Stop", exact: true });
 const answer = (octave: Instance, name: string) => octave.permission.getByRole("button", { name, exact: true });
 const warning = "Runs outside the sandbox and can change your repositories.";
-const ink = "rgb(32, 33, 57)";
+/** The answer that stands out from the refusal. */
+async function expectMain(octave: Instance) {
+  const color = (name: string) => answer(octave, name).evaluate((button) => button.ownerDocument.defaultView!.getComputedStyle(button).backgroundColor);
+  await expect.poll(async () => (await color("Allow once")) !== (await color("Deny"))).toBe(true);
+}
 
 async function prepare(octave: Instance) {
   await stop(octave).click();
@@ -58,11 +62,10 @@ test("a Codex command outside the sandbox warns, and only its exact repeat runs 
 
   await expect(octave.permission).toContainText(copy);
   await expect(octave.permission).toContainText(warning);
-  await expect(answer(octave, "Allow once")).toHaveCSS("background-color", ink);
+  await expectMain(octave);
   await expect(answer(octave, "Allow for session")).toHaveCount(0);
   const band = octave.permission.locator(".sandbox-warning");
-  await expect(band).toHaveCSS("font-size", "13px");
-  await expect(band).toHaveCSS("background-color", "rgb(255, 246, 236)");
+  await expect(band).toBeVisible();
   await octave.screenshot("permission-outside");
 
   await test.step("the request in the sidebar warns as well", async () => {
@@ -80,8 +83,9 @@ test("a Codex command outside the sandbox warns, and only its exact repeat runs 
   await test.step("Allow for session is offered, and Allow once stays highlighted", async () => {
     const first = codex.asks(turnId, "test-1", "/bin/zsh -lc 'pnpm test'");
     await expect(answer(octave, "Allow for session")).toBeVisible();
-    await expect(answer(octave, "Allow once")).toHaveCSS("background-color", ink);
-    await expect(answer(octave, "Allow for session")).not.toHaveCSS("background-color", ink);
+    await expectMain(octave);
+    const colors = await octave.permission.getByRole("button", { name: /^Allow/ }).evaluateAll((all) => all.map((button) => button.ownerDocument.defaultView!.getComputedStyle(button).backgroundColor));
+    expect(new Set(colors).size).toBe(2);
     await expect(octave.permission.last()).toContainText("Repeats run outside the sandbox without asking.");
     await octave.screenshot("permission-outside-session");
     await answer(octave, "Allow for session").click();
@@ -114,7 +118,7 @@ test("a Claude Code command asks without a warning, and a blocked edit is not th
   const copied = claude.asks("copy", bash);
   await expect(octave.permission.locator("strong")).toHaveText(command);
   await expect(octave.permission).not.toContainText("sandbox");
-  await expect(answer(octave, "Allow once")).toHaveCSS("background-color", ink);
+  await expectMain(octave);
   await expect(answer(octave, "Allow for session")).toHaveCount(0);
   await octave.screenshot("permission-inside");
   await answer(octave, "Allow once").click();

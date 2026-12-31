@@ -1,5 +1,5 @@
 import type { OctaveBridge } from "@octave/contracts";
-import type { Page } from "@playwright/test";
+import type { FrameLocator, Page } from "@playwright/test";
 
 /** The live checks have a page without the rest of an instance. */
 type Instance = { page: Page };
@@ -8,6 +8,12 @@ const studio = (octave: Instance) => octave.page.getByRole("complementary", { na
 
 /** The screens and versions that lie on the map at their full size. */
 export const cards = (octave: Instance) => studio(octave).locator(".card[data-revision]");
+
+/** A frame that has just been created takes no clicks before it is on the screen, although its page is there already. */
+export const drawn = (page: FrameLocator) => page.locator("body").evaluate(() => {
+  const { requestAnimationFrame } = globalThis as unknown as { requestAnimationFrame: (run: () => void) => void };
+  return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+});
 
 /** The names of the screens on the map, in the order of their flows. */
 export const screens = (octave: Instance) => studio(octave).locator(".node").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));

@@ -10,8 +10,8 @@ import { fixtureIds } from "../../../packages/core/src/scenarios.ts";
 import { git } from "../../../packages/core/test/support/repository.ts";
 import { createShop, implementAlone } from "../../../tests/support/implementers.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -35,7 +35,7 @@ mkdirSync(parent, { recursive: true, mode: 0o700 });
 const root = realpathSync(mkdtempSync(join(parent, "evidence-")));
 const shop = createShop(join(root, "shop"));
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(shop, "config", name, value);
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
 if (standIns) standIns.onAgent = (agent) => implementAlone(agent, 300);
@@ -132,8 +132,7 @@ function sessions() {
 try {
   if (values.save) mkdirSync(values.save, { recursive: true });
   if (ledger) console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "busy-workspace", hidden: true, askBeforeQuit: false, agents };
   app = await _electron.launch({ executablePath: electronPath({ hidden: true }), args: [join(build, "main.js")], env: launchEnvironment(launch) });
   page = await app.firstWindow();
@@ -183,5 +182,5 @@ try {
   if (ledger) console.log("after", ledger.today());
   ledger?.close();
   await standIns?.close();
-  for (const path of [root, build]) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

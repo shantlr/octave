@@ -4,6 +4,7 @@ import type { Locator } from "@playwright/test";
 import { expect, test as base, type Instance } from "../support/lab.ts";
 import { choose, chooseModel, field, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
+import { expectNear } from "../support/near.ts";
 
 /** The real adapters above played agents, where Claude names its default as the real one does. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -65,7 +66,7 @@ async function expectRows(octave: Instance) {
     };
   }));
   expect(rows.length).toBeGreaterThanOrEqual(3);
-  for (const row of rows) expect(row).toEqual({ ...rows[0]!, isBeside: true, isWhole: true });
+  for (const row of rows) expectNear(row, { ...rows[0]!, isBeside: true, isWhole: true });
   return rows[0]!.width;
 }
 

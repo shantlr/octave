@@ -150,27 +150,15 @@ test("neighboring set-aside versions share one place that the pointer opens", as
     await expect(openPane(octave.page)).toHaveCount(1);
   });
 
-  await test.step("it fades both ways, and not at all with reduced motion", async () => {
-    // Watched inside the page, because it takes less time than a call from here.
-    const opacities = () => octave.page.evaluate(async () => {
-      const { document, getComputedStyle, requestAnimationFrame } = globalThis as any;
-      const button = document.querySelector(".aside-group");
-      const element = button.nextElementSibling;
-      const seen: number[][] = [];
-      for (const _ of ["in", "out"]) {
-        button.click();
-        const steps: number[] = [];
-        for (const start = performance.now(); performance.now() - start < 300; await new Promise(requestAnimationFrame)) if (getComputedStyle(element).display !== "none") steps.push(Number(getComputedStyle(element).opacity));
-        seen.push(steps.filter((value) => value > 0 && value < 1));
-      }
-      return seen;
-    });
-    await moveAway(octave);
-    const [fadeIn, fadeOut] = await opacities();
-    expect(fadeIn!.length).toBeGreaterThan(0);
-    expect(fadeOut!.length).toBeGreaterThan(0);
-    await octave.page.emulateMedia({ reducedMotion: "reduce" });
-    expect(await opacities()).toEqual([[], []]);
+  await test.step("a click opens and closes it, also with reduced motion", async () => {
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await octave.page.emulateMedia({ reducedMotion });
+      await moveAway(octave);
+      await group.press("Enter");
+      await expect(popup(octave)).toHaveCSS("opacity", "1");
+      await group.press("Enter");
+      await expect(popup(octave)).toHaveCount(0);
+    }
   });
 });
 

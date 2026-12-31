@@ -260,7 +260,11 @@ export class Session {
         this.#answer = undefined;
         done(isRedrawn);
       };
-      const timer = setTimeout(() => finish(false), redrawTime);
+      const timer = setTimeout(() => {
+        // The prompt can be here already, and wait in the batch. Removed as old output, it would lose its first lines.
+        this.#deliver();
+        finish(false);
+      }, redrawTime);
       this.#answer = (data) => {
         const isRedrawn = clearing.test(data);
         if (!isRedrawn && data.startsWith("^L")) this.#send(erase);

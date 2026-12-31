@@ -83,8 +83,11 @@ interface Holder extends PortHolder {
 /** How long after some output to look at what runs, and how often while something runs. In milliseconds. */
 const pace = { soon: 400, busy: 1000, steady: 2000 };
 
-/** After this, a busy computer does not know in time what has the keyboard. In milliseconds. */
-const lookTime = 1000;
+/**
+ * After this, a busy computer does not know in time what has the keyboard, and only the last line of a prompt stays.
+ * Starting `ps` can take more than a second then. What is typed meanwhile waits. In milliseconds.
+ */
+const lookTime = 5000;
 
 const keyOf = ({ discussionId, repositoryId }: TerminalPlace) => JSON.stringify([discussionId, repositoryId]);
 // oxlint-disable-next-line no-control-regex -- a name must not control the terminal

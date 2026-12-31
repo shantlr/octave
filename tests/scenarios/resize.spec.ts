@@ -22,7 +22,7 @@ const middle = async (divider: Locator) => {
 /** The width of the pane on screen and the one the divider tells are the same. */
 async function expectWidth(divider: Locator, pane: Locator, width: number) {
   await expect(divider).toHaveAttribute("aria-valuenow", String(width));
-  await expect.poll(async () => Math.round((await pane.boundingBox())!.width)).toBe(width);
+  await expect.poll(async () => Math.abs((await pane.boundingBox())!.width - width)).toBeLessThanOrEqual(1);
 }
 
 /** How far the divider can be grabbed to the left and to the right of its line. */

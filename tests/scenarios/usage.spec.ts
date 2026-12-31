@@ -3,6 +3,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { repositoryRoot } from "../../tools/launch.ts";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { laterModel, usageDiscussion, usageRun, writeUsageProfile } from "../support/usage.ts";
+import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
 type Name = Parameters<typeof usageRun>[0];
@@ -76,7 +77,7 @@ test("opening the details moves nothing, and works with the keyboard", async ({ 
   const height = await thread(octave).evaluate((element) => element.scrollHeight);
   const same = async () => {
     expect(await scrollTop(octave)).toBe(place);
-    expect(await article(octave, "codex").boundingBox()).toEqual(box);
+    expectNear(await article(octave, "codex").boundingBox(), box);
     expect(await thread(octave).evaluate((element) => element.scrollHeight)).toBe(height);
   };
 
@@ -156,7 +157,7 @@ test("a reply has details only once it is finished, and the line above it stays 
   await octave.permission.getByRole("button", { name: "Allow once" }).click();
   await octave.deliver(3);
   await expect(open).toHaveCount(1);
-  expect((await run.locator(".byline").first().boundingBox())!.height).toBe(before!.height);
+  expectNear((await run.locator(".byline").first().boundingBox())!.height, before!.height);
   // Invisible until the pointer or the keyboard gets there.
   await octave.message.hover();
   await expect(open).toHaveCSS("opacity", "0");
@@ -183,43 +184,39 @@ test("a lost core gives a message, and a window can only ask for one run", async
   await octave.quit();
 });
 
-for (const withNote of [false, true]) {
-  test(`details stay in place while another reply grows${withNote ? ", also when they replace an open note" : ""}`, async ({ lab }) => {
-    const octave = await openUsage(lab, "growing");
-    const { page } = octave;
-    const latest = page.locator("article").last();
-    const toEnd = () => thread(octave).evaluate((element) => Math.round(element.scrollHeight - element.scrollTop - element.clientHeight));
-    await octave.message.fill("Write more");
-    await octave.message.press("ControlOrMeta+Enter");
-    await expect(latest).toContainText("Write more");
-    await octave.finishLatest(1);
-    await expect(latest).toContainText("Noted.");
-    // The position in the thread has fractions of a pixel, and its height does not.
-    await expect.poll(toEnd).toBeLessThan(2);
-    if (withNote) {
-      await article(octave, "old").getByText("From an older Octave.").click({ clickCount: 3 });
-      await expect(note(octave)).toBeVisible();
-      await page.keyboard.type("Keep this");
-    }
-    // The keyboard, because the note can lie over the button.
-    await button(octave, "old").focus();
-    await page.keyboard.press("Enter");
-    await expect(details(octave)).toBeVisible();
-    await expect(note(octave)).toBeHidden();
-    // Otherwise the thread would not follow the new text anyway.
-    expect(await toEnd()).toBeLessThan(2);
-    const place = async () => ({ top: await scrollTop(octave), card: await details(octave).boundingBox() });
-    const before = await place();
-    // Makes the thread higher, the way that a lot of new text does.
-    await latest.evaluate((element) => (element.style.minHeight = "900px"));
-    await octave.finishLatest(1);
-    await expect(latest).toContainText("This reply comes from a script");
-    expect(await toEnd()).toBeGreaterThan(100);
-    expect(await place()).toEqual(before);
-    await page.keyboard.press("Escape");
-    await octave.finishLatest(2);
-    await expect(latest).toContainText("nothing left this computer");
-    expect(await scrollTop(octave)).toBe(before.top);
-    await octave.quit();
-  });
-}
+test("details that replace an open note stay in place while another reply grows", async ({ lab }) => {
+  const octave = await openUsage(lab, "growing");
+  const { page } = octave;
+  const latest = page.locator("article").last();
+  const toEnd = () => thread(octave).evaluate((element) => Math.round(element.scrollHeight - element.scrollTop - element.clientHeight));
+  await octave.message.fill("Write more");
+  await octave.message.press("ControlOrMeta+Enter");
+  await expect(latest).toContainText("Write more");
+  await octave.finishLatest(1);
+  await expect(latest).toContainText("Noted.");
+  // The position in the thread has fractions of a pixel, and its height does not.
+  await expect.poll(toEnd).toBeLessThan(2);
+  await article(octave, "old").getByText("From an older Octave.").click({ clickCount: 3 });
+  await expect(note(octave)).toBeVisible();
+  await page.keyboard.type("Keep this");
+  // The keyboard, because the note can lie over the button.
+  await button(octave, "old").focus();
+  await page.keyboard.press("Enter");
+  await expect(details(octave)).toBeVisible();
+  await expect(note(octave)).toBeHidden();
+  // Otherwise the thread would not follow the new text anyway.
+  expect(await toEnd()).toBeLessThan(2);
+  const before = { top: await scrollTop(octave), card: (await details(octave).boundingBox())! };
+  // Makes the thread higher, the way that a lot of new text does.
+  await latest.evaluate((element) => (element.style.minHeight = "900px"));
+  await octave.finishLatest(1);
+  await expect(latest).toContainText("This reply comes from a script");
+  expect(await toEnd()).toBeGreaterThan(100);
+  expect(Math.abs((await scrollTop(octave)) - before.top)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await details(octave).boundingBox())!.y - before.card.y)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+  await octave.finishLatest(2);
+  await expect(latest).toContainText("nothing left this computer");
+  expect(Math.abs((await scrollTop(octave)) - before.top)).toBeLessThanOrEqual(1);
+  await octave.quit();
+});

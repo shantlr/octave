@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, readdirSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
 import { test as base } from "./electron-test.ts";
@@ -9,8 +9,10 @@ import { runIdFor } from "@octave/core/ids";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { AgentControl, AgentStats } from "../../apps/desktop/src/core/protocol.ts";
 import type { AgentAccess, Launch, UpdateSource } from "../../apps/desktop/src/main/launch.ts";
-import { electronPath, launchEnvironment, newId } from "../../tools/launch.ts";
-import { expectGone, isAlive, listeners, processTree } from "./processes.ts";
+import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
+import { launchEnvironment, newId } from "../../tools/launch.ts";
+import { holdBuild } from "../../tools/test-build.ts";
+import { expectGone, isAlive, listeners, processTree, stillListening } from "./processes.ts";
 import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
 import { testRun } from "./test-run.ts";
 
@@ -19,7 +21,12 @@ export const checkoutRequest = `${checkoutRun}-permission-6`;
 
 const startTimeout = 20_000;
 
+// A worker can outlive the run that started it, and its build must stay for as long.
+holdBuild(testRun().build);
+
 interface LaunchOptions {
+  /** Octave creates its database itself, through all migrations, as at its first start on a computer. */
+  createsDatabase?: boolean;
   home?: string;
   scenario?: ScenarioName;
   build?: string;
@@ -116,8 +123,7 @@ export class Instance {
       }
     }
     await expectGone(pids);
-    const open = new Set(listeners());
-    const left = ports.filter((port) => open.has(port));
+    const left = await stillListening(ports);
     if (left.length > 0) throw new Error(`Still listening after quit: ${left.join(", ")}`);
   }
 
@@ -189,9 +195,16 @@ export class Lab {
     };
   }
 
+  /** All migrations take a good part of a start. The profile exists before, so only a new one gets the copy. */
+  #giveDatabase({ profile }: Launch) {
+    const path = join(prepareProfile(profile).data, "octave.db");
+    if (!existsSync(path)) copyFileSync(this.run.database, path);
+  }
+
   async open(profileId: string, options: LaunchOptions = {}) {
     const launch = this.settings(profileId, options);
-    const app = await _electron.launch({ timeout: startTimeout, executablePath: electronPath({ hidden: !this.run.headed }), args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
+    if (!options.createsDatabase) this.#giveDatabase(launch);
+    const app = await _electron.launch({ timeout: startTimeout, executablePath: this.run.electron, args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
       // Playwright has ended the process by now. The report still needs what it logged.
       const { profile, launchId, scenario } = launch;
       this.observed.push({ profileId: profile.id, launchId, scenario, isRunning: () => false, diagnostics: () => readDiagnostics(join(profile.root, "logs")) });
@@ -210,7 +223,7 @@ export class Lab {
   openAndWait(launch: Launch | undefined, build = this.run.build) {
     const env = launchEnvironment(launch ?? this.settings("missing"));
     if (!launch) delete env["OCTAVE_LAUNCH"];
-    return spawnSync(electronPath({ hidden: !this.run.headed }), [join(build, "main.js")], { env, encoding: "utf8", timeout: 20_000 });
+    return spawnSync(this.run.electron, [join(build, "main.js")], { env, encoding: "utf8", timeout: 20_000 });
   }
 
   report(info: Parameters<typeof writeReport>[1], run = this.run) {

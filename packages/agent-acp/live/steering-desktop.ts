@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,8 +11,8 @@ import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
 import { playAlone } from "../../../tests/support/self-playing.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { askToRead, forget, settle } from "./agents.ts";
@@ -34,7 +34,7 @@ const tokenLimit = 100_000;
 type Global = { octave: OctaveBridge };
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-steering-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
 if (standIns) standIns.onAgent = (agent) => playAlone(agent, 3000);
@@ -227,8 +227,7 @@ function sessions() {
 }
 
 try {
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "busy-workspace", hidden: true, agents };
   app = await _electron.launch({ executablePath: electronPath({ hidden: true }), args: [join(build, "main.js")], env: launchEnvironment(launch) });
   page = await app.firstWindow();
@@ -246,5 +245,5 @@ try {
   if (ledger) console.log("today", ledger.today());
   ledger?.close();
   await standIns?.close();
-  for (const path of [root, build]) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

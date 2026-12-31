@@ -6,7 +6,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Launch } from "../../apps/desktop/src/main/launch.ts";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
-import { electronPath, launchEnvironment } from "../../tools/launch.ts";
+import { launchEnvironment } from "../../tools/launch.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { expectGone, isAlive } from "../support/processes.ts";
 import { readDiagnostics } from "../support/report.ts";
@@ -73,7 +73,7 @@ function changedBuild(lab: Lab, name: string, script: string) {
 
 /** Without Playwright, which waits for a window. The agents of the test go on meanwhile. */
 async function launchAndWait(lab: Lab, launch: Launch, build: string) {
-  const child = spawn(electronPath({ hidden: !lab.run.headed }), [join(build, "main.js")], { env: launchEnvironment(launch), stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(lab.run.electron, [join(build, "main.js")], { env: launchEnvironment(launch), stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (data: Buffer) => (stderr += data.toString()));
   const timer = setTimeout(() => child.kill("SIGKILL"), 30_000);
@@ -119,7 +119,7 @@ test("a window that shows an error is no start", async ({ lab }) => {
     void start();
   `);
   const launch = lab.settings("error-page");
-  const child = spawn(electronPath({ hidden: !lab.run.headed }), [join(build, "main.js")], { env: launchEnvironment(launch), stdio: "ignore" });
+  const child = spawn(lab.run.electron, [join(build, "main.js")], { env: launchEnvironment(launch), stdio: "ignore" });
   const names = () => readDiagnostics(join(launch.profile.root, "logs")).map(({ name }) => name);
   try {
     await expect.poll(names, { timeout: 20_000 }).toContain("window.failed");
@@ -219,7 +219,7 @@ test("a slow core that goes on may take longer than one that is stuck", async ({
     void start();
   `);
   const launch = { ...lab.settings("slow"), startupPatience: 2000 };
-  const child = spawn(electronPath({ hidden: !lab.run.headed }), [join(build, "main.js")], { env: launchEnvironment(launch), stdio: "ignore" });
+  const child = spawn(lab.run.electron, [join(build, "main.js")], { env: launchEnvironment(launch), stdio: "ignore" });
   const events = () => readDiagnostics(join(launch.profile.root, "logs"));
   try {
     await expect.poll(() => events().map(({ name }) => name), { timeout: 40_000 }).toContain("startup.usable");

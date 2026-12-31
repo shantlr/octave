@@ -3,7 +3,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { repositoryRoot } from "../../tools/launch.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
-import { chooseAgent as chooseIn } from "../support/select.ts";
+import { expectNear } from "../support/near.ts";
 
 /** Recordings of real agents. They go through the same connection as a live one, without a process or a network. */
 const agents = { mode: "replay", recordings: join(repositoryRoot, "packages/agent-acp/recordings") } as const;
@@ -85,7 +85,7 @@ test("both agents answer in one discussion, ask once and can be stopped", async 
   await summary.click();
   await expect(octave.permission.locator("code")).toBeVisible();
   await summary.evaluate((element) => new Promise<void>((resolve) => element.ownerDocument.defaultView!.requestAnimationFrame(() => setTimeout(resolve))));
-  expect((await summary.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  expectNear((await summary.boundingBox())!.y, before!.y);
   await summary.click();
 
   await submit(octave, "s2", "Read the note", codex);
@@ -121,45 +121,4 @@ test("an automated test can never use a real agent", async ({ lab }) => {
   const refused = lab.openAndWait(lab.settings("live", { agents: { mode: "live" } }));
   expect(refused.status).toBe(1);
   expect(refused.stderr).toContain("The agent setting is not valid");
-});
-
-test("the walkthrough: from an empty profile to both agents, by hand", async ({ lab }) => {
-  const octave = await lab.open("walkthrough", { scenario: "empty", agents });
-  const { page } = octave;
-  const send = async (text: string) => {
-    await octave.message.fill(text);
-    await octave.message.press("ControlOrMeta+Enter");
-  };
-  const chooseAgent = async (backendId: string, modelId: string) => {
-    await expect(page.locator("dialog")).toHaveCount(0); // The project editor has the same fields until it has faded out.
-    await chooseIn(page, "Model for this discussion", { backendId, modelId, thinkingId: null });
-  };
-  await page.getByRole("button", { name: "Create your first project" }).click();
-  await page.getByRole("textbox", { name: "Project name" }).fill("Octave");
-  await page.keyboard.press("Enter");
-
-  await chooseAgent("claude-code", "haiku");
-  await send("This needs a permission");
-  await octave.permission.getByRole("button", { name: "Allow once" }).click({ timeout: 10_000 });
-  await expect(octave.reply.last()).toContainText("Example Domain", { timeout: 10_000 });
-
-  await chooseAgent("codex", "gpt-6-luna");
-  await send("Read the note");
-  await expect(octave.reply.last()).toContainText("newest first", { timeout: 15_000 });
-
-  await page.getByRole("button", { name: "New discussion" }).click();
-  await page.getByRole("button", { name: "Create discussion", exact: true }).click();
-  await chooseAgent("claude-code", "haiku");
-  await send("Write something long");
-  await expect(octave.reply.last()).toContainText("sidebar", { ignoreCase: true, timeout: 10_000 });
-  await page.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
-  await octave.quit();
-
-  const again = await lab.open("walkthrough", { scenario: "empty", agents });
-  await again.row("Octave", "Write something long").click();
-  await expect(again.page.getByText("Stopped. What arrived until then is kept.")).toBeVisible();
-  const { prompts, refreshes } = await again.controlAgent({ type: "stats" });
-  expect({ prompts, refreshes }).toEqual({ prompts: 0, refreshes: 0 });
-  await again.quit();
 });

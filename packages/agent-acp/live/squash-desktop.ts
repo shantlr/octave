@@ -10,8 +10,8 @@ import { fixtureIds } from "../../../packages/core/src/scenarios.ts";
 import { createRepository, git } from "../../../packages/core/test/support/repository.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import { FakeClaude } from "../test/steering/fake-claude.ts";
 import type { FakeCodex } from "../test/steering/fake-codex.ts";
 import type { BackendId } from "../src/events.ts";
@@ -53,7 +53,7 @@ const repositories = chosen.flatMap((selection) => samples.map((sample) => {
   });
   return { ...sample, selection, folder };
 }));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
 if (standIns) standIns.onAgent = (agent) => void play(agent);
@@ -238,8 +238,7 @@ const sessions = () => !isLive ? [] : read<{ backendId: BackendId; id: string; p
 
 try {
   if (ledger) console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   const launch: Launch = { profile, launchId: newId(), branch: "live", scenario: "busy-workspace", hidden: true, askBeforeQuit: false, agents };
   app = await _electron.launch({ executablePath: electronPath({ hidden: true }), args: [join(build, "main.js")], env: launchEnvironment(launch) });
   page = await app.firstWindow();
@@ -278,5 +277,5 @@ try {
   if (ledger) console.log("after", ledger.today());
   ledger?.close();
   await standIns?.close();
-  for (const path of [root, build]) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

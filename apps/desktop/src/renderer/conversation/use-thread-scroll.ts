@@ -98,8 +98,12 @@ export function useThreadScroll({ discussionId, older, firstRunId, onHistory }: 
     // Without a thread, the discussion is being left.
     if (value ? wasHeld : !wasHeld || holders.current.size > 0 || !ref.current) return;
     const { scrollHeight, scrollTop, clientHeight } = ref.current!;
-    // Text may have arrived below in the meantime. Going there now would take the reader away.
-    if (!value) isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
+    if (!value) {
+      // Text may have arrived below in the meantime. Going there now would take the reader away.
+      isAtEnd.current = scrollHeight - scrollTop - clientHeight < 24;
+      // Also text from this very moment, which `settle` has not counted yet. `measure` would take the reader for someone at the end.
+      seenHeight.current = scrollHeight;
+    }
     measure();
   }, [discussionId]);
 

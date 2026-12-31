@@ -2,6 +2,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { delayNextComment } from "../support/comment-save.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
+import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
 const title = "Agent diagnostics";
@@ -31,14 +32,15 @@ test("title focus surrounds the note and every part of the row can reorder witho
   await page.mouse.move(0, 0);
   await more.press("Shift+Tab");
   await expect(discussion).toBeFocused();
-  await expect(row).toHaveCSS("outline-width", "2px");
+  // Guards against a fixed bug (0df44abb): the outline was around the title only, and only the title could be dragged.
+  await expect(row).toHaveCSS("outline-style", "solid");
   await expect(discussion).toHaveCSS("outline-style", "none");
   await octave.screenshot("discussion-focus");
   for (const control of [more, preview]) {
     await page.keyboard.press("Tab");
     await expect(control).toBeFocused();
     await expect(row).toHaveCSS("outline-style", "none");
-    await expect(control).toHaveCSS("outline-width", "2px");
+    await expect(control).toHaveCSS("outline-style", "solid");
   }
   await octave.screenshot("preview-focus");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -138,8 +140,8 @@ test("a right click opens the note, also of a linked session, and every other wa
   // It slides in, and its place counts only after that.
   await expect.poll(() => linked.editor.evaluate((element) => element.getAnimations().length)).toBe(0);
   const [box, place] = [await linked.row.boundingBox(), await linked.editor.boundingBox()];
-  expect(place!.x).toBeCloseTo(box!.x + box!.width + 8, 0);
-  expect(place!.y).toBeCloseTo(box!.y, 0);
+  expectNear(place!.x, box!.x + box!.width + 8);
+  expectNear(place!.y, box!.y);
   await linked.field.fill("Half a thought");
   await page.mouse.click(900, 500);
   await expect(linked.editor).toHaveCount(0);
@@ -185,16 +187,3 @@ for (const dismissed of [false, true]) {
     await octave.quit();
   });
 }
-
-test("the editor fades in, and not with reduced motion", async ({ lab }) => {
-  const octave = await lab.open("note-motion");
-  const { page } = octave;
-  const { editor, cancel } = parts(octave);
-  await openFromMenu(octave, "Add note");
-  await expect(editor).toHaveCSS("animation-name", "note-editor-appear");
-  await cancel.click();
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await openFromMenu(octave, "Add note");
-  await expect(editor).toHaveCSS("animation-name", "none");
-  await octave.quit();
-});

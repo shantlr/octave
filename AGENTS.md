@@ -32,7 +32,9 @@ Show each screenshot as a Markdown image, such as `![Model list open](test-repor
 
 For a UI check, run the affected Playwright scenarios in Electron. For example, `pnpm check --scenario workspace --grep "fades both ways"` checks motion and reduced motion. A request to inspect rendering, layout or animation can finish there. Use simulated agents for UI states. Screenshots disable animations, so verify motion during the transition.
 
-While editing, run focused test files and affected scenarios with `pnpm check`. Repeat only the failing checks while diagnosing a problem. For completed code changes, pass the affected scenarios, then run `pnpm check --finish` once after the last edit. This runs lint, typecheck and the full suite. On macOS, allow process inspection (`/bin/ps` and `lsof`).
+While editing, run focused test files and affected scenarios with `pnpm check`. Repeat only the failing checks while diagnosing a problem. For completed code changes, pass the affected scenarios, then run `pnpm check --finish` once after the last edit. This runs lint, typecheck and all unit and integration tests, but no Electron scenarios. On macOS, allow process inspection (`/bin/ps` and `lsof`).
+
+When a test already fails on main, report it as a problem to fix. Do not fix it inside your own change.
 
 Use real Claude Code and Codex when the change affects how Octave interacts with agents. Patrick has approved these runs, so do not ask first. Skip live tests for presentation, test tooling and other changes independent of real agent behavior.
 

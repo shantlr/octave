@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { paneSettled } from "../support/right-pane.ts";
+import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -125,7 +126,7 @@ test("Phone shows a mockup on the screen of a device, and the other widths stay 
       await expect.poll(async () => (await viewport(octave))[0]).toBe(wide ? 1280 : area.width);
       const page = await box(screenOf(octave));
       expect([page.x, page.y]).toEqual([area.x, area.y]);
-      expect(page.height).toBeCloseTo(area.height, 0);
+      expectNear(page.height, area.height);
     }
     await inStudio(octave, "Phone").click();
     await expect(picker(octave)).toHaveText("Pixel 8");

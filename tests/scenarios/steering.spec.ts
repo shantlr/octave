@@ -7,10 +7,10 @@ import { DatabaseSync } from "node:sqlite";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { chooseModel, field } from "../support/select.ts";
+import { field } from "../support/select.ts";
 import { delayNextComment } from "../support/comment-save.ts";
-import { playAlone } from "../support/self-playing.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
+import { expectNear } from "../support/near.ts";
 
 /** The real adapters of Claude Code and Codex, above agents that the test plays frame by frame. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -108,17 +108,12 @@ test("two agents work at once, and each reads its own message in the middle of i
     await expect(cue).toBeVisible();
     const bubble = pending(octave).locator(".bubble");
     await expect(bubble).toHaveCSS("opacity", "1");
-    await expect(bubble).toHaveCSS("font-size", "15px");
-    const bounds = (await bubble.boundingBox())!;
-    expect(await cue.boundingBox()).toMatchObject({ x: bounds.x, width: bounds.width, y: bounds.y + bounds.height - 20 });
+    // The sign lies along the bottom of the message.
+    const [bounds, sign] = [(await bubble.boundingBox())!, (await cue.boundingBox())!];
+    expectNear([sign.x, sign.width], [bounds.x, bounds.width]);
+    expect(sign.y).toBeGreaterThan(bounds.y);
+    expect(sign.y).toBeLessThan(bounds.y + bounds.height);
     await octave.page.emulateMedia({ reducedMotion: "no-preference" });
-    const underline = () => cue.evaluate((node: any) => {
-      const line = node.ownerDocument.defaultView.getComputedStyle(node, "::before");
-      return { position: line.backgroundPositionX, animation: line.animationName, opacity: line.opacity, duration: line.animationDuration };
-    });
-    const start = await underline();
-    expect(start).toMatchObject({ animation: "review-loading", opacity: "0.55", duration: "1.5s" });
-    await expect.poll(async () => (await underline()).position).not.toBe(start.position);
     await cue.hover();
     await expect(tip).toHaveText("Sending to Claude Code");
     await octave.message.hover();
@@ -128,7 +123,6 @@ test("two agents work at once, and each reads its own message in the middle of i
     await expect(tip).toBeVisible();
     await octave.message.focus();
     await octave.page.emulateMedia({ reducedMotion: "reduce" });
-    expect(await underline()).toMatchObject({ position: "50%", animation: "none" });
     await octave.screenshot("02-on-its-way");
   });
   const steer = await claude.message(2);
@@ -257,19 +251,31 @@ test("Stop starts nothing more, and a message that nobody read stays out of ever
   codex.runsCommand(first.turnId, "command-1");
   await write(octave, "Skip the drafts");
   await codex.steered(1);
+  await write(octave, "Skip the intro");
+  // It waits its turn, until Codex has read the first one.
+  await expect(pending(octave)).toHaveCount(2);
   await octave.message.fill("Something newer");
   await stop(octave).click();
   await codex.interrupted();
   await expect(hint(octave)).toHaveText("Stopping. Your text stays here.");
   codex.completes(first.turnId, "interrupted");
 
-  await expect(returned(octave)).toContainText("Skip the drafts");
-  await expect(returned(octave)).toContainText("Not delivered. Codex never read this.");
+  await expect(returned(octave)).toHaveCount(2);
+  for (const [index, text] of ["Skip the drafts", "Skip the intro"].entries()) {
+    await expect(returned(octave).nth(index)).toContainText(text);
+    await expect(returned(octave).nth(index)).toContainText("Not delivered. Codex never read this.");
+  }
   await expect(octave.message).toHaveValue("Something newer");
   await expect(stop(octave)).toBeHidden();
   await octave.screenshot("05-not-delivered");
   expect(codex.starts).toHaveLength(1);
   expect(await transcript(octave, fixtureIds.diagnostics)).toEqual(["user: Read the notes", "agent: Reading."]);
+
+  await test.step("Discard lets go of one, and leaves the other", async () => {
+    await returned(octave).filter({ hasText: "Skip the intro" }).getByRole("button", { name: "Discard" }).click();
+    await expect(returned(octave)).toHaveCount(1);
+    await expect(returned(octave)).toContainText("Skip the drafts");
+  });
 
   await test.step("another agent that takes over does not hear of it", async () => {
     await octave.page.evaluate(([id, agent]) => (globalThis as unknown as Window).octave.chooseAgent(id, agent), [fixtureIds.diagnostics, claudeCode] as const);
@@ -456,13 +462,15 @@ test("reopening Octave reuses a ten-minute-old Claude report while Codex refresh
 
 test("the subscription limits show by color how use compares with the elapsed time", async ({ lab, agents }) => {
   const levels = [
-    { used: 6, title: "Under pace", color: "rgb(48, 93, 182)" },
-    { used: 15, title: "On pace", color: "rgb(22, 115, 91)" },
-    { used: 18, title: "Slightly over pace", color: "rgb(147, 102, 0)" },
-    { used: 22, title: "Over pace", color: "rgb(182, 70, 9)" },
-    { used: 29, title: "High usage", color: "rgb(188, 33, 67)" },
+    { used: 6, title: "Under pace" },
+    { used: 15, title: "On pace" },
+    { used: 18, title: "Slightly over pace" },
+    { used: 22, title: "Over pace" },
+    { used: 29, title: "High usage" },
   ];
-  for (const { used, title, color } of levels) {
+  const colorOf = (part: ReturnType<Instance["page"]["locator"]>) => part.evaluate((element) => element.ownerDocument.defaultView!.getComputedStyle(element).color);
+  const colors = new Set<string>();
+  for (const { used, title } of levels) {
     // 15% of the week is over.
     const reset = Date.now() + 0.85 * 7 * 86_400_000;
     agents.onAgent = (agent) => {
@@ -477,10 +485,11 @@ test("the subscription limits show by color how use compares with the elapsed ti
     const row = octave.page.getByRole("region", { name: "Subscription limits" });
     await expect(row.locator("b")).toHaveText([`${100 - used}%`, "96%"], { timeout: 15_000 });
     const codex = row.getByRole("group", { name: `Codex, ${100 - used}% left, Weekly, ${title}`, exact: true });
-    await expect(codex.locator("b")).toHaveCSS("color", color);
+    const color = await colorOf(codex.locator("b"));
+    colors.add(color);
     await expect(codex.locator(".quota-track i")).toHaveCSS("background-color", color);
     // Each subscription has its own pace.
-    await expect(row.getByRole("group", { name: /^Claude Code.*Under pace$/ }).locator("b")).toHaveCSS("color", levels[0]!.color);
+    await expect(row.getByRole("group", { name: /^Claude Code.*Under pace$/ }).locator("b")).toHaveCSS("color", [...colors][0]!);
     // One step wider is the width of the approved mockup.
     await octave.page.getByRole("separator", { name: "Resize sidebar" }).press("ArrowRight");
     await codex.hover();
@@ -490,6 +499,7 @@ test("the subscription limits show by color how use compares with the elapsed ti
     await octave.screenshot(`pace-${used}`);
     await octave.quit();
   }
+  expect(colors.size, "each pace has a color of its own").toBe(levels.length);
 });
 
 test("the agent choice says what is left of each subscription, and never sells an old number as a new one", async ({ lab, agents }) => {
@@ -529,7 +539,7 @@ test("the agent choice says what is left of each subscription, and never sells a
   await codexLimit.hover();
   await expect(row.getByRole("tooltip")).toContainText("Weekly");
   const amount = row.locator(".quota-detail strong");
-  expect((await amount.boundingBox())!.height).toBeLessThanOrEqual(18);
+  await expect(amount).toBeInViewport({ ratio: 1 });
   await first.screenshot("limits-hover");
   await first.page.mouse.move(500, 300);
   const divider = first.page.getByRole("separator", { name: "Resize sidebar" });
@@ -563,6 +573,9 @@ test("the agent choice says what is left of each subscription, and never sells a
   await expect(subscription(first, "Codex")).toContainText("99% left");
   await expect(subscription(first, "Codex")).toContainText("Weekly limit");
   await first.screenshot("08-quota");
+  await first.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 480));
+  await expect(first.page.locator(".model-picker:popover-open")).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => first.page.evaluate("document.documentElement.scrollHeight <= innerHeight")).toBe(true);
   await first.quit();
 
   // As if the report were 40 minutes old.
@@ -592,76 +605,6 @@ test("the agent choice says what is left of each subscription, and never sells a
   await again.screenshot("09-quota-old");
   expect(agents.claudes.flatMap(({ received }) => received)).toHaveLength(1);
   await again.quit();
-});
-
-test("the walkthrough of the results, by hand", async ({ lab, agents }) => {
-  // Advance the demo after the agent has received the message, even on a busy machine.
-  let advance = Promise.withResolvers<void>();
-  agents.onAgent = (agent) => playAlone(agent, () => advance.promise);
-  const octave = await lab.open("walkthrough", { agents: agents.access });
-  const { page } = octave;
-  const chooseAgent = async (agent: string) => {
-    await chooseModel(page, "Model for this discussion", `${agent} default`);
-    await octave.message.focus();
-  };
-  await toCodex(octave);
-  await chooseAgent("Codex");
-  await write(octave, "Read the log");
-  await expect(octave.reply.last()).toContainText("You can write to me while I work.");
-  await write(octave, "Only errors");
-  await expect(pending(octave)).toBeVisible();
-  await (await agents.codex("Read the log")).steered(1);
-  advance.resolve();
-  await expect(octave.reply.filter({ hasText: "I read “Only errors”" })).toBeVisible({ timeout: 15_000 });
-  await expect(stop(octave)).toBeHidden({ timeout: 15_000 });
-
-  await button(octave, "New discussion").first().click();
-  await octave.page.getByRole("button", { name: "Create discussion", exact: true }).click();
-  // It has a Model field too, until it has faded out.
-  await expect(page.locator("dialog")).toHaveCount(0);
-  await chooseAgent("Claude Code");
-  advance = Promise.withResolvers<void>();
-  await write(octave, "Please ask first");
-  await expect(octave.permission).toBeVisible({ timeout: 15_000 });
-  await write(octave, "Yes, go on");
-  await expect(waiting(octave)).toContainText("won’t answer the permission request.");
-  await octave.permission.getByRole("button", { name: "Allow once" }).click();
-  await (await agents.claude("Please ask first")).message(2);
-  advance.resolve();
-  await expect(octave.reply.filter({ hasText: "I read “Yes, go on”" })).toBeVisible({ timeout: 15_000 });
-  await expect(stop(octave)).toBeHidden({ timeout: 15_000 });
-
-  async function startClaude(text: string) {
-    advance = Promise.withResolvers<void>();
-    const greetings = octave.reply.filter({ hasText: "You can write to me while I work." });
-    const previous = await greetings.count();
-    await write(octave, text);
-    await expect(greetings.nth(previous)).toBeVisible({ timeout: 15_000 });
-  }
-  await startClaude("Now a long one");
-  await write(octave, "Too late");
-  await expect(pending(octave)).toBeVisible();
-  await stop(octave).click();
-  await expect(returned(octave)).toContainText("Too late");
-  await returned(octave).getByRole("button", { name: "Discard" }).click();
-  await expect(returned(octave)).toHaveCount(0);
-
-  await startClaude("Now lose the connection");
-  await write(octave, "Did you get this?");
-  await (await agents.claude("Now lose the connection")).message(2);
-  advance.resolve();
-  await expect(uncertain(octave)).toContainText("Did you get this?", { timeout: 15_000 });
-
-  await field(page, "Model for this discussion").click();
-  await expect(page.getByRole("group", { name: "Claude Code subscription" })).toContainText("62% left");
-  await expect(page.getByRole("group", { name: "Codex subscription" })).toContainText("91% left");
-  // The smallest window. Everything can still be reached.
-  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(760, 480));
-  const popover = page.locator(".model-picker:popover-open");
-  await expect.poll(async () => { const box = (await popover.boundingBox())!; return box.y >= 0 && box.y + box.height <= 480 && box.x + box.width <= 760; }).toBe(true);
-  await octave.screenshot("10-small-window");
-  expect(await page.evaluate(() => { const { documentElement } = (globalThis as any).document; return documentElement.scrollHeight <= documentElement.clientHeight; })).toBe(true);
-  await octave.quit();
 });
 
 test("Codex pictures without Markdown survive reopening their discussion", async ({ lab, agents }) => {

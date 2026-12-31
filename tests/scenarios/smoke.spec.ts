@@ -1,17 +1,23 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
+import { migrations } from "../../packages/core/src/migrations.ts";
 import { expect, test } from "../support/lab.ts";
 import { expectGone } from "../support/processes.ts";
 
 test("the window shows its profile and closes cleanly", async ({ lab }) => {
-  const octave = await lab.open("smoke", { scenario: "empty" });
+  const octave = await lab.open("smoke", { scenario: "empty", createsDatabase: true });
   await expect(octave.page.getByTestId("profile")).toHaveText("smoke");
   await expect(octave.page.getByRole("heading", { name: "Start with a project" })).toBeVisible();
   expect(octave.page.url()).toMatch(/^file:/);
   await octave.quit();
+  // The other scenarios start with a prepared database, so this one proves that a new one comes through all migrations.
+  const database = new DatabaseSync(join(octave.launch.profile.root, "data", "octave.db"), { readOnly: true });
+  expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: migrations.length });
+  database.close();
 });
 
 test("the page has no access to Node, and only valid commands get through", async ({ lab }) => {

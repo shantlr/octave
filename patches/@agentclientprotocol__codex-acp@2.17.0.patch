@@ -1,0 +1,30 @@
+diff --git a/dist/index.js b/dist/index.js
+index f025601327365e665c590b23728a6f2b3e461bcf..bbd0b310de2cfe921e67c783df908fc87fd97616 100755
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -50793,14 +50793,14 @@ var CodexAppServerSupervisor = class {
+         process10.stdin?.end();
+       } catch {
+       }
+-      setTimeout(() => {
++      let stuck = setTimeout(() => {
+         if (exitSeen) return;
+         logger.log("[APP-SERVER STOP] still running after the end of stdin; sending SIGTERM", { generation });
+         try {
+           process10.kill("SIGTERM");
+         } catch {
+         }
+-        setTimeout(() => {
++        stuck = setTimeout(() => {
+           if (exitSeen) return;
+           exitSeen = true;
+           markDead();
+@@ -50808,6 +50808,8 @@ var CodexAppServerSupervisor = class {
+           finalize2(record2(null, null, "it did not stop after SIGTERM"));
+         }, this.timings.abandonAfterMs);
+       }, this.timings.terminateAfterMs);
++      // Octave: otherwise these timers keep the adapter running after Codex has ended.
++      process10.once("exit", () => clearTimeout(stuck));
+     };
+     return child;
+   }

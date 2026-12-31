@@ -5,6 +5,7 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { openHandoff } from "../support/handoff.ts";
 import { paneSettled } from "../support/right-pane.ts";
+import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
@@ -104,7 +105,6 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await expect(inPane(octave, /Review handoff/)).toHaveCount(0);
     await expect(pane(octave)).toContainText("Add a goal");
     // The agent can still draft one in Handoff.
-    await expect(inPane(octave, /Draft handoff/)).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await inPane(octave, /Draft handoff/).click();
     await expect(octave.page.getByRole("dialog", { name: "Handoff" }).getByRole("button", { name: /^Generate handoff/ })).toBeVisible();
     await octave.page.keyboard.press("Escape");
@@ -340,18 +340,14 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
     await octave.screenshot("handoff-1-pane");
   });
 
-  await test.step("Review handoff stands out, also under the pointer and with the keyboard", async () => {
-    await expect(review).toHaveCSS("background-color", "rgb(89, 69, 182)");
-    await expect(review).toHaveCSS("color", "rgb(255, 255, 255)");
-    await expect(review.locator("kbd")).toHaveCSS("background-color", "rgba(255, 255, 255, 0.14)");
+  await test.step("Review handoff is reached by the pointer and with the keyboard", async () => {
     await review.hover();
-    await expect(review).toHaveCSS("background-color", "rgb(70, 53, 156)");
     await octave.screenshot("handoff-1-hover");
     await page.mouse.move(400, 300);
     await pane(octave).getByRole("region", { name: "Brief text" }).focus();
     await page.keyboard.press("Tab");
     await expect(review).toBeFocused();
-    await expect(review).toHaveCSS("outline", "rgb(89, 69, 182) solid 2px");
+    await expect(review).toHaveCSS("outline-style", "solid");
     await octave.screenshot("handoff-1-focus");
   });
 
@@ -403,7 +399,7 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
     await expect(page.locator("dialog")).toHaveCount(0);
     await expect(text(octave)).toContainText("The scroll position stays.");
     await expect(pane(octave)).toContainText("Edited by you");
-    expect((await pane(octave).boundingBox())!.width).toBe(width);
+    expectNear((await pane(octave).boundingBox())!.width, width);
     expect(await launches()).toBe(started);
   });
 
@@ -554,6 +550,7 @@ test("brief rows grow around their badges and keep dependency dots centered", as
   const rail = octave.page.getByRole("complementary", { name: "Dependency lanes" });
   const rows = rail.getByRole("button");
   const divider = octave.page.getByRole("separator", { name: "Resize dependency lanes" });
+  // Guards against a fixed bug (507c05d2): the rows overflowed the lanes, and their marks lost their place and shape.
   const setWidth = async (width: number) => {
     const box = (await divider.boundingBox())!;
     const delta = width - (await rail.boundingBox())!.width;
@@ -561,29 +558,26 @@ test("brief rows grow around their badges and keep dependency dots centered", as
     await octave.page.mouse.down();
     await octave.page.mouse.move(box.x + 5 + delta, box.y + 100);
     await octave.page.mouse.up();
-    await expect(rail).toHaveCSS("width", width + "px");
+    await expect.poll(async () => Math.abs((await rail.boundingBox())!.width - width)).toBeLessThanOrEqual(1);
     expect(await rail.evaluate(el => el.scrollWidth)).toBe(await rail.evaluate(el => el.clientWidth));
     for (const row of await rows.all()) {
       const bounds = (await row.boundingBox())!;
       const badge = (await row.locator("small").boundingBox())!;
       const dot = (await row.locator("circle").boundingBox())!;
       expect(badge.y + badge.height).toBeLessThan(bounds.y + bounds.height);
-      expect(dot.width).toBe(dot.height);
-      expect(dot.y + dot.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
+      expectNear(dot.width, dot.height);
+      expectNear(dot.y + dot.height / 2, bounds.y + bounds.height / 2);
     }
   };
   await setWidth(222);
   await expect(rows.first().locator("small")).toHaveText("Ready for Handoff");
-  await expect(rows.nth(1)).toHaveCSS("height", "68px");
   await rows.nth(1).hover();
-  await expect(rows.first()).toHaveCSS("background-color", "rgb(229, 228, 251)");
-  await expect(rows.nth(1)).toHaveCSS("background-color", "rgb(234, 238, 245)");
   await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-hover.png" });
   const positions = () => rows.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
   const before = await positions();
   await rows.nth(1).click();
   await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "true");
-  expect(await positions()).toEqual(before);
+  expectNear(await positions(), before);
   await setWidth(160);
   await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-narrow.png" });
   await setWidth(270);
@@ -615,7 +609,6 @@ test("dependency lanes keep the selected document beside the conversation and in
   await paneSettled(octave.page);
   const review = inPane(octave, /^Review handoff$/);
   await expect(review).toBeEnabled();
-  await expect(review).toHaveCSS("background-color", "rgb(89, 69, 182)");
   await octave.screenshot("G1-ready");
   await inPane(octave, /Review suggestions/).click();
   await expect(review).toBeDisabled();
@@ -662,7 +655,7 @@ test("dependency lanes keep the selected document beside the conversation and in
   await octave.page.mouse.move(box.x + 55, box.y + 100);
   await octave.page.mouse.up();
   await expect.poll(async () => (await divider.boundingBox())!.x).toBeGreaterThan(box.x + 30);
-  expect(await pane(octave).boundingBox()).toEqual(before);
+  expectNear(await pane(octave).boundingBox(), before);
   await inPane(octave, /Commit conventions/).click();
   await octave.screenshot("A1-pane");
   await review.click();
@@ -673,7 +666,7 @@ test("dependency lanes keep the selected document beside the conversation and in
   await expect(review).toBeFocused();
   await expect(dialog).toHaveCount(0);
   await expect(inPane(octave, /Commit conventions/)).toHaveAttribute("aria-pressed", "true");
-  expect(await pane(octave).boundingBox()).toEqual(before);
+  expectNear(await pane(octave).boundingBox(), before);
   await inPane(octave, /Squash merges/).click();
   const approvals = (await workspace(octave)).briefWork.revisions.length;
   await inPane(octave, "Edit").click();

@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { expect, test, type Lab } from "../support/lab.ts";
-import { expectGone, listeners, processTree } from "../support/processes.ts";
+import { expectGone, listeners, processTree, stillListening } from "../support/processes.ts";
 import { readDiagnostics } from "../support/report.ts";
 import { developmentProfileId, repositoryRoot } from "../../tools/launch.ts";
 
@@ -55,6 +55,19 @@ function edit(folder: string, file: string, from: string, to: string) {
   const text = readFileSync(path, "utf8");
   if (!text.includes(from)) throw new Error(`${file} no longer contains the text this test changes`);
   writeFileSync(path, text.replace(from, to));
+}
+
+/** While other programs write many files, macOS can lose the news of a changed one. Then it is saved again, and the same code restarts nothing. */
+async function expectNoticed(path: string, isDone: () => boolean | Promise<boolean>) {
+  let saved = Date.now();
+  await expect.poll(async () => {
+    if (await isDone()) return true;
+    if (Date.now() - saved > 5000) {
+      writeFileSync(path, readFileSync(path));
+      saved = Date.now();
+    }
+    return false;
+  }, { intervals: [5], timeout: 60_000 }).toBe(true);
 }
 
 const build = (folder: string) => execFileSync(process.execPath, ["tools/build.ts"], { cwd: folder, stdio: "pipe" });
@@ -120,12 +133,18 @@ test("two development launchers reload only their own worktree", async ({ lab })
     const viewer = await lab.open("viewer", { kind: "development", build: join(outDir, readdirSync(outDir)[0]!), rendererUrl: address(a) });
     await viewer.message.fill("Typed before the reload");
     edit(a.folder, sidebar, "New discussion</span>", "Changed in A</span>");
-    await expect(viewer.page.getByRole("button", { name: "Changed in A" })).toBeVisible();
+    await expectNoticed(join(a.folder, sidebar), () => viewer.page.getByRole("button", { name: "Changed in A" }).isVisible());
     await expect(viewer.message).toHaveValue("Typed before the reload");
     await viewer.quit();
 
+    // The system can report a change that is none, or an older one late.
+    writeFileSync(join(a.folder, core), readFileSync(join(a.folder, core), "utf8"));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(a.events("app.started")).toBe(1);
+
     edit(a.folder, core, "`run-${", "`changed-run-${");
-    await expect.poll(() => a.events("app.started"), { timeout: 30_000 }).toBe(2);
+    await expectNoticed(join(a.folder, core), () => a.events("app.started") > 1);
+    expect(a.events("app.started")).toBe(2);
     await expect.poll(() => a.events("window.ready"), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
     expect(b.events("app.started")).toBe(1);
     expect(b.events("window.opened")).toBe(1);
@@ -135,19 +154,18 @@ test("two development launchers reload only their own worktree", async ({ lab })
     const source = readFileSync(join(a.folder, core), "utf8");
     const starts = a.events("app.started");
     writeFileSync(join(a.folder, core), "export const broken = (");
-    await expect.poll(() => a.output(), { timeout: 30_000 }).toMatch(/error|unexpected/i);
+    await expectNoticed(join(a.folder, core), () => /error|unexpected/i.test(a.output()));
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(a.events("app.started")).toBe(starts);
 
     const all = [...new Set([...pids, ...[a, b].flatMap(({ child }) => processTree(child.pid!))])];
     // A is asked to stop in the middle of a restart.
     const stops = a.events("app.stopping");
-    writeFileSync(join(a.folder, core), source);
-    await expect.poll(() => a.events("app.stopping"), { intervals: [5], timeout: 30_000 }).toBe(stops + 1);
+    writeFileSync(join(a.folder, core), source.replace("`changed-run-${", "`other-run-${"));
+    await expectNoticed(join(a.folder, core), () => a.events("app.stopping") > stops);
     for (const { child } of [a, b]) child.kill("SIGINT");
     await expectGone(all);
-    const open = new Set(listeners());
-    expect(ports.filter((port) => open.has(port))).toEqual([]);
+    expect(await stillListening(ports)).toEqual([]);
     for (const folder of folders) expect(readdirSync(join(folder, "apps/desktop/out/dev"))).toEqual([]);
   } finally {
     for (const child of started) {

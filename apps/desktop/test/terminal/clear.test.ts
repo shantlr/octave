@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import headless from "@xterm/headless";
 import type { TerminalEvent } from "@octave/contracts/terminal";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import * as processTree from "../../src/main/terminal/process-tree.ts";
 import { clearAroundLine } from "../../src/main/terminal/screen.ts";
 import { createFolder, createTerminals, createWorld, placeOf } from "./support.ts";
 import { until } from "./terminals-setup.ts";
+
+vi.mock("../../src/main/terminal/process-tree.ts", { spy: true });
 
 const size = { cols: 40, rows: 12 };
 const wait = { timeout: 10_000, interval: 20 };
@@ -107,6 +110,24 @@ describe.skipIf(process.platform !== "darwin")("clearing", () => {
       await expect.poll(() => rows().slice(3, 5), wait).toEqual([word, " new"]);
     });
   }
+
+  test("a busy computer, where looking at the programs takes long, still keeps the whole prompt", async () => {
+    const { shell } = await openWith("zsh");
+    shell.type("seq 1 50\r");
+    await until(() => shell.rows().includes("50") && shell.rows().at(-1) === ">");
+    const list = vi.mocked(processTree.listProcesses);
+    const { listProcesses } = await vi.importActual<typeof processTree>("../../src/main/terminal/process-tree.ts");
+    list.mockImplementation(async () => {
+      await pause(1500);
+      return listProcesses();
+    });
+    try {
+      await shell.clear();
+      await expect.poll(shell.rows, wait).toEqual(["first line", ">"]);
+    } finally {
+      list.mockRestore();
+    }
+  });
 
   test("bash in vi mode takes the key as text, and gets it back", async () => {
     const { shell } = await openWith("bash");

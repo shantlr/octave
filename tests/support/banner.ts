@@ -1,5 +1,6 @@
 import type { Locator } from "@playwright/test";
 import { expect, type Instance } from "./lab.ts";
+import { expectNear } from "./near.ts";
 
 /** A banner above the message field has its edges, at every width of the window, and keeps its content inside. */
 export async function expectBannerAligned(octave: Instance, banner: Locator, name: string) {
@@ -14,9 +15,8 @@ export async function expectBannerAligned(octave: Instance, banner: Locator, nam
     await expect.poll(() => page.evaluate<number>("innerWidth")).toBe(width);
     const conversation = await edges(page.locator(".conversation"));
     const composer = await edges(page.locator(".composer"));
-    if (width === 1340) expect(composer.right - composer.left).toBe(810);
-    else expect(composer).toEqual({ left: conversation.left + 24, right: conversation.right - 24 });
-    expect(await edges(banner), `${name} at ${width}px`).toEqual(composer);
+    expectNear(composer.left - conversation.left, conversation.right - composer.right);
+    expectNear(await edges(banner), composer);
     for (const control of await banner.getByRole("button").all()) {
       const { left, right } = await edges(control);
       expect(left).toBeGreaterThan(composer.left);

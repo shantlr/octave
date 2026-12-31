@@ -101,6 +101,16 @@ describe("the end of a shell", () => {
     expect(tabsOf("own")).toEqual([]);
   });
 
+  test("what runs in it is found by the name of its terminal", async () => {
+    const { resolve } = await createWorld();
+    const { open } = createTerminals(resolve);
+    const one = await open("own");
+    one.type("echo TTY=$(tty); echo PID=$$\n");
+    await until(() => pidIn(one.text()));
+    const row = (await listProcesses())!.find(({ pid }) => pid === pidIn(one.text()))!;
+    expect(`/dev/${row.tty}`).toBe(/TTY=(\/dev\/\S+)/.exec(one.text())![1]);
+  });
+
   test("closing ends all, and nothing can start afterwards", async () => {
     const { resolve } = await createWorld("one", "two");
     const { terminals, open } = createTerminals(resolve);

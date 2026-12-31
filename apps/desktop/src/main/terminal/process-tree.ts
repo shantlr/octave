@@ -15,10 +15,19 @@ export interface ProcessRow {
   path: string;
 }
 
+/**
+ * For a name, `ps` on macOS searches all of `/dev` once for each process, and the opening of other terminals holds it up
+ * there. With many programs that took seconds, and a stop looked like a failure. The number is known at once.
+ */
+const terminalField = process.platform === "darwin" ? "tdev" : "tty";
+
+/** macOS names its terminals after the second part of their number. */
+const terminalName = (field: string) => field.replace(/^16\/(\d+)$/, (_, number: string) => `ttys${number.padStart(3, "0")}`);
+
 /** Undefined when it cannot be known. */
 export function listProcesses(): Promise<ProcessRow[] | undefined> {
   return new Promise((done) => {
-    execFile("/bin/ps", ["-axo", "pid=,ppid=,pgid=,tpgid=,tty=,lstart=,comm="], { env: { LC_ALL: "C", TZ: "UTC" }, maxBuffer: 32 * 1024 * 1024, timeout: 5000 }, (error, output) => {
+    execFile("/bin/ps", ["-axo", `pid=,ppid=,pgid=,tpgid=,${terminalField}=,lstart=,comm=`], { env: { LC_ALL: "C", TZ: "UTC" }, maxBuffer: 32 * 1024 * 1024, timeout: 5000 }, (error, output) => {
       done(error ? undefined : output.split("\n").flatMap(parseRow));
     });
   });
@@ -30,7 +39,7 @@ function parseRow(line: string): ProcessRow[] {
   const [, pid, parent, group, foreground, tty = "", started = "", name = ""] = match;
   // It has ended, and only its parent has not asked for the result yet.
   if (/^\(.*\)$|<defunct>/.test(name.trim())) return [];
-  return [{ pid: Number(pid), parent: Number(parent), group: Number(group), foreground: Number(foreground), tty, started, name: basename(name.trim()), path: name.trim() }];
+  return [{ pid: Number(pid), parent: Number(parent), group: Number(group), foreground: Number(foreground), tty: terminalName(tty), started, name: basename(name.trim()), path: name.trim() }];
 }
 
 export function stillRunning(known: readonly ProcessRow[], rows: readonly ProcessRow[]) {

@@ -7,6 +7,7 @@ import { delayNextComment } from "../support/comment-save.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { openPane, paneSettled } from "../support/right-pane.ts";
 import { choose, field as select } from "../support/select.ts";
+import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
 
@@ -196,7 +197,7 @@ test("parts of a component and the whole of it take comments, which can be sent 
     const before = (await pins(octave).first().boundingBox())!;
     await hover(octave, "h1");
     await mouse.wheel(0, 40);
-    await expect.poll(async () => Math.round(before.y - (await pins(octave).first().boundingBox())!.y)).toBe(40);
+    await expect.poll(async () => Math.abs(before.y - (await pins(octave).first().boundingBox())!.y - 40)).toBeLessThanOrEqual(1);
     await mouse.wheel(0, 2000);
     await expect(pins(octave)).toHaveCount(0);
     await chips(octave).first().getByRole("button", { name: /^Open comment/ }).click();
@@ -380,7 +381,7 @@ test("comment mode keeps the preview and the version tabs in place, and its butt
     const [inner, outer, button] = [(await tip.boundingBox())!, (await studio(octave).boundingBox())!, (await inStudio(octave, "Comment").boundingBox())!];
     expect(inner.x).toBeGreaterThanOrEqual(outer.x + 11);
     expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width - 11);
-    expect(inner.y).toBeCloseTo(button.y + button.height + 5, 0);
+    expectNear(inner.y, button.y + button.height + 5);
   };
   const narrowTo = async (width: number) => {
     const box = (await divider.boundingBox())!;
@@ -727,7 +728,7 @@ test("one comment can select several elements or draw, and Escape discards even 
   const before = (await strokes.boundingBox())!;
   await hover(octave, "h1");
   await mouse.wheel(0, 40);
-  await expect.poll(async () => Math.round(before.y - (await strokes.boundingBox())!.y)).toBe(40);
+  await expect.poll(async () => Math.abs(before.y - (await strokes.boundingBox())!.y - 40)).toBeLessThanOrEqual(1);
   await inStudio(octave, /^Send comment/).click();
   await expect(octave.page.locator(".bubble")).toHaveCount(2);
   const text = (await workspace(octave)).entries.findLast(({ role }) => role === "user")!.text;

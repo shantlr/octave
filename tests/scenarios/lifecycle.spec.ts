@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
-import { electronPath, launchEnvironment } from "../../tools/launch.ts";
+import { launchEnvironment } from "../../tools/launch.ts";
 import { readDiagnostics } from "../support/report.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { expectGone, isAlive, processTree } from "../support/processes.ts";
@@ -101,7 +101,7 @@ test("a hidden window shuts down its core when its runner disappears", async ({ 
   test.skip(process.platform === "win32", "Requires a Unix shell");
   const launch = { ...lab.settings("lost-runner"), hidden: true };
   const events = () => readDiagnostics(join(launch.profile.root, "logs")).map(({ name }) => name);
-  const runner = spawn("/bin/sh", ["-c", 'export OCTAVE_RUNNER_PID=$$; "$1" "$2" & wait', "runner", electronPath({ hidden: true }), join(lab.run.build, "main.js")], {
+  const runner = spawn("/bin/sh", ["-c", 'export OCTAVE_RUNNER_PID=$$; "$1" "$2" & wait', "runner", lab.run.electron, join(lab.run.build, "main.js")], {
     env: launchEnvironment(launch),
     stdio: "ignore",
   });

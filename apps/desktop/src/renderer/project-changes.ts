@@ -28,6 +28,29 @@ async function write(id: string, change: Change) {
   }
 }
 
+/** What an accepted change replaces in the workspace. */
+function replacedBy(id: string, { kind }: Change) {
+  const { workspace } = useWorkspaceStore.getState();
+  return kind === "project" ? workspace?.projects.find(project => project.id === id) : workspace?.repositories;
+}
+
+/** The answer to a change can overtake its event. Without the edit, the old value would come back until then. */
+function untilArrived(id: string, change: Change, before: unknown) {
+  if (replacedBy(id, change) !== before) return;
+  return new Promise<void>(resolve => {
+    const finish = () => {
+      stop();
+      clearTimeout(timer);
+      resolve();
+    };
+    const stop = useWorkspaceStore.subscribe(() => {
+      if (replacedBy(id, change) !== before) finish();
+    });
+    // The core can go away in between. The edit was accepted, so nothing is lost.
+    const timer = setTimeout(finish, 1000);
+  });
+}
+
 // Owned by the workspace. Each project drains independently, even after navigation.
 export function useProjectChanges() {
   const pending = useRef(new Map<string, Map<string, Entry>>());
@@ -47,7 +70,9 @@ export function useProjectChanges() {
     publish();
     const next = (tails.current.get(id) ?? Promise.resolve()).then(async () => {
       if (edits.get(key) !== entry) return;
+      const before = replacedBy(id, change);
       const result = await write(id, change).catch(() => undefined);
+      if (result?.status === "accepted") await untilArrived(id, change, before);
       if (edits.get(key) !== entry) return;
       if (result?.status === "accepted") {
         edits.delete(key);

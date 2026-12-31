@@ -9,8 +9,8 @@ import { documentText, emptyBrief, isBranchName, renderBrief, type AgentSelectio
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
-import { buildDesktop } from "../../../tools/build.ts";
-import { desktopRoot, electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -30,7 +30,7 @@ const chosen = Object.entries(agents).filter(([name]) => values.only === undefin
 if (chosen.length === 0) throw new Error(`Unknown agent: ${values.only}`);
 type Global = { octave: OctaveBridge };
 const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-brief-")));
-const build = join(desktopRoot, "out", "live", newId());
+let build: string;
 const profile: Launch["profile"] = { id: "live", root: join(root, "live"), kind: "development" };
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
 const seen = new Set<number>();
@@ -280,8 +280,7 @@ async function run(who: string, selection: AgentSelection) {
 
 try {
   if (ledger) console.log("before", ledger.today());
-  mkdirSync(build, { recursive: true });
-  await buildDesktop(build);
+  ({ path: build } = await acquireBuild());
   for (const [who, selection] of chosen) {
     await open();
     await (values.coordination ? coordinate : values.answers ? runAnswers : run)(who, selection);
@@ -302,5 +301,4 @@ try {
   if (ledger) console.log("after", ledger.today());
   ledger?.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  rmSync(build, { recursive: true, force: true });
 }
