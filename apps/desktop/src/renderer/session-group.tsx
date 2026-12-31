@@ -26,19 +26,21 @@ export function SessionGroup({ parent, rowEvents, actions, drafts, sessionButton
   const [toggle, setToggle] = useState<{ key: string; open: boolean }>();
   if (toggle && toggle.key !== key) setToggle(undefined);
   const open = toggle?.open ?? key.length > 0;
+  const hasDrafts = useWorkspaceStore(state => sessionStatus(state).briefDrafts.has(parent.id));
   function selectParent() {
     if (!open && sessionStatus(useWorkspaceStore.getState()).summaries.get(parent.id) === "New") setToggle({ key, open: true });
     onSelect(parent.id);
   }
-  if (!sessions.length) return <div {...rowEvents} className="session-row" data-group-end>{children(selectParent)}{actions(parent)}</div>;
+  if (!sessions.length && !hasDrafts) return <div {...rowEvents} className="session-row" data-group-end>{children(selectParent)}{actions(parent)}</div>;
   const current = sessions.some(({ id }) => id === selectedId);
   return (
     <>
       <div {...rowEvents} className="session-row session-parent" data-group-end={!open || undefined}>
-        <button className="session-toggle" aria-label="Implementation sessions" aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
+        <button className="session-toggle" aria-label={sessions.length ? "Implementation sessions" : "Briefs"} aria-description={parent.title} aria-controls={id} aria-expanded={open} onClick={() => setToggle({ key, open: !open })}>
           <Icon name="disclosure" small />
         </button>
-        {children(selectParent, !open, !open && current)}
+        {/* Without sessions below, the row speaks only for itself, folded or not. */}
+        {children(selectParent, sessions.length ? !open : undefined, !open && current)}
         {actions(parent)}
       </div>
       <div id={id} className="sessions" inert={!open}>

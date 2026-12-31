@@ -12,15 +12,17 @@ function derive(state: WorkspaceState) {
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses, statuses.get(id ?? ""))]));
-  // Merged work can hide a brief that nobody started. Only open groups with a merge need the count.
+  // Once a discussion has any implementation, the briefs that nobody started show beside it. The count waits for a merge.
   const briefCounts = new Map<string, { merged: number; total: number }>();
   const briefDrafts = new Map<string, BriefProgress[]>();
   for (const { id } of open) {
-    if (!workspace || !groups.get(id)?.some(work => work.completion?.status === "merged")) continue;
+    const work = groups.get(id);
+    if (!workspace || !work) continue;
     const briefs = briefProgress(workspace, id);
     const drafts = briefs.filter(({ state }) => state === "Draft");
     if (!drafts.length) continue;
     briefDrafts.set(id, drafts);
+    if (!work.some(({ completion }) => completion?.status === "merged")) continue;
     briefCounts.set(id, { merged: briefs.filter(({ state }) => state === "Merged").length, total: briefs.length });
     if (summaries.get(id) === "Merged") summaries.set(id, "Unfinished");
   }

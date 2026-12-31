@@ -78,7 +78,12 @@ test("merged work beside a brief that nobody started is unfinished, and activity
   expect(idle.briefCounts.get("plan")).toEqual({ merged: 0, total: 1 });
   expect(idle.briefDrafts.get("plan")).toEqual([{ title: "plan", state: "Draft" }]);
   expect(status([run("plan", "codex")], [fix]).summaries.get("plan")).toBe("Working");
-  const active = status([], [work("one")]);
+  const active = status([], [work("one", { scope: fix.scope })]);
   expect(active.summaries.get("plan")).toBe("Open");
   expect(active.briefCounts.size).toBe(0);
+  expect(active.briefDrafts.get("plan")).toEqual(idle.briefDrafts.get("plan"));
+  const dropped = status([], [work("one", { scope: fix.scope, isDropped: true })]);
+  expect(dropped.summaries.get("plan")).toBe("Dropped");
+  expect(dropped.briefDrafts.has("plan")).toBe(true);
+  expect(status([], []).briefDrafts.size).toBe(0);
 });

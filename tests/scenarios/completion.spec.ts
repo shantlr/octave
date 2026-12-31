@@ -487,6 +487,27 @@ test("a follow-up after the merge shows its agent at work, then the merge again"
   await octave.quit();
 });
 
+/** Saves a plan with these briefs, and approves and starts them without their screens, also in a window that opens later. */
+async function planBriefs(current: () => Instance, id: string, root: string, briefs: [id: string, title: string][]) {
+  const outcomes = briefs.map(([key, title]) => ({ id: key, title, document: `Support ${title}.`, requires: [], mockups: [] }));
+  const data = () => current().page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+  expect((await current().page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [id, { ...emptyBrief, plan: { branch: "main", outcomes } }] as const)).status).toBe("accepted");
+  return {
+    async approve(index: number) {
+      const { discussions, projects, decisions, briefs } = await data();
+      const node = outcomes[index]!;
+      const brief = readDocument({ ...emptyBrief, agentVersion: briefs[id]!.agentVersion, artifacts: [{ id: node.id, label: node.title, kind: "outcome", revision: null }] }, node.document)!;
+      const markdown = renderBrief({ discussion: discussions.find((item) => item.id === id)!, projects, decisions, brief });
+      expect(await current().page.evaluate(([id, revision, brief, markdown]) => (globalThis as unknown as Window).octave.briefs.approve(id, revision, brief, markdown), [id, node.id, brief, markdown] as const)).toEqual({ status: "accepted" });
+    },
+    async launch(index: number, setupCommand: string | null = null, launchId = `launch-${index}`) {
+      const { repositories } = await data();
+      expect((await current().page.evaluate((request) => (globalThis as unknown as Window).octave.implementations.launch(request),
+        { launchId, source: { type: "brief" as const, revisionId: outcomes[index]!.id }, repositoryId: repositories[0]!.id, baseRef: "refs/heads/main", targetRef: "refs/heads/main", base: head(root), selection: claudeCode, setupCommand })).status).toBe("accepted");
+    },
+  };
+}
+
 test("an unfinished brief shows beside merged work, and closing its discussion asks first", async ({ lab, agents }) => {
   test.setTimeout(240_000);
   const root = createShop(lab);
@@ -499,20 +520,7 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
   }, { mode: "local", targetRef: "refs/heads/main", removesCheckout: false, method: "merge" } as const);
   const data = () => page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
   await page.evaluate(([id]) => (globalThis as unknown as Window).octave.renameDiscussion(id, "Coordinating briefs"), [id] as const);
-  const outcomes = [["dependencies", "Brief dependencies"], ["mockups", "Shared mockups"]].map(([key, title]) => ({ id: key!, title: title!, document: `Support ${title}.`, requires: [], mockups: [] }));
-  expect((await page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [id, { ...emptyBrief, plan: { branch: "main", outcomes } }] as const)).status).toBe("accepted");
-  const approve = async (index: number) => {
-    const { discussions, projects, decisions, briefs } = await data();
-    const node = outcomes[index]!;
-    const brief = readDocument({ ...emptyBrief, agentVersion: briefs[id]!.agentVersion, artifacts: [{ id: node.id, label: node.title, kind: "outcome", revision: null }] }, node.document)!;
-    const markdown = renderBrief({ discussion: discussions.find((item) => item.id === id)!, projects, decisions, brief });
-    expect(await page.evaluate(([id, revision, brief, markdown]) => (globalThis as unknown as Window).octave.briefs.approve(id, revision, brief, markdown), [id, node.id, brief, markdown] as const)).toEqual({ status: "accepted" });
-  };
-  const launch = async (index: number) => {
-    const { repositories } = await data();
-    expect((await page.evaluate((request) => (globalThis as unknown as Window).octave.implementations.launch(request),
-      { launchId: `launch-${index}`, source: { type: "brief" as const, revisionId: outcomes[index]!.id }, repositoryId: repositories[0]!.id, baseRef: "refs/heads/main", targetRef: "refs/heads/main", base: head(root), selection: claudeCode, setupCommand: null })).status).toBe("accepted");
-  };
+  const { approve, launch } = await planBriefs(() => octave, id, root, [["dependencies", "Brief dependencies"], ["mockups", "Shared mockups"]]);
   const parent = octave.row("Octave", "Coordinating briefs");
   const child = (title: string) => page.locator(".sessions .discussion").filter({ hasText: title });
   const toggle = button(page, "Implementation sessions");
@@ -657,6 +665,14 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await page.evaluate((child) => (globalThis as unknown as Window).octave.closeDiscussion(child), discussionId);
     await expect(toggle).toHaveCount(0);
     await expect(count).toBeVisible();
+    const briefs = parent.locator("..").getByRole("button", { name: "Briefs", exact: true });
+    const draft = button(page, "Brief: Shared mockups, Not started");
+    if (await briefs.getAttribute("aria-expanded") === "false") await briefs.click();
+    await expect(count).toBeVisible();
+    await sidebar("only-briefs");
+    await draft.click();
+    await expect(page.getByRole("complementary", { name: "Brief", exact: true }).getByRole("heading", { name: "Shared mockups", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await askToClose();
     await expect(warning).toContainText("1 open brief");
     await expect(warning.getByRole("checkbox")).toHaveCount(0);
@@ -684,6 +700,126 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await expect(parent.locator('small[data-status="Merged"]')).toBeVisible();
     await expect(count).toHaveCount(0);
     await sidebar("all-merged");
+  });
+  await octave.quit();
+});
+
+test("briefs that nobody started show before the first merge, and stay when all sessions are closed", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const root = createShop(lab);
+  let octave = await open(lab, agents, root);
+  const id = fixtureIds.diagnostics;
+  const bridge = <T>(run: (id: string) => T, argument = "") => octave.page.evaluate(run, argument);
+  const parent = () => octave.row("Octave", "Agent diagnostics");
+  const arrow = (name: "Briefs" | "Implementation sessions") => parent().locator("..").getByRole("button", { name, exact: true });
+  const child = (title: string) => octave.page.locator(".sessions .discussion").filter({ hasText: title });
+  const drafts = () => octave.page.locator(".draft-brief .title");
+  const row = (title: string) => button(octave.page, `Brief: ${title}, Not started`);
+  const pane = () => octave.page.getByRole("complementary", { name: "Brief", exact: true });
+  const bubble = () => parent().locator(".discussion-marker");
+  const status = (name: string) => parent().locator(`small[data-status="${name}"]`);
+  const sidebar = async (name: string) => {
+    await octave.page.mouse.move(700, 300);
+    await octave.page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/before-merge-${name}.png`, animations: "disabled" });
+  };
+  const closeWork = async () => {
+    const { discussionId } = await implementationOf(octave);
+    expect(await bridge((id) => (globalThis as unknown as Window).octave.closeDiscussion(id), discussionId)).toMatchObject({ status: "accepted" });
+  };
+  await octave.page.evaluate(() => (globalThis as unknown as Window).octave.saveSidebarWidth(310));
+  await octave.page.reload();
+  await parent().click();
+  const { approve, launch } = await planBriefs(() => octave, id, root, [["fold", "Fold the list"], ["keys", "Arrow keys"], ["zoom", "Zoom to fit"]]);
+  for (const index of [0, 1, 2]) await approve(index);
+
+  await test.step("without any implementation, nothing is added", async () => {
+    await expect(bubble()).toBeVisible();
+    await expect(arrow("Briefs")).toHaveCount(0);
+    await expect(drafts()).toHaveCount(0);
+  });
+
+  await test.step("beside running work, each other brief has a row, in the order of the pane", async () => {
+    await launch(1);
+    await expect(child("Arrow keys")).toContainText("Working");
+    await expect(arrow("Implementation sessions")).toHaveAttribute("aria-expanded", "true");
+    await expect(drafts()).toHaveText(["Fold the list", "Zoom to fit"]);
+    await expect(octave.page.locator(".sessions:not([inert]) li").filter({ has: octave.page.locator(".title") })).toHaveText([/^Arrow keys/, /^Fold the list/, /^Zoom to fit/]);
+    await sidebar("running");
+    await arrow("Implementation sessions").click();
+    await expect(status("Working")).toBeVisible();
+    await expect(parent().getByRole("img", { name: /briefs merged/ })).toHaveCount(0);
+    await sidebar("running-folded");
+    await arrow("Implementation sessions").click();
+    await work(agents, (received) => received.includes("Support Arrow keys."), () => {});
+    await child("Arrow keys").click();
+    await expect(octave.reply.last()).toHaveText("Done.");
+  });
+
+  await test.step("dropped work gives its brief back, and closing it leaves only the briefs", async () => {
+    const { id: work } = await implementationOf(octave);
+    expect(await bridge((id) => (globalThis as unknown as Window).octave.implementations.drop(id, true), work)).toEqual({ status: "accepted" });
+    await expect(drafts()).toHaveText(["Fold the list", "Arrow keys", "Zoom to fit"]);
+    await parent().click();
+    await closeWork();
+    await expect(arrow("Implementation sessions")).toHaveCount(0);
+    await expect(arrow("Briefs")).toHaveAttribute("aria-expanded", "false");
+    await expect(bubble()).toBeHidden();
+    await expect(status("Dropped")).toBeVisible();
+    await sidebar("closed-folded");
+  });
+
+  await octave.quit();
+  octave = await open(lab, agents);
+  await parent().click();
+
+  await test.step("after a restart, the mouse and the keyboard still reach them", async () => {
+    await expect(arrow("Briefs")).toHaveAttribute("aria-expanded", "false");
+    await expect(octave.page.locator(".sessions[inert] .draft-brief")).toHaveCount(3);
+    await arrow("Briefs").click();
+    await row("Arrow keys").click();
+    await expect(pane().getByRole("heading", { name: "Arrow keys", exact: true })).toBeVisible();
+    // Nothing below says more, so the discussion keeps its own status.
+    await expect(status("Dropped")).toBeVisible();
+    await expect(status("Dropped")).not.toHaveAttribute("aria-hidden", "true");
+    await arrow("Briefs").click();
+    await parent().focus();
+    await octave.page.keyboard.press("ArrowRight");
+    await expect(arrow("Briefs")).toHaveAttribute("aria-expanded", "true");
+    await expect(row("Fold the list")).toBeFocused();
+    await octave.page.keyboard.press("Enter");
+    await expect(pane().getByRole("heading", { name: "Fold the list", exact: true })).toBeVisible();
+    await expect(row("Fold the list")).toHaveAttribute("aria-pressed", "true");
+    await sidebar("closed-open");
+  });
+
+  await test.step("an open brief does not count as selected together with its discussion", async () => {
+    await parent().click({ modifiers: ["ControlOrMeta"] });
+    await expect(parent()).toHaveAttribute("aria-pressed", "true");
+    await expect(row("Fold the list")).toHaveAttribute("aria-pressed", "true");
+    await expect(parent().locator("..")).toHaveCSS("border-bottom-left-radius", "8px");
+    await sidebar("selected");
+    await octave.page.keyboard.press("Escape");
+    await expect(parent()).not.toHaveAttribute("aria-pressed", "true");
+    await octave.page.keyboard.press("ArrowLeft");
+    await expect(parent()).toBeFocused();
+    await octave.page.keyboard.press("ArrowLeft");
+    await expect(arrow("Briefs")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  await test.step("a start takes the row away, also when it fails, and the last one brings the speech bubble back", async () => {
+    const titles = ["Fold the list", "Arrow keys", "Zoom to fit"];
+    for (const [index, title] of titles.entries()) {
+      await launch(index, "exit 1", `again-${index}`);
+      await expect(child(title)).toContainText("Setup failed");
+      await expect(arrow("Implementation sessions")).toHaveAttribute("aria-expanded", "true");
+      await expect(drafts()).toHaveText(titles.slice(index + 1));
+      if (index === 0) await sidebar("failed-start");
+      await closeWork();
+    }
+    await expect(arrow("Briefs")).toHaveCount(0);
+    await expect(arrow("Implementation sessions")).toHaveCount(0);
+    await expect(bubble()).toBeVisible();
+    await sidebar("none-left");
   });
   await octave.quit();
 });

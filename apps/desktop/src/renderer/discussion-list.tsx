@@ -63,7 +63,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
     else if (toggle?.ariaExpanded === "true") toggle.click();
   } else if (event.key === "ArrowRight") {
     if (toggle?.ariaExpanded === "false") flushSync(() => toggle.click());
-    group?.querySelector<HTMLButtonElement>(".sessions .discussion")?.focus();
+    group?.querySelector<HTMLButtonElement>(".sessions :is(.discussion, .draft-brief)")?.focus();
   } else {
     const visible = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(":is(.discussion, .draft-brief):not([inert] *)"));
     const index = visible.indexOf(target === toggle ? parent : target);
