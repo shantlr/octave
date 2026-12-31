@@ -87,6 +87,7 @@ export type DiagnosticName =
   | "agent.native"
   | "agent.permission"
   | "agent.request-expired"
+  | "agent.blocked"
   | "agent.connection"
   | "agent.completed"
   | "agent.paused"

@@ -483,6 +483,7 @@ export class Briefs {
         return live.timer ? this.#end(live) : this.#finish(live, "failed", message.code);
       case "native":
       case "request-expired":
+      case "blocked":
         return;
     }
   }

@@ -34,6 +34,8 @@ export interface AcpConnectorOptions {
   start: (provider: Provider, cwd: string, run: AgentRun | undefined) => Adapter;
   /** Only `live` consumes anything. Has to be said, so a recording is never charged by accident. */
   source?: "live" | "replay";
+  /** Applies the permission rules of a role also to a replay, whose agent only plays its commands. */
+  hasRules?: true;
   /**
    * Whether the person has this agent. The adapters bring a copy of each agent along, so without an account an agent that was
    * never installed looks like one that is signed out. Only asked then, because an account is enough to work.
@@ -300,8 +302,8 @@ export class AcpConnector implements AgentConnector {
     const scope = scopeFor(provider.mode);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
     const kind = run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
-    const role = draft ? "draft" : provider.isIsolated || this.#options.source === "replay" ? undefined : kind;
-    const canRemember = role === "implementation" || (!draft && !provider.isIsolated && this.#options.source === "replay");
+    const role = draft ? "draft" : provider.isIsolated || (this.#options.source === "replay" && !this.#options.hasRules) ? undefined : kind;
+    const canRemember = role === "implementation" || (role === "brainstorm" && backendId === "codex") || (!draft && !provider.isIsolated && this.#options.source === "replay");
     let approvals = this.#approvals.get(run.discussionId);
     if (canRemember && (!run.session.providerSessionId || approvals?.scope !== scope)) {
       approvals = { scope, commands: new Set() };
@@ -531,9 +533,11 @@ class TextBatch {
 function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (key: string) => string): Unnumbered<SteerableMessage> | { type: "disconnected" } {
   switch (event.type) {
     case "permission":
-      return { type: "permission", requestId: requestId(event.key), ...(event.canAllowSession && { canAllowSession: true }), title: event.title, detail: event.detail, ...(event.activityId !== undefined && { activityId: event.activityId }) };
+      return { type: "permission", requestId: requestId(event.key), ...(event.canAllowSession && { canAllowSession: true }), ...(event.outsideSandbox && { outsideSandbox: true }), title: event.title, detail: event.detail, ...(event.activityId !== undefined && { activityId: event.activityId }) };
     case "permission-expired":
       return { type: "request-expired", requestId: requestId(event.key) };
+    case "blocked":
+      return { type: "blocked", requestId: requestId(event.key), title: event.title };
     case "session":
       return { type: "session", providerSessionId: event.providerSessionId, effective: event.selection };
     case "ended":

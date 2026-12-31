@@ -371,6 +371,25 @@ test("a run keeps waiting until its last open request is answered", () => {
   core.close();
 });
 
+test("what Octave blocked keeps its place, asks nobody, and is no answer of the person", () => {
+  const { core, connected, submit, runOf, workspace } = startManual();
+  submit("s");
+  const send = (message: object) => connected[1]!.send(message as AgentMessage);
+  send({ type: "text", sequence: 1, text: "Before" });
+  send({ type: "blocked", sequence: 2, requestId: "b", title: "Edit /shop/README.md" });
+  send({ type: "text", sequence: 3, text: "After" });
+  expect(runOf("s")?.status).toBe("streaming");
+  const entries = workspace().entries.filter(({ runId, role }) => runId === runIdFor("s") && role === "agent");
+  expect(entries.map(({ text }) => text)).toEqual(["Before", "After"]);
+  expect(workspace().requests.find(({ id }) => id === "b")).toMatchObject({ status: "blocked", title: "Edit /shop/README.md", afterEntryId: entries[0]!.id });
+  expect(core.handle({ type: "request.answer", runId: runIdFor("s"), requestId: "b", decision: "allow" })).toMatchObject({ status: "rejected" });
+  send({ type: "permission", sequence: 4, requestId: "o", title: "cp a b", detail: "", outsideSandbox: true });
+  send({ type: "permission", sequence: 5, requestId: "i", title: "cp a b", detail: "" });
+  expect(workspace().requests.find(({ id }) => id === "o")).toMatchObject({ status: "pending", outsideSandbox: true });
+  expect(workspace().requests.find(({ id }) => id === "i")).not.toHaveProperty("outsideSandbox");
+  core.close();
+});
+
 function titleConversation() {
   const calls: { send: (message: AgentMessage) => void; run: AgentRun }[] = [];
   const { core, workspace } = start({ connector: manual((send, run) => calls.push({ send, run })) });

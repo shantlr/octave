@@ -684,7 +684,7 @@ test("announced children ask manually even for a parent-approved command, and un
   expect(outcomes).toEqual([once, once, { outcome: { outcome: "cancelled" } }]);
 });
 
-test.each(["claude-code", "codex"] as const)("%s discussions deny command escalation, including after resume and in children", async (backendId) => {
+test.each(["claude-code", "codex"] as const)("%s read-only discussions block commands without blaming the person, including after resume and in children", async (backendId) => {
   for (const providerSessionId of [null, "session-1"]) {
     const outcomes: unknown[] = [];
     const { calls, messages, ended, connection, stats } = connect({
@@ -707,12 +707,168 @@ test.each(["claude-code", "codex"] as const)("%s discussions deny command escala
     })));
     expect(outcomes).toEqual([{ outcome: { outcome: "selected", optionId: "no" } }, { outcome: { outcome: "cancelled" } }]);
     expect(messages.some(({ type }) => type === "permission")).toBe(false);
+    expect(messages.filter(({ type }) => type === "blocked")).toMatchObject([{ title: "ls" }, { title: "pnpm test" }]);
     expect(calls.find(({ method }) => method === (providerSessionId ? "resume" : "new"))?.params).toMatchObject({
       systemPrompt: { mode: "append", content: [{ type: "text", text: expect.stringContaining("read-only") }] },
     });
     expect(calls.find(({ method }) => method === "prompt")?.params).toMatchObject({ prompt: expect.arrayContaining([{ type: "text", text: "Go implement it" }]) });
     connection.close();
   }
+});
+
+/** What the adapters send for a command in Brainstorm. */
+function askShell(client: FakeTurn["client"], backendId: "claude-code" | "codex", command: string, { cwd = folder, sessionId = "session-1", signal }: { cwd?: string; sessionId?: string; signal?: AbortSignal } = {}) {
+  const codex = backendId === "codex";
+  return client.request(methods.client.session.requestPermission, {
+    sessionId, title: codex ? "Run command?" : command,
+    subject: { type: "tool_call", toolCall: {
+      toolCallId: command, title: codex ? "Shortened" : command, kind: "execute", ...(!codex && { name: "Bash" }),
+      rawInput: codex ? { command: `/bin/zsh -lc '${command}'`, cwd } : { command, description: "Sample" },
+    } },
+    options: [{ optionId: "once", name: "Yes", kind: "allow_once" }, { optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "no", name: "No", kind: "reject_once" }],
+  }, signal ? { cancellationSignal: signal } : {});
+}
+const chose = (optionId: string) => ({ outcome: { outcome: "selected", optionId } });
+
+test.each(["claude-code", "codex"] as const)("%s asks about each command in Brainstorm, also after resume and in children", async (backendId) => {
+  const command = "cp -R studio/a/v1 studio/a/v2 && python3 patch.py";
+  for (const providerSessionId of [null, "session-1"]) {
+    const outcomes: unknown[] = [];
+    const { connection, messages, seen, ended, stats } = connect({
+      ...subscription,
+      onPrompt: async ({ client, update, say }) => {
+        outcomes.push(await askShell(client, backendId, command));
+        outcomes.push(await askShell(client, backendId, command));
+        await update({ sessionUpdate: "subagent_update", sessionId: "child" });
+        outcomes.push(await askShell(client, backendId, "pnpm test", { sessionId: "child" }));
+        await say("Done");
+      },
+    }, { selection: { backendId, modelId: "small", thinkingId: null }, session: { id: "row", providerSessionId }, brainstormFolder: folder });
+    await seen("permission");
+    for (const [index, decision] of (["allow", "deny", "allow"] as const).entries()) {
+      const requestId = `run-1-permission-${index + 1}`;
+      const request = await vi.waitFor(() => messages.find((message) => message.type === "permission" && message.requestId === requestId) ?? expect.fail("not asked"));
+      expect(request).toMatchObject({ title: index === 2 ? "pnpm test" : command });
+      expect(request).not.toHaveProperty("canAllowSession");
+      expect("outsideSandbox" in request).toBe(backendId === "codex");
+      connection.answer(requestId, decision);
+    }
+    expect(await ended()).toMatchObject({ type: "completed" });
+    expect(outcomes).toEqual(["once", "no", "once"].map(chose));
+    expect(messages.some(({ type }) => type === "blocked")).toBe(false);
+    await vi.waitFor(() => expect(stats).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ blockedPermissions: 0 })));
+  }
+});
+
+test("Allow for session in Brainstorm covers one Codex command in one directory of the workspace", async () => {
+  const workspace = join(folder, "workspace");
+  const attached = join(folder, "attached");
+  for (const path of [workspace, attached]) mkdirSync(path);
+  const { connection, messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client }) => {
+      for (const [command, cwd] of [["pnpm test", workspace], ["pnpm test", workspace], ["pnpm build", workspace], ["pnpm test", attached]] as const) {
+        await askShell(client, "codex", command, { cwd });
+      }
+    },
+  }, { selection: { backendId: "codex", modelId: "small", thinkingId: null }, brainstormFolder: workspace });
+  const asked: AgentMessage[] = [];
+  for (let index = 0; index < 3; index++) {
+    await vi.waitFor(() => expect(messages.filter(({ type }) => type === "permission")).toHaveLength(index + 1));
+    const request = messages.findLast((message) => message.type === "permission")!;
+    asked.push(request);
+    connection.answer((request as { requestId: string }).requestId, index === 0 ? "allow-session" : "deny");
+  }
+  await ended();
+  expect(asked).toMatchObject([
+    { title: "pnpm test", canAllowSession: true, outsideSandbox: true },
+    { title: "pnpm build", canAllowSession: true, outsideSandbox: true },
+    // Where it runs decides what it can change.
+    { title: "pnpm test", detail: `Run command?\n${attached}`, outsideSandbox: true },
+  ]);
+  expect(asked[2]).not.toHaveProperty("canAllowSession");
+});
+
+test("Codex goes on in Brainstorm after a refusal that ended its turn, and hears who refused", async () => {
+  const counts = (totalTokens: number) => ({ _meta: { quota: { model_usage: [{ model: "small", token_count: { totalTokens } }] } } });
+  const heard: string[] = [];
+  const { connection, messages, seen, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, text, say, end }) => {
+      heard.push(text);
+      if (heard.length === 1) {
+        await askShell(client, "codex", "touch /shop/x");
+        await end("cancelled", counts(10));
+      } else if (heard.length === 2) {
+        await client.request(methods.client.session.requestPermission, {
+          sessionId: "session-1", title: "Make edits?",
+          subject: { type: "tool_call", toolCall: { toolCallId: "edit", title: "Edit files", kind: "edit", locations: [{ path: "/shop/README.md" }] } },
+          options: [{ optionId: "once", name: "Yes", kind: "allow_once" }, { optionId: "cancel", name: "No", kind: "reject_once" }],
+        });
+        await end("cancelled", counts(20));
+      } else {
+        await say("I used the file tools.");
+        await end("end_turn", counts(30));
+      }
+      return "open";
+    },
+  }, { selection: { backendId: "codex", modelId: "small", thinkingId: null }, brainstormFolder: folder });
+  await seen("permission");
+  connection.answer("run-1-permission-1", "deny");
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(heard).toHaveLength(3);
+  expect(heard[1]).toContain('The person denied: ["touch /shop/x"]');
+  expect(heard[1]).not.toContain("Octave blocked");
+  expect(heard[2]).toContain('Octave blocked, without asking the person: ["Edit /shop/README.md"]');
+  expect(heard[2]).not.toContain("The person denied");
+  expect(messages.filter(({ type }) => type === "blocked")).toMatchObject([{ title: "Edit /shop/README.md" }]);
+  expect(messages.find((message) => message.type === "usage")?.usage).toMatchObject({ totalTokens: 60, leftOut: null });
+});
+
+test("an agent that only runs into blocks stops after a few turns, and Stop starts none", async () => {
+  let turns = 0;
+  const block = async ({ client, end }: FakeTurn) => {
+    turns += 1;
+    await client.request(methods.client.session.requestPermission, {
+      sessionId: "session-1", title: "Grant permissions?", subject: { type: "tool_call", toolCall: { toolCallId: `call-${turns}`, title: "Additional sandbox permissions", kind: "other" } },
+      options: [{ optionId: "once", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }],
+    });
+    await end("cancelled");
+    return "open";
+  };
+  const change = { selection: { backendId: "codex", modelId: "small", thinkingId: null }, brainstormFolder: folder };
+  expect(await connect({ ...subscription, onPrompt: block }, change).ended()).toMatchObject({ type: "cancelled" });
+  expect(turns).toBe(6);
+
+  let prompts = 0;
+  const stopped = connect({
+    ...subscription,
+    onPrompt: async ({ client }) => {
+      prompts += 1;
+      await askShell(client, "codex", "touch x");
+      return "open";
+    },
+    onCancel: ({ end }) => void end("cancelled"),
+  }, change);
+  await stopped.seen("permission");
+  stopped.connection.cancel();
+  expect(await stopped.ended()).toMatchObject({ type: "cancelled" });
+  expect(prompts).toBe(1);
+});
+
+test("Stop closes an open request in Brainstorm, and its command does not run", async () => {
+  let outcome: unknown;
+  const { connection, messages, seen, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client }) => {
+      outcome = await askShell(client, "claude-code", "touch x");
+    },
+  }, { brainstormFolder: folder });
+  await seen("permission");
+  connection.cancel();
+  await ended();
+  expect(messages).toContainEqual(expect.objectContaining({ type: "request-expired", requestId: "run-1-permission-1" }));
+  await vi.waitFor(() => expect(outcome).toEqual({ outcome: { outcome: "cancelled" } }));
 });
 
 test("implementation instructions are tied to the checkout", async () => {
@@ -839,6 +995,7 @@ test("Brainstorm searches and reads the main repository without asking and refus
   expect(await ended()).toMatchObject({ type: "completed" });
   expect(outcomes).toEqual(["once", "once", "once", "no"].map(optionId => ({ outcome: { outcome: "selected", optionId } })));
   expect(messages.some(message => message.type === "permission")).toBe(false);
+  expect(messages.filter(({ type }) => type === "blocked")).toMatchObject([{ title: "Edit" }]);
 });
 
 test.each([

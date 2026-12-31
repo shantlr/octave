@@ -27,6 +27,7 @@
     "demo:memory": "node --disable-warning=ExperimentalWarning tools/memory-demo.ts",
     "live": "node packages/agent-acp/live/run.ts",
     "live:all": "node --disable-warning=ExperimentalWarning tools/live-tests.ts",
+    "live:permissions": "node packages/agent-acp/live/permissions.ts",
     "live:quota": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/quota.ts",
     "live:background": "node packages/agent-acp/live/background.ts",
     "live:brief": "node packages/agent-acp/live/brief.ts",

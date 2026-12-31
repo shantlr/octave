@@ -7,6 +7,7 @@ import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
 import { GeneratedImages, IsGrowing, useGeneratedImages } from "../file-preview.tsx";
+import { SandboxWarning } from "./sandbox-warning.tsx";
 import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import icon from "../../../../../docs/brand/octave-app-icon.svg";
@@ -211,6 +212,7 @@ const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. 
 
 function Permission({ request, disabled, onToggle }: { request: PermissionRequest; disabled: boolean; onToggle: (summary: Element) => void }) {
   const [isSending, setIsSending] = useState(false);
+  const isOutside = request.outsideSandbox === true;
   const canRemember = request.status === "pending" && request.sessionApproval === "available";
   const answer = async (decision: Decision) => {
     setIsSending(true);
@@ -225,6 +227,9 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
       <code>{request.detail}</code>
     </>
   );
+  if (request.status === "blocked") {
+    return <p className="blocked-action"><b>Blocked by Octave</b>{request.title}</p>;
+  }
   if (request.status !== "pending") {
     return (
       <section className="permission resolved" aria-label="Permission request">
@@ -242,15 +247,16 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
   return (
     <section className="permission" aria-label="Permission request">
       {description}
+      {isOutside && <SandboxWarning />}
       {canRemember && (
-        <small>Allow this exact command in this workspace until the agent session ends or Octave quits. Scripts may change between runs.</small>
+        <small>Allow this exact command in this workspace until the agent session ends or Octave quits. {isOutside ? "Repeats run outside the sandbox without asking." : "Scripts may change between runs."}</small>
       )}
       <div className="answers">
-        <button className={canRemember ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
+        <button className={canRemember && !isOutside ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
           Allow once
         </button>
         {canRemember && (
-          <button className="primary" disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
+          <button className={isOutside ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
             Allow for session
           </button>
         )}

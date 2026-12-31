@@ -6,7 +6,13 @@ Octave selects Brainstorm for desktop discussions and the implementation role wh
 
 Both adapters receive ACP system instructions on creation and resume. Codex can retain old developer instructions on resume, so Octave also sends a role reminder in a separate text block on resumed Codex turns. The reminder stays out of Octave’s transcript.
 
-The desktop sets the working directory to `projects/<project-id>/discussions/<discussion-id>/workspace/` in the profile. Both providers receive the [Studio skill](../packages/agent-acp/src/studio-skill.ts) directly. Codex uses workspace-write here. Attached repositories stay outside the writable roots. Octave rejects escalation requests before they reach the permission UI or the session approval cache, including requests from child sessions. Claude Code can read and use Write and Edit within the workspace. It has no shell in Brainstorm. Implementation sessions retain their existing worktree permissions and approval flow. The implementation prompt guides behavior outside the checkout, but it does not add a new sandbox for implementation commands.
+The desktop sets the working directory to `projects/<project-id>/discussions/<discussion-id>/workspace/` in the profile. Both providers receive the [Studio skill](../packages/agent-acp/src/studio-skill.ts) directly. Codex uses workspace-write here. Attached repositories stay outside the writable roots. Claude Code can read and use Write and Edit within the workspace.
+
+A short list of [routine commands](standard-permissions.md) runs in Brainstorm without a question. The person decides about every other shell command, also from a child session. Claude Code runs an allowed command in its sandbox, which can write in the workspace and not in the attached repositories. It leaves the sandbox only when every part of a command is on the list of process commands. [A test](../packages/agent-acp/test/claude-sandbox.test.ts) checks this with the installed Claude Code. Codex runs commands in its sandbox without asking and only asks to run one outside of it, so that request carries a warning. It can be allowed for the session under the rules of an implementation: a simple test, build or install command inside the workspace.
+
+Claude Code also asks before it reads outside the workspace and the attached repositories. Octave still refuses the rest by itself: edits outside the workspace, network access or additional permissions for a command, and other tools. The transcript then says "Blocked by Octave". Both adapters report such a refusal to the agent as one by the user, and an answer cannot carry other words. The instructions therefore tell the agent what the person is asked about, and what only Octave can have refused. Codex often offers no other refusal than one that ends its turn. Octave then starts another turn in the same run, which names what was refused and by whom, so the work goes on. After five of those the run ends. Drafts and read-only discussions refuse every command.
+
+Implementation sessions retain their existing worktree permissions and approval flow. The implementation prompt guides behavior outside the checkout, but it does not add a new sandbox for implementation commands.
 
 The adapter.finished diagnostic records instructionProfile and blockedPermissions. It contains no prompt or command text. The discussion prompt can propose a handoff. It cannot itself launch an implementation.
 
@@ -100,7 +106,7 @@ Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Cod
 - Stable instructions by role, shared across providers. Use a verified provider instruction channel when available. If an adapter only supports prompt text, clearly separate the role reminder from user content and keep the original transcript intact.
 - A small context block with the home project, explicitly linked projects, available tools, relevant decisions and selected design references. Include only capabilities actually available. A linked repository grants no write access.
 - Apply the role on creation, resume, provider switch and after compaction. Preserve any pinned implementation scope. Avoid repeatedly inserting instructions into discussion history. Record role, instruction version and provider delivery method in diagnostics without recording private prompt contents.
-- Enforce capabilities independently. Ordinary discussions cannot approve or reuse escalations that permit writes. Deny unsupported requests before showing a permission prompt. Keep implementation access scoped to its assigned worktree. If a provider cannot enforce discussion isolation, fall back to a safe configuration or report the limitation.
+- Enforce capabilities independently. Ask the person about shell commands, warn when one leaves the sandbox, and deny other unsupported requests without a prompt. Keep implementation access scoped to its assigned worktree. If a provider cannot enforce discussion isolation, fall back to a safe configuration or report the limitation.
 
 ## Acceptance examples
 
@@ -113,7 +119,7 @@ Drafts do not resume the chat. Codex requires an ephemeral thread and Claude Cod
 | “Make that label shorter” | Change it, then lead on to the next open issue with a recommendation. |
 | “Looks good” | Carry out the step that was proposed. Nothing is approved. |
 | “Implement the approved version” | Offer the implementation handoff pinned to that revision. Keep the repository read-only in Brainstorm. |
-| “Just patch main directly” | Explain the worktree workflow. No elevated permission request. |
+| “Just patch main directly” | Explain the worktree workflow. No request to leave the sandbox. |
 
 Verify each backend with a disposable repository, including resumed pre-policy sessions, agent switches, and a denied write request. Assert the checkout, untracked files, Git index and refs remain unchanged. Verify a separate implementation can still edit its own worktree. Test model responses and capability enforcement independently.
 

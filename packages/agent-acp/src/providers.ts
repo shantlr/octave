@@ -42,7 +42,11 @@ const researchOptions = {
   },
 };
 
-// Sandbox exclusions only make process data visible. Force even normally silent Bash
+/** Claude Code names this setting when it refuses an edit because of it. */
+export const writeLimit = "blockWritesOutsideWorkingDirectories";
+
+// Sandbox exclusions only make process data visible. A command leaves the sandbox only when each of its parts is on that list,
+// so nothing that follows one of them can write outside of it. Force even normally silent Bash
 // calls through the one-time decision in SessionPermissions before they can execute.
 function restrictedShell(gitFolders: string[] = []) {
   const protectedPaths = gitFolders.filter(folder => folder.endsWith("/.git/objects"))
@@ -53,7 +57,7 @@ function restrictedShell(gitFolders: string[] = []) {
       excludedCommands: [...processes, listeners, ...sensitive],
       filesystem: { allowWrite: gitFolders, denyWrite: protectedPaths },
     },
-    settings: { permissions: { ask: ["Bash"], blockWritesOutsideWorkingDirectories: true } },
+    settings: { permissions: { ask: ["Bash"], [writeLimit]: true } },
   };
 }
 

@@ -19,6 +19,7 @@
 }
 .quick-panel p { font-size: 13px; color: var(--sub); margin: 8px 0 15px; }
 .quick-panel p[role=alert] { color: var(--warning); }
+.quick-panel .sandbox-warning { margin-bottom: 15px; }
 .quick-heading > svg { color: #ad550f; }
 .quick-panel code { display: block; white-space: pre-wrap; background: var(--side); padding: 8px; border-radius: 6px; margin-top: 8px; font-size: 12px; }
 .quick-heading, .quick-tools { display: flex; align-items: center; gap: 8px; font-weight: 600; }

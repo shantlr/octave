@@ -27,9 +27,11 @@ export type AgentMessage =
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
   | { type: "native"; sequence: number; name: string; payload: unknown }
-  | { type: "permission"; canAllowSession?: boolean; sequence: number; requestId: string; title: string; detail: string; /** The tool that waits for it. */ activityId?: string }
+  | { type: "permission"; canAllowSession?: boolean; /** It would run without the sandbox of its agent. */ outsideSandbox?: boolean; sequence: number; requestId: string; title: string; detail: string; /** The tool that waits for it. */ activityId?: string }
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }
+  /** Octave refused this by itself. Nobody was asked, so there is nothing to answer. */
+  | { type: "blocked"; sequence: number; requestId: string; title: string }
   /** Whether the agent reaches its provider and confirms its account. `continues` when another program went on with the same work. */
   | { type: "connection"; sequence: number; state: RunOutage["state"] | "connected"; continues?: true }
   | { type: "completed"; sequence: number }

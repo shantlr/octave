@@ -1,0 +1,149 @@
+import { join } from "node:path";
+import type { AgentSelection, OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { expect, test as base, type Instance } from "../support/lab.ts";
+import { StandInAgents } from "../support/stand-ins.ts";
+
+/** The real adapters above agents that the test plays, with the permission rules that a real agent gets. */
+const test = base.extend<{ agents: StandInAgents }>({
+  agents: async ({}, use) => {
+    const agents = await new StandInAgents().open();
+    agents.access.hasRules = true;
+    try {
+      await use(agents);
+    } finally {
+      await agents.close();
+    }
+  },
+});
+
+const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
+const codexAgent: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" };
+type Window = { octave: OctaveBridge };
+const stop = (octave: Instance) => octave.page.getByRole("button", { name: "Stop", exact: true });
+const answer = (octave: Instance, name: string) => octave.permission.getByRole("button", { name, exact: true });
+const warning = "Runs outside the sandbox and can change your repositories.";
+const ink = "rgb(32, 33, 57)";
+
+async function prepare(octave: Instance) {
+  await stop(octave).click();
+  await octave.page.evaluate(async ([checkout, diagnostics, claude, codex]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.refreshCatalog();
+    await bridge.chooseAgent(checkout, claude);
+    await bridge.chooseAgent(diagnostics, codex);
+    await bridge.saveDraft(diagnostics, "");
+  }, [fixtureIds.checkout, fixtureIds.diagnostics, claudeCode, codexAgent] as const);
+  const states = () => octave.page.evaluate(async () => (await (globalThis as unknown as Window).octave.getWorkspace()).catalog.backends.filter(({ kind }) => kind === "live").map(({ availability }) => availability.status));
+  await expect.poll(states, { timeout: 15_000 }).toEqual(["available", "available"]);
+  await octave.page.reload();
+}
+
+async function write(octave: Instance, text: string) {
+  await octave.message.fill(text);
+  await octave.message.press("ControlOrMeta+Enter");
+}
+
+test("a Codex command outside the sandbox warns, and only its exact repeat runs without another question", async ({ lab, agents }) => {
+  const octave = await lab.open("outside", { agents: agents.access });
+  await prepare(octave);
+  await octave.row("Octave", "Agent diagnostics").click();
+  await write(octave, "Copy the mockup");
+  const codex = await agents.codex("Copy the mockup");
+  const { turnId, ...input } = await codex.started(1);
+  codex.records({ turnId, ...input });
+  codex.says(turnId, "The sandbox stopped the copy, so I need your permission to run it outside.");
+  const copy = "cp -R studio/meter/v1 /Users/you/work/shop/docs/meter";
+  const once = codex.asks(turnId, "copy", `/bin/zsh -lc '${copy}'`);
+
+  await expect(octave.permission).toContainText(copy);
+  await expect(octave.permission).toContainText(warning);
+  await expect(answer(octave, "Allow once")).toHaveCSS("background-color", ink);
+  await expect(answer(octave, "Allow for session")).toHaveCount(0);
+  const band = octave.permission.locator(".sandbox-warning");
+  await expect(band).toHaveCSS("font-size", "13px");
+  await expect(band).toHaveCSS("background-color", "rgb(255, 246, 236)");
+  await octave.screenshot("permission-outside");
+
+  await test.step("the request in the sidebar warns as well", async () => {
+    await octave.openRow("OES", "Passenger types");
+    await octave.page.getByRole("button", { name: "Permission", exact: true }).hover();
+    const panel = octave.page.getByRole("dialog", { name: "Permission requested" });
+    await expect(panel).toContainText(copy);
+    await expect(panel).toContainText(warning);
+    await octave.screenshot("permission-outside-sidebar");
+    await octave.row("Octave", "Agent diagnostics").click();
+  });
+  await answer(octave, "Allow once").click();
+  expect(await once).toMatchObject({ decision: "accept" });
+
+  await test.step("Allow for session is offered, and Allow once stays highlighted", async () => {
+    const first = codex.asks(turnId, "test-1", "/bin/zsh -lc 'pnpm test'");
+    await expect(answer(octave, "Allow for session")).toBeVisible();
+    await expect(answer(octave, "Allow once")).toHaveCSS("background-color", ink);
+    await expect(answer(octave, "Allow for session")).not.toHaveCSS("background-color", ink);
+    await expect(octave.permission.last()).toContainText("Repeats run outside the sandbox without asking.");
+    await octave.screenshot("permission-outside-session");
+    await answer(octave, "Allow for session").click();
+    expect(await first).toMatchObject({ decision: "accept" });
+    expect(await codex.asks(turnId, "test-2", "/bin/zsh -lc 'pnpm test'")).toMatchObject({ decision: "accept" });
+    const other = codex.asks(turnId, "build", "/bin/zsh -lc 'pnpm build'");
+    await answer(octave, "Deny").click();
+    expect(await other).toMatchObject({ decision: "cancel" });
+  });
+  codex.says(turnId, "Copied.");
+  codex.uses(turnId, 100);
+  codex.completes(turnId);
+  await expect(stop(octave)).toBeHidden();
+  await octave.quit();
+});
+
+test("a Claude Code command asks without a warning, and a blocked edit is not the person's decision", async ({ lab, agents }) => {
+  const octave = await lab.open("inside", { agents: agents.access });
+  await prepare(octave);
+  await octave.openRow("OES", "Passenger types");
+  await write(octave, "Try a variant");
+  const claude = await agents.claude("Try a variant");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.says("I'll copy the mockup to a new version and change it there.");
+  const command = "cp -R studio/meter/v1 studio/meter/v2 && python3 - <<'E'\nprint('patched')\nE";
+  const bash = { name: "Bash", input: { command, description: "Copy" } };
+  claude.usesTool("copy", bash);
+  const copied = claude.asks("copy", bash);
+  await expect(octave.permission.locator("strong")).toHaveText(command);
+  await expect(octave.permission).not.toContainText("sandbox");
+  await expect(answer(octave, "Allow once")).toHaveCSS("background-color", ink);
+  await expect(answer(octave, "Allow for session")).toHaveCount(0);
+  await octave.screenshot("permission-inside");
+  await answer(octave, "Allow once").click();
+  expect(await copied).toMatchObject({ behavior: "allow" });
+  claude.toolEnds("copy");
+
+  const edit = { name: "Edit", input: { file_path: join("/work/shop", "README.md"), old_string: "a", new_string: "b" } };
+  claude.usesTool("edit", edit);
+  expect(await claude.asks("edit", edit)).toMatchObject({ behavior: "deny" });
+  claude.toolEnds("edit");
+  claude.says("Octave doesn't allow edits to your repository in a brainstorm, so I'll put the change in the brief instead.");
+  const blocked = octave.page.getByText("Blocked by Octave");
+  await expect(blocked).toBeVisible();
+  await expect(blocked.locator("..")).toHaveText("Blocked by OctaveEdit /work/shop/README.md");
+  await expect(octave.page.getByText("Denied", { exact: true })).toHaveCount(0);
+  await octave.screenshot("blocked-by-octave");
+
+  await test.step("Stop closes an open request", async () => {
+    claude.usesTool("again", bash);
+    void claude.asks("again", bash);
+    await expect(answer(octave, "Allow once")).toBeVisible();
+    await stop(octave).click();
+    await expect(answer(octave, "Allow once")).toHaveCount(0);
+    await expect(octave.page.getByText("Expired. The agent that asked is gone.").last()).toBeVisible();
+  });
+  await test.step("it is still there after a reload", async () => {
+    await octave.page.reload();
+    await octave.openRow("OES", "Passenger types");
+    await expect(octave.page.getByText("Blocked by Octave")).toBeVisible();
+  });
+  await octave.quit();
+});

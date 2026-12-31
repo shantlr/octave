@@ -253,3 +253,28 @@ test("the pre-merge thread schema gains the main migrations without losing threa
   expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(migrations.length);
   db.close();
 });
+
+test("requests keep their order, answers and events when Octave can block them", () => {
+  const before = migrations.slice(0, migrations.findIndex((sql) => sql.includes("CREATE TABLE new_permission_requests")));
+  new Store(path, before).close();
+  const old = new DatabaseSync(path);
+  old.exec(`INSERT INTO projects (id, name, color, position) VALUES ('p', 'Project', '#000', 0);
+    INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'Discussion', 'p', 0);
+    INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, last_sequence, origin, agent) VALUES ('r', 'd', 's', 'c', 'waiting', 1, 'user', '{"backendId":"sample","modelId":null,"thinkingId":null}');
+    INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval) VALUES ('z', 'r', 'd', 'First', '', 'allowed', 'granted'), ('a', 'r', 'd', 'Second', '', 'pending', 'available')`);
+  old.close();
+  const store = new Store(path);
+  const request = { runId: "r", discussionId: "d", detail: "" };
+  store.setRequestStatus("a", "denied", null);
+  store.addRequest({ ...request, id: "b", title: "Third", status: "blocked" });
+  store.addRequest({ ...request, id: "c", title: "Fourth", status: "pending", outsideSandbox: true });
+  expect(store.snapshot().requests.map(({ id, status, sessionApproval, outsideSandbox }) => [id, status, sessionApproval, outsideSandbox])).toEqual([
+    ["z", "allowed", "granted", undefined], ["a", "denied", null, undefined], ["b", "blocked", null, undefined], ["c", "pending", null, true],
+  ]);
+  store.close();
+  const db = new DatabaseSync(path);
+  expect(db.prepare("SELECT json_extract(detail, '$.id') AS id, json_extract(detail, '$.status') AS status FROM run_events WHERE kind = 'permission'").all().slice(-3))
+    .toEqual([{ id: "a", status: "denied" }, { id: "b", status: "blocked" }, { id: "c", status: "pending" }]);
+  expect(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'requests_by_run'").all()).toHaveLength(1);
+  db.close();
+});

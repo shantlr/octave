@@ -167,7 +167,7 @@ const hour = 3_600_000;
 const day = 24 * hour;
 
 /** Only these show that an agent has read its prompt. A session gets its ID before that. */
-const provesDelivery: ReadonlySet<AgentMessage["type"]> = new Set(["text", "activity", "permission", "completed"]);
+const provesDelivery: ReadonlySet<AgentMessage["type"]> = new Set(["text", "activity", "permission", "blocked", "completed"]);
 
 /**
  * Owns one profile. Every change is saved before anyone hears about it.
@@ -1448,7 +1448,7 @@ export class Core {
           const visible = link.replies?.read(text) ?? text;
           if (visible.replace(/^\n+/, "")) split = false;
         }
-        if (message.type === "permission" || message.type === "steer-read" || (message.type === "connection" && message.continues)) {
+        if (message.type === "permission" || message.type === "blocked" || message.type === "steer-read" || (message.type === "connection" && message.continues)) {
           split = true;
           if (link.replies) link.replies = new QuickReplies();
         }
@@ -1789,9 +1789,15 @@ export class Core {
           const status = run.status === "stopping" ? "expired" : "pending";
           splitReply(this.#store, link);
           const afterEntryId = this.#store.lastEntryId(runId);
-          const request: PermissionRequest = { id: message.requestId, afterEntryId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession ? "available" : null, status };
+          const request: PermissionRequest = { id: message.requestId, afterEntryId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession ? "available" : null, status, ...(message.outsideSandbox && { outsideSandbox: true }) };
           this.#store.addRequest(request);
           return [{ type: "request.changed", request }, ...(status === "pending" ? [this.#setRunStatus(runId, "waiting")] : [])];
+        }
+        case "blocked": {
+          splitReply(this.#store, link);
+          const request: PermissionRequest = { id: message.requestId, afterEntryId: this.#store.lastEntryId(runId), runId, discussionId, title: storableText(message.title), detail: "", sessionApproval: null, status: "blocked" };
+          this.#store.addRequest(request);
+          return [{ type: "request.changed", request }];
         }
         case "request-expired": {
           const request = this.#store.findRequest(message.requestId);

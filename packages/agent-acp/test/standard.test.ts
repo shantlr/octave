@@ -35,7 +35,7 @@ for (const backend of ["claude-code", "codex"] as const) {
       }
     }
     for (const command of sensitive) {
-      expect(await policy.policy(request(command, codex), true, "one")).toEqual({ command: undefined, sensitive: command });
+      expect(await policy.policy(request(command, codex), true, "one")).toMatchObject({ command: undefined, sensitive: command });
     }
     for (const command of routine) {
       expect(standardCommand(request(command, codex), backend, "/")).toBe(codex ? undefined : "routine");
@@ -70,18 +70,44 @@ test("a sensitive prompt identifies the actual command even if the display title
   const probe = request("/bin/ps -p 1 -o args", true);
   const result = await policy.policy(probe, true, "one");
   if (!("command" in result)) throw new Error("Expected an explicit decision");
-  const answer = policy.prompt(probe, new AbortController().signal, result.command, result.sensitive);
+  const answer = policy.prompt(probe, new AbortController().signal, result);
   policy.answer("1", "deny");
   expect(await answer).toBe("deny");
-  expect(events[0]).toMatchObject({ title: expect.stringContaining("/bin/ps -p 1 -o args") });
+  expect(events[0]).toMatchObject({ title: "/bin/ps -p 1 -o args", outsideSandbox: true });
 });
 
-test("Bash loses access when an attached repository is replaced with an ordinary directory", async () => {
+test("Bash asks when an attached repository is replaced with an ordinary directory", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "former-project-")));
   const policy = new SessionPermissions({ role: "brainstorm", provider: providers["claude-code"], cwd: "/workspace", researchRoots: [root] }, () => {});
   try {
-    expect(await policy.policy(request(`/bin/ls '${root}'`, false), true, "one")).toEqual({ deny: true });
+    expect(await policy.policy(request(`/bin/ls '${root}'`, false), true, "one")).toEqual({ command: undefined, shell: { text: `/bin/ls '${root}'`, outsideSandbox: false } });
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the person decides about every other command, and only one of Codex leaves the sandbox", async () => {
+  const claude = new SessionPermissions({ role: "brainstorm", provider: providers["claude-code"], cwd: "/work" }, () => {});
+  const codex = new SessionPermissions({ role: "brainstorm", provider: providers.codex, cwd: "/work" }, () => {});
+  const text = "cp -R studio/a/v1 studio/a/v2 && python3 - <<'E'\nprint(1)\nE";
+  for (const parent of [true, false]) {
+    expect(await claude.policy(request(text, false), parent, "one")).toEqual({ command: undefined, shell: { text, outsideSandbox: false } });
+    // Its settings ignore the wish to leave the sandbox.
+    expect(await claude.policy(request("touch x", false, { dangerouslyDisableSandbox: true }), parent, "one")).toMatchObject({ shell: { outsideSandbox: false } });
+    expect(await codex.policy(request("touch x", true), parent, "one")).toEqual({ command: undefined, shell: { text: "touch x", directory: "/", outsideSandbox: true } });
+  }
+  for (const [command, shown] of [
+    [`/bin/zsh -lc "echo 'a' && cp \\"b\\" c"`, `echo 'a' && cp "b" c`],
+    ["/bin/zsh -lc 'ls' extra", "/bin/zsh -lc 'ls' extra"],
+    ["/tmp/bin/zsh -lc 'ls'", "/tmp/bin/zsh -lc 'ls'"],
+  ] as const) expect(await codex.policy(request("", true, { command }), true, "one")).toMatchObject({ shell: { text: shown } });
+  // These ask for more than the command, so no request could show what they allow.
+  for (const extra of [{ url: "https://example.invalid" }, { additionalPermissions: { fileSystem: { write: ["/repo"] } } }]) {
+    expect(await codex.policy(request("touch x", true, extra), true, "one")).toEqual({ deny: true });
+  }
+  for (const role of ["draft", "discussion"] as const) {
+    for (const [provider, isCodex] of [[providers.codex, true], [providers["claude-code"], false]] as const) {
+      expect(await new SessionPermissions({ role, provider, cwd: "/work" }, () => {}).policy(request("touch x", isCodex), true, "one")).toEqual({ deny: true });
+    }
   }
 });

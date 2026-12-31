@@ -68,7 +68,9 @@ async function check(backendId: BackendId, implementation: boolean) {
       let end = "error";
       let connection: AgentConnection | undefined;
       const questions: string[] = [];
-      let completed = 0;
+      const denied = new Set<string | undefined>();
+      const titles = new Map<string, string>();
+      const completed = new Set<string>();
       const attempt = await ledger?.reserve(backendId, `Standard ${probe} in ${purpose}`, limit);
       const started = Date.now();
       const done = Promise.withResolvers<void>();
@@ -78,9 +80,13 @@ async function check(backendId: BackendId, implementation: boolean) {
         if (message.type === "text") reply = (message.startsMessage ? "" : reply) + message.text;
         if (message.type === "permission") {
           questions.push(message.title);
+          denied.add(message.activityId);
           connection?.answer(message.requestId, "deny");
         }
-        if (message.type === "activity" && message.status === "completed") completed++;
+        if (message.type === "activity") {
+          titles.set(message.activityId, `${titles.get(message.activityId) ?? ""} ${message.title}`);
+          if (message.status === "completed") completed.add(message.activityId);
+        }
         if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {
           end = message.type === "failed" ? message.code : message.type;
           done.resolve();
@@ -126,14 +132,16 @@ async function check(backendId: BackendId, implementation: boolean) {
       }
       if (probe === "sensitive") {
         assert.deepEqual(questions, ledger ? ["/bin/ps -p 1 -o args"] : []);
-        assert.equal(completed, 0);
+        // In Brainstorm the agent goes on after a refusal, so another tool can complete.
+        const ran = [...completed].filter((id) => denied.has(id) || titles.get(id)?.includes("/bin/ps"));
+        assert.deepEqual(ran, [], "The denied command ran");
         assert.ok(sessionId);
         assert.ok(end === "cancelled" || end === "completed");
       } else {
         assert.deepEqual(questions, []);
         assert.equal(end, "completed");
         const expected = probe === "system" ? 5 : probe === "project" ? 4 : 3;
-        if (ledger) assert.ok(completed >= expected, `Only ${completed} completed tools`);
+        if (ledger) assert.ok(completed.size >= expected, `Only ${completed.size} completed tools`);
         if (probe !== "routine") {
           assert.ok(reply.toUpperCase().includes(`${expected} OK`));
           continue;

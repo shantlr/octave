@@ -10,9 +10,11 @@ export type { SteerUpdate };
 export type SessionEvent =
   | SteerUpdate
   | { type: "text"; text: string; startsMessage?: boolean }
-  | { type: "permission"; canAllowSession?: boolean; key: string; title: string; detail: string; activityId?: string }
+  | { type: "permission"; canAllowSession?: boolean; outsideSandbox?: boolean; key: string; title: string; detail: string; activityId?: string }
   /** Nobody can answer this request any more. */
   | { type: "permission-expired"; key: string }
+  /** Octave refused this by itself, and nobody was asked. */
+  | { type: "blocked"; key: string; title: string }
   /** What a later run can continue, and what it really uses. Sent again when the backend changes it. */
   | { type: "session"; providerSessionId: string; selection: Selection }
   /** What the session gives its agent. Sent again when that changes. */

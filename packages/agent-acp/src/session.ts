@@ -8,7 +8,7 @@ import type { AgentTool } from "@octave/core";
 import { accountLimit, connectClient, signInCode, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { promptBlocks, squashTool, systemPrompt, type SessionRole, type SuppliedSkill } from "./instructions.ts";
+import { afterRefusal, promptBlocks, squashTool, systemPrompt, type Refusal, type SessionRole, type SuppliedSkill } from "./instructions.ts";
 import { takeInventory } from "./inventory.ts";
 import { isPlanUsedUp, offering, webTools, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
@@ -97,6 +97,9 @@ export interface SessionStats {
 const sessionTitle = "Octave discussion";
 const codes = { signIn: signInCode, quota: -32003, invalidParams: -32602 };
 
+/** An agent that only runs into refusals gets no further turns after these. */
+const maxContinuations = 5;
+
 /** A timer that is this late was held up by a computer that slept. */
 const sleepMargin = 5000;
 
@@ -127,6 +130,9 @@ export class Session {
   #answers = 0;
   readonly #earlierUsage: ModelUsage[] = [];
   #lastEnd: SessionEnd | undefined;
+  /** What was refused in this turn of a Brainstorm session, and by whom. */
+  #refusals: Refusal[] = [];
+  #continuations = 0;
   #approvalGeneration = 0;
   #startupMode: { value: string; resolve: (applied: boolean) => void } | undefined;
   #sessionId: string | undefined;
@@ -439,6 +445,7 @@ export class Session {
           if (BackgroundWork.isSubagent(work)) this.#children.add(work.sessionId);
         }
       }
+      if (this.#turn && !this.#stopRequest && SessionUpdate.isToolCallUpdate(update)) this.#permissions.watchEdit(update);
     }
     if (sessionId !== this.#sessionId) {
       if (this.#isHelperWeb(sessionId, update)) this.#updates.apply(update);
@@ -515,6 +522,7 @@ export class Session {
     if ("deny" in policy) {
       this.stats.blockedPermissions++;
       if (this.#options.role === "draft") this.#emit({ type: "activity", activityId: "blocked", tool: "research", title: "Research blocked", status: "failed" });
+      else this.#noteRefusal(parent, { by: "octave", what: this.#permissions.block(request) });
       return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
     }
     const { command } = policy;
@@ -525,12 +533,13 @@ export class Session {
     if (command && approvedCommands?.has(command.key)) decision = "allow";
     else {
       clearTimeout(this.#progressTimer);
-      decision = await this.#permissions.prompt(request, withdrawn, command, policy.sensitive);
+      decision = await this.#permissions.prompt(request, withdrawn, policy);
     }
     turn.requestClosed();
     this.#sawProgress();
     // The adapter has to get the decision first. It handles one message after the other.
     setTimeout(() => this.#deliver(), 0);
+    if (decision === "deny" && policy.shell) this.#noteRefusal(parent, { by: "person", what: policy.shell.text });
     // Never select an adapter's persistent rule, even when remembering a command locally.
     const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopRequest && !this.#isOver && command;
     if (remember && generation === this.#approvalGeneration) approvedCommands?.add(remember.key);
@@ -664,11 +673,38 @@ export class Session {
     const turn = this.#turn;
     void turn?.ended.then((end) => {
       if (turn !== this.#turn || this.#isOver) return;
+      if (this.#goOn(end)) return;
       this.#complete(end);
       // Paid credits can take over when a plan is used up, so nothing may start the next turn.
       if (this.#isUsedUp() && this.#steering.pending.length > 0) this.#abort("usage-limit");
       this.#closeIfSettled();
     });
+  }
+
+  #noteRefusal(parent: boolean, refusal: Refusal) {
+    if (parent && this.#options.role === "brainstorm") this.#refusals.push(refusal);
+  }
+
+  /**
+   * Codex often offers no other refusal than one that ends its turn, with the rest of the work undone. In Brainstorm it
+   * goes on in another turn of the same run. Only that turn can say who refused. Returns whether there is one.
+   */
+  #goOn(end: IdleStateUpdate) {
+    const refusals = this.#refusals;
+    this.#refusals = [];
+    if (!IdleStateUpdate.isCancelled(end) || this.#stopRequest || !this.#prompt || !refusals.length || this.#continuations >= maxContinuations) return false;
+    this.#continuations += 1;
+    const { models } = readUsage(end, null);
+    if (models) this.#earlierUsage.push(...models);
+    // The usage of the run then says that it leaves something out.
+    else this.#answers += 2;
+    this.#turn?.dispose();
+    this.#turn = new Turn();
+    this.#follow();
+    const { connection, sessionId } = this.#prompt;
+    void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(afterRefusal(refusals)) }).catch(() => this.#abort("backend-error"));
+    this.#sawProgress();
+    return true;
   }
 
   #isUsedUp() {

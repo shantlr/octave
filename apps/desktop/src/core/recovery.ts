@@ -22,7 +22,7 @@ export type Verdict =
 type Of<Type extends SteerableMessage["type"]> = Extract<SteerableMessage, { type: Type }>;
 const finals = ["completed", "cancelled", "failed", "paused", "disconnected"];
 /** Only these show that the agent has read its prompt. */
-const proofs = ["text", "activity", "permission", "completed", "steer-read"];
+const proofs = ["text", "activity", "permission", "blocked", "completed", "steer-read"];
 const maxActions = 40;
 
 const messagesOf = (outputs: Output[]) => outputs.flatMap((output) => (output.type === "message" ? [output.message] : []));

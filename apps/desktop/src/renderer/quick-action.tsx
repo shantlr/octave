@@ -2,6 +2,7 @@ import { branchNameOf, type Discussion } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { explainResolution, resolveConflict, useConflict } from "./completion/conflicts.ts";
 import { Icon } from "./controls.tsx";
+import { SandboxWarning } from "./conversation/sandbox-warning.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
 import { Popover } from "./ui/popover.tsx";
 import "./quick-action.css";
@@ -106,6 +107,7 @@ export function QuickAction({ session, stopped }: { session: Discussion; stopped
         </div>
         {request ? <p>{request.title}<code>{request.detail}</code></p> : conflict &&
           <p>The agent can resolve conflicts with <strong>{branchNameOf(conflict.ref)}</strong> in the {session.title} worktree.</p>}
+        {request?.outsideSandbox && <SandboxWarning />}
         {error && <p role="alert">{error}</p>}
         {visible && <div className="quick-tools">
           {request && <button disabled={disabled} onClick={() => void act(false)}>Deny</button>}

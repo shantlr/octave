@@ -52,7 +52,13 @@ export interface StoredSession {
 
 const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, started_ms AS startedMs, finished_ms AS finishedMs, outage, pause, account_problem AS accountProblemCode, undelivered AS undeliveredJson, activity_count AS actionCount`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
-const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval`;
+const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval, outside_sandbox AS outsideSandbox`;
+
+type RequestRow = Omit<PermissionRequest, "outsideSandbox"> & { outsideSandbox: number };
+
+function toRequest({ outsideSandbox, ...row }: RequestRow): PermissionRequest {
+  return { ...row, ...(outsideSandbox === 1 && { outsideSandbox: true }) };
+}
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
@@ -745,7 +751,7 @@ export class Store {
 
   addRequest(request: PermissionRequest) {
     this.#run(
-      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id, outside_sandbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       request.id,
       request.runId,
       request.discussionId,
@@ -754,15 +760,17 @@ export class Store {
       request.status,
       request.sessionApproval ?? null,
       request.afterEntryId ?? null,
+      request.outsideSandbox ? 1 : 0,
     );
   }
 
   findRequest(id: string) {
-    return this.#get(`SELECT ${requestColumns} FROM permission_requests WHERE id = ?`, id) as PermissionRequest | undefined;
+    const row = this.#get(`SELECT ${requestColumns} FROM permission_requests WHERE id = ?`, id);
+    return row === undefined ? undefined : toRequest(row as RequestRow);
   }
 
   pendingRequests(runId: string) {
-    return this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE run_id = ? AND status = 'pending'`, runId) as PermissionRequest[];
+    return (this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE run_id = ? AND status = 'pending'`, runId) as RequestRow[]).map(toRequest);
   }
 
   setRequestStatus(id: string, status: RequestStatus, sessionApproval: PermissionRequest["sessionApproval"]) {
@@ -859,7 +867,7 @@ export class Store {
     return {
       runs,
       entries: this.#all(`SELECT ${entryColumns} FROM entries WHERE ${ofRuns} ORDER BY position`, ids) as Entry[],
-      requests: this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE ${ofRuns} ORDER BY rowid`, ids) as PermissionRequest[],
+      requests: (this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE ${ofRuns} ORDER BY rowid`, ids) as RequestRow[]).map(toRequest),
       older: rows.length > historyPageSize ? page[0]!.position : null,
     };
   }

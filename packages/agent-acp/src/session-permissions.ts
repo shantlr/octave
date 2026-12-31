@@ -1,17 +1,23 @@
 import { standardCommand } from "./standard.ts";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
-import { RequestPermissionSubject, type RequestPermissionRequest } from "@agentclientprotocol/sdk/experimental/v2/unstable";
+import { RequestPermissionSubject, type RequestPermissionRequest, type ToolCallUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { verifyRepository } from "@octave/core";
 import type { Decision } from "@octave/contracts";
 import type { SessionEvent } from "./events.ts";
-import { researchTools } from "./providers.ts";
+import { researchTools, writeLimit } from "./providers.ts";
 import type { SessionOptions } from "./session.ts";
 import { shortenPaths } from "./updates.ts";
 
 type Command = ReturnType<typeof repeatableCommand>;
-type Policy = { allow: string } | { deny: true } | { command: Command; sensitive?: string };
-type Emit = (event: Extract<SessionEvent, { type: "permission" | "permission-expired" }>) => void;
+/** `shell` is a command that a Brainstorm session asks about. Only Codex can ask for one outside of its sandbox. */
+interface Question {
+  command: Command;
+  sensitive?: string;
+  shell?: { text: string; directory?: string; outsideSandbox: boolean };
+}
+type Policy = { allow: string } | { deny: true } | Question;
+type Emit = (event: Extract<SessionEvent, { type: "permission" | "permission-expired" | "blocked" }>) => void;
 type Options = Pick<SessionOptions, "role" | "researchRoots" | "provider" | "cwd" | "approvedCommands">;
 
 /** Only the adapter's one-time options are eligible. Remembered approvals live in Octave. */
@@ -19,6 +25,8 @@ export class SessionPermissions {
   readonly #options: Options;
   readonly #emit: Emit;
   readonly #open = new Map<string, (decision?: Decision) => void>();
+  readonly #blocked = new Set<string>();
+  readonly #edits = new Map<string, ToolCallUpdate>();
   #nextKey = 0;
 
   constructor(options: Options, emit: Emit) {
@@ -32,13 +40,17 @@ export class SessionPermissions {
 
   async policy(request: RequestPermissionRequest, parent: boolean, allowOnce: string | undefined): Promise<Policy> {
     const { role, provider, researchRoots, approvedCommands, cwd } = this.#options;
+    const shell = role === "brainstorm" && allowOnce !== undefined ? shellCommand(request, provider.backendId) : undefined;
     if (parent && allowOnce !== undefined && (role === "brainstorm" || role === "implementation")) {
       const operation = standardCommand(request, provider.backendId, cwd, researchRoots);
       if (operation === "routine") return { allow: allowOnce };
-      if (operation && "sensitive" in operation) return { command: undefined, sensitive: operation.sensitive };
+      if (operation && "sensitive" in operation) return { command: undefined, sensitive: operation.sensitive, ...(shell && { shell }) };
       if (operation && "projectPath" in operation && role === "brainstorm" &&
           await attachedPath(operation.projectPath, operation.projectPath, researchRoots)) return { allow: allowOnce };
     }
+    const command = parent && allowOnce !== undefined && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined;
+    // Whatever it asks for, the person decides. A command of a subagent is never remembered.
+    if (shell) return { command, shell };
     if (role === "brainstorm" || role === "discussion" || role === "draft") {
       const { subject } = request;
       const tool = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
@@ -49,10 +61,41 @@ export class SessionPermissions {
       }
       if (role === "draft" || !researchTools.includes(tool?.name ?? "")) return { deny: true };
     }
-    return { command: parent && allowOnce !== undefined && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined };
+    return { command };
   }
 
-  prompt(request: RequestPermissionRequest, withdrawn: AbortSignal, command: Command, sensitive?: string) {
+  /** Notes in the transcript that Octave refused something itself. The agent hears the same words as after a Deny. */
+  block(request: RequestPermissionRequest) {
+    const { subject } = request;
+    const call = subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
+    if (call) this.#blocked.add(call.toolCallId);
+    const command = subject && RequestPermissionSubject.isCommand(subject) ? subject.command : undefined;
+    const title = command ?? describeCall(call) ?? request.title;
+    this.#emitBlocked(title);
+    return title;
+  }
+
+  /**
+   * Claude Code refuses edits outside of the workspace by itself, because Octave told it to, and then asks nothing.
+   * Only the name of that setting tells such a refusal from an edit that failed. An update leaves out what did not change.
+   */
+  watchEdit(update: ToolCallUpdate) {
+    const { role, provider } = this.#options;
+    if (role !== "brainstorm" || provider.backendId !== "claude-code") return;
+    const given = Object.fromEntries(Object.entries(update).filter(([, value]) => value != null));
+    const call = { ...this.#edits.get(update.toolCallId), ...given } as ToolCallUpdate;
+    if (!editTools.includes(call.name ?? "")) return;
+    this.#edits.set(call.toolCallId, call);
+    if (call.status !== "failed" || this.#blocked.has(call.toolCallId) || !JSON.stringify(call.content ?? "").includes(writeLimit)) return;
+    this.#blocked.add(call.toolCallId);
+    this.#emitBlocked(describeCall(call) ?? "Edit");
+  }
+
+  #emitBlocked(title: string) {
+    this.#emit({ type: "blocked", key: `blocked-${++this.#nextKey}`, title: shortenPaths(title, this.#options.cwd) });
+  }
+
+  prompt(request: RequestPermissionRequest, withdrawn: AbortSignal, { command, sensitive, shell }: Question) {
     const key = String(++this.#nextKey);
     return new Promise<Decision | undefined>((resolve) => {
       const expire = () => this.#expire(key);
@@ -62,7 +105,11 @@ export class SessionPermissions {
       });
       withdrawn.addEventListener("abort", expire, { once: true });
       const { title, detail } = describe(request);
-      const description = command
+      const directory = command?.directory ?? (shell?.directory === this.#options.cwd ? undefined : shell?.directory);
+      const description = shell
+        // The adapters shorten or describe some commands. A decision needs the whole one, and where it runs.
+        ? { title: shell.text, detail: [shortenPaths(detail, this.#options.cwd), directory].filter(Boolean).join("\n"), ...(command && { canAllowSession: true }), ...(shell.outsideSandbox && { outsideSandbox: true }) }
+        : command
         ? { title: command.text, detail: [shortenPaths(detail, this.#options.cwd), command.directory].filter(Boolean).join("\n"), canAllowSession: true }
         : { title: sensitive ?? shortenPaths(title, this.#options.cwd), detail: shortenPaths(detail, this.#options.cwd) };
       const { subject } = request;
@@ -88,6 +135,48 @@ export class SessionPermissions {
     this.#emit({ type: "permission-expired", key });
     resolve();
   }
+}
+
+const editTools = ["Write", "Edit", "NotebookEdit"];
+
+function describeCall(call: ToolCallUpdate | undefined) {
+  const title = call?.title?.trim() || call?.name || undefined;
+  // Its title is only the host.
+  if (call?.name === "SandboxNetworkAccess") return `Network access to ${title}`;
+  const path = call?.kind === "edit" ? call.locations?.[0]?.path : undefined;
+  // Codex calls every change "Edit files".
+  return path && !title?.includes(path) ? `Edit ${path}` : title;
+}
+
+/** The whole command of a request that a person can decide about in Brainstorm. Anything with further permissions is none. */
+function shellCommand({ subject, title }: RequestPermissionRequest, backend: string): Question["shell"] {
+  if (!subject) return;
+  if (backend === "codex") {
+    let text: unknown;
+    let directory: unknown;
+    if (RequestPermissionSubject.isCommand(subject)) ({ command: text, cwd: directory } = subject);
+    else if (RequestPermissionSubject.isToolCall(subject)) {
+      const { kind, rawInput } = subject.toolCall;
+      if (kind !== "execute" || title !== "Run command?" || !rawInput || typeof rawInput !== "object") return;
+      if (Object.keys(rawInput).some(key => key !== "command" && key !== "cwd")) return;
+      ({ command: text, cwd: directory } = rawInput as Record<string, unknown>);
+    }
+    if (typeof text !== "string" || !text.trim() || typeof directory !== "string") return;
+    // Codex runs everything else in its sandbox without asking.
+    return { text: withoutShell(text), directory, outsideSandbox: true };
+  }
+  if (!RequestPermissionSubject.isToolCall(subject)) return;
+  const { name, rawInput } = subject.toolCall;
+  if (name !== "Bash" || !rawInput || typeof rawInput !== "object" || !("command" in rawInput)) return;
+  if (typeof rawInput.command !== "string" || !rawInput.command.trim()) return;
+  // Its settings keep every command in the sandbox, also when the agent asks for the opposite.
+  return { text: rawInput.command, outsideSandbox: false };
+}
+
+/** Codex passes a command to the shell of the system as one argument. Any other form stays as it is. */
+function withoutShell(command: string) {
+  const text = /^\/(?:usr\/)?bin\/(?:ba|z)?sh -l?c (?:'([^']+)'|"((?:[^"\\]|\\[\s\S])+)")$/.exec(command);
+  return text?.[1] ?? text?.[2]?.replace(/\\([$`"\\\n])/g, (_, escaped: string) => escaped === "\n" ? "" : escaped) ?? command;
 }
 
 export function workspaceEdit(input: unknown, cwd: string) {

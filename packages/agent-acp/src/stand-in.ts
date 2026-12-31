@@ -14,6 +14,8 @@ export interface StandIns {
   sockets: Record<BackendId, string>;
   /** Milliseconds for the account status, so a test need not wait as long as a person. */
   accountLimit?: number;
+  /** Applies the rules of each kind of session, as for a real agent. Without it, every request of the test reaches the person. */
+  hasRules?: true;
 }
 
 /** A test takes the provider of one agent away with this file, and gives it back by removing it. */

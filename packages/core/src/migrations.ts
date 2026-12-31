@@ -453,6 +453,30 @@ export const migrations: readonly string[] = [
    ) STRICT;`,
   `ALTER TABLE runs ADD COLUMN undelivered TEXT;`,
   studioMapMigration,
+  `-- A CHECK cannot be changed in place, so the table is replaced. Its index and triggers go with the old one.
+   CREATE TABLE new_permission_requests (
+     id TEXT PRIMARY KEY,
+     run_id TEXT NOT NULL REFERENCES runs (id),
+     discussion_id TEXT NOT NULL REFERENCES discussions (id),
+     title TEXT NOT NULL,
+     detail TEXT NOT NULL,
+     -- Octave refuses a blocked one by itself, without a question.
+     status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired', 'blocked')),
+     session_approval TEXT CHECK (session_approval IN ('available', 'granted')),
+     after_entry_id TEXT REFERENCES entries (id),
+     outside_sandbox INTEGER NOT NULL DEFAULT 0 CHECK (outside_sandbox IN (0, 1))
+   ) STRICT;
+   INSERT INTO new_permission_requests (id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id)
+     SELECT id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id FROM permission_requests ORDER BY rowid;
+   DROP TABLE permission_requests;
+   ALTER TABLE new_permission_requests RENAME TO permission_requests;
+   CREATE INDEX requests_by_run ON permission_requests (run_id);
+   CREATE TRIGGER permission_started AFTER INSERT ON permission_requests BEGIN
+     INSERT INTO run_events(run_id,kind,detail) VALUES(new.run_id,'permission',json_object('id',new.id,'status',new.status));
+   END;
+   CREATE TRIGGER permission_changed AFTER UPDATE OF status ON permission_requests BEGIN
+     INSERT INTO run_events(run_id,kind,detail) VALUES(new.run_id,'permission',json_object('id',new.id,'status',new.status));
+   END;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

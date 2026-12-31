@@ -318,7 +318,7 @@ async function execute() {
     // It ends with the lost connection. Whatever it said after that about itself is no end of the run.
     if (isLost && !original.type.startsWith("steer-") && original.type !== "request-expired") return;
     const message = ("sequence" in original ? { ...original, sequence: ++sequence } : original) as SteerableMessage;
-    if (message.type === "permission" || message.type === "request-expired") message.requestId += suffix;
+    if (message.type === "permission" || message.type === "request-expired" || message.type === "blocked") message.requestId += suffix;
     if (message.type === "usage" && round > 0) message.usage = { ...message.usage, leftOut: "earlier-answers" };
     if (message.type === "connection" && recovery) journal.setRecovery({ offline: message.state === "lost" ? 1 : 0 });
     if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {

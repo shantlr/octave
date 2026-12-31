@@ -119,7 +119,8 @@ export interface Entry {
 }
 
 export type Decision = "allow" | "allow-session" | "deny";
-export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
+/** `blocked` was refused by Octave itself, and nobody was asked. */
+export type RequestStatus = "pending" | "allowed" | "denied" | "expired" | "blocked";
 
 export interface PermissionRequest {
   /** The entry immediately before the request. Older histories lack this position. */
@@ -131,6 +132,8 @@ export interface PermissionRequest {
   detail: string;
   status: RequestStatus;
   sessionApproval?: "available" | "granted" | null;
+  /** The command would run without the sandbox of its agent. */
+  outsideSandbox?: true;
 }
 
 export const sidebarWidths = { min: 200, max: 420, initial: 246 } as const;

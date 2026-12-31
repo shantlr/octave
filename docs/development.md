@@ -107,6 +107,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing
     pnpm live:outage                                           # both agents lose their provider, and are ended in the middle, `--rehearse` uses nothing
+    pnpm live:permissions                                      # what both agents may run in Brainstorm, and whom they name after a refusal, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
     pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing

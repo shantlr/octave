@@ -267,6 +267,7 @@ export class Reconciler {
       case "session":
       case "native":
       case "request-expired":
+      case "blocked":
         return;
     }
   }

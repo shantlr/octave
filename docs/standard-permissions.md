@@ -21,6 +21,6 @@ The shared command forms live in `packages/agent-acp/src/diagnostics.ts`. Use in
 
 Codex keeps its sandbox. Its explicit process retry includes a shell invocation and working directory. Only an exact match is eligible for a one-time decision. Other commands, including listener queries, get no new sandbox exception. Octave cannot inspect or veto operations Codex executes entirely within its sandbox. In particular, Standard cannot guarantee confinement of all native reads or execution of only trusted programs within that sandbox. The project path and executable checks govern automatic grants by Octave. A filesystem check at approval time cannot pin a file against concurrent replacement.
 
-Git, outbound requests and local HTTP checks have no automatic grants from Standard.
+Git, outbound requests and local HTTP checks have no automatic grants from Standard. In Brainstorm, the person decides about commands without one. Run `pnpm live:permissions --rehearse` for the harness and `pnpm live:permissions` for both agents.
 
 One boundary remains unverified for Claude Implementation. During an edit and commit in a linked worktree, the original repository acquired an empty `.claude/.cc-writes` directory. The native Bash deny-write rule and file-tool write restriction did not prevent that provider metadata. The live test still compares the complete original fingerprint, including empty directories. An explicit outside write was denied.

@@ -75,7 +75,7 @@ export function createAgents(sample: ScriptedAgent, settings: CoreSettings, reco
   const connect = () => {
     // A recording says nothing about the person's subscription, and its profile can also be used live.
     if (agents.mode === "replay") return replayConnector(agents.recordings, { ...options, onQuota: () => {} });
-    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", reach, isInstalled: (id) => hasProgram(id, [join(agents.home, "bin")]), limits: { quiet: 500, recheck: 200, ...(agents.accountLimit !== undefined && { identity: agents.accountLimit }) }, start: (provider, cwd) => startStandIn(provider, from, cwd, agents) });
+    if (agents.mode === "stand-in") return new AcpConnector({ ...options, source: "replay", ...(agents.hasRules && { hasRules: true }), reach, isInstalled: (id) => hasProgram(id, [join(agents.home, "bin")]), limits: { quiet: 500, recheck: 200, ...(agents.accountLimit !== undefined && { identity: agents.accountLimit }) }, start: (provider, cwd) => startStandIn(provider, from, cwd, agents) });
     return new AcpConnector({ ...options, source: "live", reach, isInstalled, start: (provider, cwd) => startAgent(provider, from, cwd) });
   };
   const live = connect();
