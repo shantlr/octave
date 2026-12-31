@@ -76,7 +76,7 @@ test("merged work beside a brief that nobody started is unfinished, and activity
   const idle = status([], [fix]);
   expect(idle.summaries.get("plan")).toBe("Unfinished");
   expect(idle.briefCounts.get("plan")).toEqual({ merged: 0, total: 1 });
-  expect(idle.briefDrafts.get("plan")).toEqual(["plan"]);
+  expect(idle.briefDrafts.get("plan")).toEqual([{ title: "plan", state: "Draft" }]);
   expect(status([run("plan", "codex")], [fix]).summaries.get("plan")).toBe("Working");
   const active = status([], [work("one")]);
   expect(active.summaries.get("plan")).toBe("Open");

@@ -15,6 +15,8 @@ import { useSessionClose } from "./session-close.tsx";
 import { useSessionNotes } from "./session-notes.tsx";
 import { lookForEditors } from "./editors/editors.ts";
 import { FolderProblem, OpenRepositoryItems, useFolderOpener } from "./editors/open-folder.tsx";
+import { DraftRows } from "./brief/draft-rows.tsx";
+import type { ShownBrief } from "./brief/use-brief.ts";
 import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, label, newDiscussion, openIdeasKey, settingsKey } from "./shortcuts.ts";
 import { OctaveLogo } from "./logo/octave-logo.tsx";
@@ -34,6 +36,8 @@ interface SidebarProps {
   projectId: string | undefined;
   coreStopped: boolean;
   onSelect: (discussionId: string) => void;
+  shownBrief: ShownBrief | undefined;
+  onBrief: (brief: ShownBrief) => void;
   onNewProject: () => void;
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
@@ -44,7 +48,7 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
     const { projects, discussions, repositories, sidebarOrders, catalog, quotas } = workspace;
@@ -178,6 +182,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                         {notes.preview(discussion)}
                       </>
                     )}
+                    drafts={discussion => <DraftRows discussionId={discussion.id} shown={shownBrief} onOpen={onBrief} />}
                     below={discussion => close.warning(discussion, project.id)}
                     sessionButton={selection.button}
                     isSelected={selection.has}

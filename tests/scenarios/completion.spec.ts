@@ -12,6 +12,7 @@ import { expectBannerAligned } from "../support/banner.ts";
 import { choose, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
+import { openPane, paneSettled } from "../support/right-pane.ts";
 
 /** A review looks at Git less often when that is slow, so on a busy computer it takes a while to notice something. */
 const expect = baseExpect.configure({ timeout: 40_000 });
@@ -562,7 +563,7 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await expect(parent).toHaveAccessibleName(/Coordinating briefs 1 of 2 briefs merged/);
     await sidebar("folded");
     await toggle.click();
-    await expect(page.locator(".draft-brief")).toHaveText("Shared mockupsDraft");
+    await expect(page.locator(".draft-brief")).toHaveText("Shared mockupsNot started");
     // The draft belongs to the open group, so the gap comes after it.
     const group = page.locator(".discussion-list > li").filter({ has: page.locator(".draft-brief") });
     await expect.poll(async () => {
@@ -684,6 +685,190 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await expect(count).toHaveCount(0);
     await sidebar("all-merged");
   });
+  await octave.quit();
+});
+
+test("a brief that was never started opens from its row in the sidebar", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+  const id = fixtureIds.diagnostics;
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1440, 900));
+  // The width of the approved mockup.
+  await page.evaluate(() => (globalThis as unknown as Window).octave.saveSidebarWidth(264));
+  await page.reload();
+  const parent = page.locator(".discussion").filter({ hasText: "Agent diagnostics" });
+  const other = octave.row("Octave", "Add a currency");
+  const elsewhere = page.locator(".discussion-list > li > .session-row > .discussion").filter({ hasNotText: "Agent diagnostics" }).first();
+  const pane = page.getByRole("complementary", { name: "Brief", exact: true });
+  const editor = pane.getByRole("textbox", { name: "Edit brief" });
+  const row = (title: string) => page.getByRole("button", { name: `Brief: ${title}, Not started`, exact: true });
+  const tinted = page.locator('.draft-brief[aria-pressed="true"]');
+  const data = () => page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+  const save = (brief: object) => page.evaluate(async ([id, empty, next]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    return (await bridge.saveBrief(id, { ...empty, ...(await bridge.getWorkspace()).briefs[id], ...next })).status;
+  }, [id, emptyBrief, brief] as const);
+  const shot = async (name: string) => {
+    await paneSettled(page);
+    await page.screenshot({ path: `test-reports/screenshots/draft-row-${name}.png`, animations: "disabled" });
+  };
+
+  await parent.click();
+  await button(page, "Discussion menu").click();
+  await button(page, "Quick fix…").click();
+  await page.getByRole("textbox", { name: "Goal" }).fill("Add a currency");
+  await startImplementation(page);
+  await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await openReview(octave);
+  await button(page, "Direct local merge").click();
+  await button(page, "Merge into main").click();
+  await expect(outcome(page)).toContainText("Merged into main");
+  await button(page, "Close review").click();
+  await expect(page.locator(".right-pane")).toHaveCount(0);
+  expect(await save({ goal: "Export the prices." })).toBe("accepted");
+  // The window only hears from the core about briefs with a plan. Its own edits it knows already.
+  await page.reload();
+  const toggle = button(page, "Implementation sessions");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+  await test.step("the only brief of a discussion opens, and keeps what the person was writing", async () => {
+    const single = row("Agent diagnostics");
+    await expect(single).toHaveAttribute("aria-pressed", "false");
+    await elsewhere.click();
+    await single.click();
+    await expect(parent).toHaveAttribute("aria-current", "true");
+    await expect(pane).toContainText("Export the prices.");
+    await expect(single).toHaveAttribute("aria-pressed", "true");
+    await shot("single");
+    await button(pane, "Edit").click();
+    await editor.fill("Export the prices as a table.");
+    await elsewhere.click();
+    await expect(tinted).toHaveCount(0);
+    await single.click();
+    await expect(editor).toHaveValue("Export the prices as a table.");
+    await button(pane, "Cancel").click();
+    await button(pane, "Close brief").click();
+    await expect(tinted).toHaveCount(0);
+  });
+
+  const long = "Keyboard moves between all screens of a long flow";
+  const outcomes = [["fold", "Collapse flows"], ["keys", long], ["zoom", "Zoom to fit"]].map(([key, title]) => ({ id: key!, title: title!, document: `Support ${title}.`, requires: [], mockups: [] }));
+  expect(await save({ plan: { branch: "main", outcomes } })).toBe("accepted");
+  await expect(page.locator(".draft-brief")).toHaveCount(3);
+  await expect(openPane(page)).toHaveCount(0);
+
+  await test.step("each row has the sign of a brief in line with the sessions, and only its title is shortened", async () => {
+    const [sign, diamond] = [(await row(long).locator("svg").boundingBox())!, (await other.locator('svg[data-icon="implementation"]').boundingBox())!];
+    expectNear(sign.x, diamond.x);
+    expectNear(sign.width, diamond.width);
+    const cut = (part: Locator) => part.evaluate((element) => element.scrollWidth > element.clientWidth);
+    for (const width of [264, 200]) {
+      await page.evaluate((next) => { ((globalThis as any).document.querySelector(".sidebar")).style.width = `${next}px`; }, width);
+      expect(await cut(row(long).locator(".title"))).toBe(true);
+      expect(await cut(row(long).locator("small"))).toBe(false);
+      await expect(row(long).locator("small")).toBeInViewport({ ratio: 1 });
+      expect((await row(long).boundingBox())!.height).toBe(35);
+    }
+    await page.locator(".sidebar").screenshot({ path: "test-reports/screenshots/draft-row-narrow.png", animations: "disabled" });
+    await page.evaluate(() => { ((globalThis as any).document.querySelector(".sidebar")).style.width = "264px"; });
+    await page.mouse.move(700, 300);
+    await page.screenshot({ path: "test-reports/screenshots/draft-row-closed.png", animations: "disabled" });
+  });
+
+  const before = await data();
+  await test.step("a row opens exactly its brief, from another discussion and from a page as well", async () => {
+    await elsewhere.click();
+    await row(long).click();
+    await expect(pane.getByRole("heading", { name: long, exact: true })).toBeVisible();
+    await expect(tinted).toHaveCount(1);
+    await expect(row(long)).toHaveAttribute("aria-pressed", "true");
+    await page.mouse.move(700, 300);
+    await shot("open");
+    await row("Zoom to fit").click();
+    await expect(pane.getByRole("heading", { name: "Zoom to fit", exact: true })).toBeVisible();
+    // A second click keeps it open.
+    await row("Zoom to fit").click();
+    await expect(openPane(page)).toHaveCount(1);
+    await button(page, "Octave ideas").click();
+    await expect(tinted).toHaveCount(0);
+    await row("Collapse flows").click();
+    await expect(pane.getByRole("heading", { name: "Collapse flows", exact: true })).toBeVisible();
+    await expect(row("Collapse flows")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  await test.step("the tint follows the pane, and goes when it closes or shows something else", async () => {
+    await pane.getByRole("complementary", { name: "Dependency lanes" }).getByRole("button", { name: /Zoom to fit/ }).click();
+    await expect(tinted).toHaveCount(1);
+    await expect(row("Zoom to fit")).toHaveAttribute("aria-pressed", "true");
+    await button(pane, "Plan destination").click();
+    await expect(tinted).toHaveCount(0);
+    await row("Zoom to fit").click();
+    await expect(tinted).toHaveCount(1);
+    // Another brief takes the place of one that is gone, in the pane and in the sidebar.
+    expect(await save({ plan: { branch: "main", outcomes: outcomes.slice(0, 2) } })).toBe("accepted");
+    await expect(pane.getByRole("heading", { name: "Collapse flows", exact: true })).toBeVisible();
+    await expect(row("Collapse flows")).toHaveAttribute("aria-pressed", "true");
+    expect(await save({ plan: { branch: "main", outcomes } })).toBe("accepted");
+    await expect(row("Zoom to fit")).toHaveAttribute("aria-pressed", "false");
+    await button(page, "Memory").click();
+    await expect(tinted).toHaveCount(0);
+    await row("Zoom to fit").click();
+    await expect(tinted).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(tinted).toHaveCount(0);
+    await expect(openPane(page)).toHaveCount(0);
+    await expect(row("Zoom to fit")).toBeFocused();
+  });
+
+  await test.step("the keyboard reaches and opens a row", async () => {
+    await other.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(row("Collapse flows")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(row(long)).toBeFocused();
+    expect(await row(long).evaluate((element) => (globalThis as any).getComputedStyle(element).outline)).toContain("solid 2px");
+    await page.screenshot({ path: "test-reports/screenshots/draft-row-focus.png", animations: "disabled" });
+    await page.keyboard.press("Enter");
+    await expect(pane.getByRole("heading", { name: long, exact: true })).toBeVisible();
+    await expect(row(long)).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(parent).toBeFocused();
+  });
+
+  await test.step("unsaved text stays with its brief, and so does the reason that it was not saved", async () => {
+    await button(pane, "Edit").click();
+    await editor.fill("Support arrow keys.");
+    await octave.app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get("octave:command");
+      handlers.set("octave:command", (event: unknown, input: { type: string }) => {
+        if (input.type !== "brief.save") return original(event, input);
+        handlers.set("octave:command", original);
+        return { status: "rejected", reason: "conflict" };
+      });
+    });
+    await button(pane, "Save").click();
+    await expect(pane.getByRole("alert")).toContainText("Could not save.");
+    await row("Collapse flows").click();
+    await expect(pane.getByRole("heading", { name: "Collapse flows", exact: true })).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await expect(pane.getByRole("alert")).toHaveCount(0);
+    await elsewhere.click();
+    await row(long).click();
+    await expect(editor).toHaveValue("Support arrow keys.");
+    await button(pane, "Cancel").click();
+  });
+
+  // Nothing here approved a brief or started work.
+  const after = await data();
+  expect(after.briefWork.revisions).toEqual(before.briefWork.revisions);
+  expect(after.implementations.length).toBe(before.implementations.length);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await octave.quit();
 });
 

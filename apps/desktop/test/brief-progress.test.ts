@@ -23,6 +23,11 @@ test("a planned brief is open until its implementation starts, also when it is a
   expect(states(split, [planned("a"), planned("b")], [work("ready-a", merged), work("ready-b", { isDropped: true })])).toEqual(["Merged", "Draft"]);
 });
 
+test("only the briefs of a plan have a place that can be opened", () => {
+  expect(briefProgress(source(split), "d").map(({ id }) => id)).toEqual(["a", "b"]);
+  expect(briefProgress(source(single), "d")).toEqual([{ title: "Plan", state: "Draft" }]);
+});
+
 test("the text of a single brief stays after its handoff without counting again", () => {
   expect(states(undefined)).toEqual([]);
   expect(states(single)).toEqual(["Draft"]);

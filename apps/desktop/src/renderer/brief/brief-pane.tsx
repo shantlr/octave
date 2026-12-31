@@ -92,7 +92,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
 
   if (brief.plan) return <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.round(window.innerWidth * 0.53)} limits={widths} onWidth={async next => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
-    <BriefPlan discussion={discussion} plan={brief.plan} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff}/>
+    <BriefPlan discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff}/>
   </RightPane>;
 
   return (

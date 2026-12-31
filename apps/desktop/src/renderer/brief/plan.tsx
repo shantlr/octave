@@ -12,39 +12,43 @@ import { useWorkspaceFields } from "../workspace.ts";
 import { DestinationView, useDestination } from "./destination.tsx";
 import { FeatureMerge } from "./feature-merge.tsx";
 import { countDrafts, explainBrief, isShared, labelOf, needsDestination } from "./plan-words.ts";
+import type { BriefControl } from "./use-brief.ts";
 import "./plan.css";
 
 interface Edit { text: string; base: string }
 const edits = create<Record<string, Edit | undefined>>(() => ({}));
-/** The ID of a brief, or the destination of all of them. */
-const selection = create<Record<string,string>>(() => ({}));
+/** Shown instead of a brief: the destination of all of them. */
 const destinationPage = "/destination";
 
 interface Props {
   discussion: Discussion;
   plan: Plan;
+  control: BriefControl;
   disabled: boolean;
   onClose: () => void;
   onImplement: (revision: BriefRevision) => void;
 }
 
-export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: Props) {
+export function BriefPlan({ discussion, plan, control, disabled, onClose, onImplement }: Props) {
   const { id } = discussion;
   const { designs, briefs, briefWork, implementations, features, projects, decisions } = useWorkspaceFields(({ designs, briefs, briefWork, implementations, features, projects, decisions }) => ({ designs, briefs, briefWork, implementations, features, projects, decisions }));
   const feature = features.find((item) => item.id === id);
   const saved = briefs[id]!;
   const rows = inPaneOrder(planRows(plan, id, briefWork.revisions, implementations));
-  const selected = selection(state => state[id]);
+  const selected = control.view(id).briefId;
+  const { change } = control;
+  const select = (briefId: string) => change(id, { briefId });
   const row = rows.find(row => row.node.id === selected) ?? rows[0]!;
   const { node, run, blocked } = row;
   const isUnsettled = needsDestination(plan, feature);
   // A launched brief fixes the destination, also when it went to main.
   const canPlan = !feature && !rows.some(row => row.run) && (rows.length > 1 || isShared(plan));
   const isPlanning = canPlan && (selected ? selected === destinationPage : isUnsettled);
-  const destination = useDestination({ discussion, saved, plan, isShown: isPlanning, onSaved: () => selection.setState({ [id]: rows[0]!.node.id }) });
+  const destination = useDestination({ discussion, saved, plan, isShown: isPlanning, onSaved: () => select(rows[0]!.node.id) });
   useEffect(() => {
-    if (!selected && !isPlanning) selection.setState({ [id]: node.id });
-  }, [selected, isPlanning, id, node.id]);
+    // Also when the selected one is gone and another one takes its place. The sidebar marks what is shown.
+    if (selected !== node.id && !isPlanning) change(id, { briefId: node.id });
+  }, [selected, isPlanning, id, node.id, change]);
   const rail = useRef<HTMLElement>(null);
   const width = useRef(270);
   const key = JSON.stringify([id, node.id]);
@@ -60,7 +64,8 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
   const before = plan.history?.[node.id]?.before;
   const [marked, setMarked] = useState<string>();
   const conflict = edit && edit.base !== node.document;
-  const [problem, setProblem] = useState("");
+  // The sidebar can show another brief while one is being saved.
+  const [problem, setProblem] = useState<{ key: string; text: string }>();
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<string>();
   const busy = disabled || saving || !!pending;
@@ -84,8 +89,8 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
     setSaving(false);
     if (result?.status === "accepted") {
       if (edits.getState()[key] === edit) setEdit(undefined);
-      setProblem("");
-    } else setProblem("Could not save. Check the latest brief before retrying.");
+      setProblem(undefined);
+    } else setProblem({ key, text: "Could not save. Check the latest brief before retrying." });
   }
 
   async function approve() {
@@ -96,7 +101,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
     const result = await window.octave.briefs.approve(id, revision, brief, markdown).catch(() => undefined);
     if (result?.status !== "accepted") {
       setPending(undefined);
-      setProblem("Approval failed. Review the current draft and mockups.");
+      setProblem({ key, text: "Approval failed. Review the current draft and mockups." });
     }
   }
 
@@ -121,7 +126,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
         <h2>Briefs · {rows.length}</h2>
         {rows.map((item, index) => <div key={item.node.id}>
           {layout[index]!.independent && !layout[index-1]?.independent && <small>Independent</small>}
-          <button type="button" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { selection.setState({ [id]: item.node.id }); setProblem(""); }}>
+          <button type="button" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { select(item.node.id); setProblem(undefined); }}>
             <svg aria-hidden="true">
               <svg viewBox="0 0 42 68" preserveAspectRatio="none">
                 {layout[index]!.paths.map((path, i) => <path key={i} d={path} />)}
@@ -134,7 +139,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
       </aside>
       <ResizeHandle className="divider plan-divider" label="Resize dependency lanes" width={width} pane={rail} limits={{ min: 120, max: 360 }} side="left" room={() => (rail.current?.parentElement?.clientWidth ?? 600)-220} />
       <article key={isPlanning ? destinationPage : node.id} className="brief-page"><div className="plan-page">
-        {problem && <p role="alert">{problem}</p>}
+        {problem?.key === key && <p role="alert">{problem.text}</p>}
         {orphan && <div role="alert">
           <strong>A brief that you were editing is no longer here.</strong>
           <p>It was removed or merged into another brief. Your text was not saved. Copy what you still need.</p>
@@ -168,7 +173,7 @@ export function BriefPlan({ discussion, plan, disabled, onClose, onImplement }: 
       {note && <small>{note}</small>}
       {!feature && <span className="push"/>}
       {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} onClick={() => void destination.save()}>{destination.saving ? "Saving…" : "Save destination"}</SubmitButton> : <>
-        {canPlan && <button className="outline" disabled={busy} onClick={() => selection.setState({ [id]: destinationPage })}>Plan destination</button>}
+        {canPlan && <button className="outline" disabled={busy} onClick={() => select(destinationPage)}>Plan destination</button>}
         {!run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Review handoff</SubmitButton>}
       </>}
     </footer>}

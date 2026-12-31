@@ -277,6 +277,12 @@ export function App() {
           ideas.clearJump();
           select(discussionId);
         }}
+        shownBrief={page || selectedId === undefined ? undefined : brief.shown(selectedId)}
+        onBrief={(draft) => {
+          ideas.clearJump();
+          select(draft.discussionId);
+          brief.openBrief(draft);
+        }}
         onNewProject={openNewProject}
         onNewDiscussion={openNewDiscussion}
         onSettings={(page) => setPanel({ type: "settings", page })}

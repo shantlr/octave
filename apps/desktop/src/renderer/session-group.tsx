@@ -3,7 +3,6 @@ import { useWorkspaceStore } from "./workspace.ts";
 import type { SessionButton } from "./session-selection.tsx";
 import type { Discussion } from "@octave/contracts";
 import { useId, useState, type DOMAttributes, type ReactNode } from "react";
-import { useShallow } from "zustand/react/shallow";
 import { Icon } from "./controls.tsx";
 
 interface Props {
@@ -11,6 +10,8 @@ interface Props {
   rowEvents: DOMAttributes<HTMLDivElement>;
   sessionButton: SessionButton;
   actions: (discussion: Discussion) => ReactNode;
+  /** The briefs that nobody started, below the sessions. */
+  drafts: (discussion: Discussion) => ReactNode;
   sessions: Discussion[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
@@ -18,14 +19,13 @@ interface Props {
   children: (selectParent: () => void, collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ parent, rowEvents, actions, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, rowEvents, actions, drafts, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   // A new launch or the last merge resets a manual toggle. Run updates do not.
   const key = useWorkspaceStore(state => sessions.filter(item => sessionStatus(state).active.has(item.id)).map(item => item.id).sort().join(","));
   const [toggle, setToggle] = useState<{ key: string; open: boolean }>();
   if (toggle && toggle.key !== key) setToggle(undefined);
   const open = toggle?.open ?? key.length > 0;
-  const drafts = useWorkspaceStore(useShallow(state => sessionStatus(state).briefDrafts.get(parent.id) ?? []));
   function selectParent() {
     if (!open && sessionStatus(useWorkspaceStore.getState()).summaries.get(parent.id) === "New") setToggle({ key, open: true });
     onSelect(parent.id);
@@ -51,7 +51,7 @@ export function SessionGroup({ parent, rowEvents, actions, sessionButton, sessio
               {actions(session)}
             </li>
           ))}
-          {drafts.map((title, index) => <li className="draft-brief" key={index}><span title={title}>{title}</span><small>Draft</small></li>)}
+          {drafts(parent)}
         </ul>
       </div>
     </>

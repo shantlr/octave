@@ -3,6 +3,8 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { inPaneOrder } from "./lanes.ts";
 
 export interface BriefProgress {
+  /** Its place in the plan. A discussion with a single brief has no plan. */
+  id?: string;
   title: string;
   /** An approval alone changes nothing. Only an implementation that is not dropped ends the draft. */
   state: "Draft" | "Implementing" | "Merged";
@@ -15,7 +17,7 @@ const stateOf = (run: Implementation | undefined) => !run ? "Draft" : run.comple
 /** Every brief of a discussion, in the order of the Briefs pane. */
 export function briefProgress({ discussions, briefs, briefWork, implementations }: Source, discussionId: string): BriefProgress[] {
   const saved = briefs[discussionId] ?? emptyBrief;
-  if (saved.plan) return inPaneOrder(planRows(saved.plan, discussionId, briefWork.revisions, implementations)).map(({ node, run }) => ({ title: node.title, state: stateOf(run) }));
+  if (saved.plan) return inPaneOrder(planRows(saved.plan, discussionId, briefWork.revisions, implementations)).map(({ node, run }) => ({ id: node.id, title: node.title, state: stateOf(run) }));
 
   const revisions = briefWork.revisions.filter(revision => revision.discussionId === discussionId);
   const launched = revisions.flatMap(revision => {

@@ -1,6 +1,6 @@
 import type { WorkspaceData, WorkspaceState } from "./workspace-state.ts";
 import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
-import { briefProgress } from "./brief/progress.ts";
+import { briefProgress, type BriefProgress } from "./brief/progress.ts";
 
 // All visible copies and the close dialog share one calculation per status change.
 function derive(state: WorkspaceState) {
@@ -14,11 +14,11 @@ function derive(state: WorkspaceState) {
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses, statuses.get(id ?? ""))]));
   // Merged work can hide a brief that nobody started. Only open groups with a merge need the count.
   const briefCounts = new Map<string, { merged: number; total: number }>();
-  const briefDrafts = new Map<string, string[]>();
+  const briefDrafts = new Map<string, BriefProgress[]>();
   for (const { id } of open) {
     if (!workspace || !groups.get(id)?.some(work => work.completion?.status === "merged")) continue;
     const briefs = briefProgress(workspace, id);
-    const drafts = briefs.filter(({ state }) => state === "Draft").map(({ title }) => title);
+    const drafts = briefs.filter(({ state }) => state === "Draft");
     if (!drafts.length) continue;
     briefDrafts.set(id, drafts);
     briefCounts.set(id, { merged: briefs.filter(({ state }) => state === "Merged").length, total: briefs.length });

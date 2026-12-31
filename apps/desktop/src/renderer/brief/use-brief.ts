@@ -2,7 +2,15 @@ import type { PassageComment } from "@octave/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { DiscussionPanes } from "../panes.ts";
 
+/** Without a brief ID, the only one of a discussion, or none of its plan. */
+export interface ShownBrief {
+  discussionId: string;
+  briefId: string | undefined;
+}
+
 interface BriefView {
+  /** The brief of a plan that is shown, or the page for the destination of all of them. */
+  briefId?: string | undefined;
   /** The change that is marked in the text. Without it, only the text is shown. */
   updateId?: string | undefined;
   /** Kept here, so the words outlive the pane and the discussion on screen. */
@@ -33,6 +41,13 @@ export function useBrief(panes: DiscussionPanes) {
       change(discussionId, { updateId });
       panes.show(discussionId, { type: "brief" });
     },
+    /** Exactly this brief, as it is now. Text that the person is editing in any brief stays. */
+    openBrief({ discussionId, briefId }: ShownBrief) {
+      change(discussionId, { briefId, updateId: undefined });
+      panes.show(discussionId, { type: "brief" });
+    },
+    /** What the Brief pane of a discussion shows. */
+    shown: (discussionId: string): ShownBrief | undefined => panes.isOpen(discussionId, "brief") ? { discussionId, briefId: views[discussionId]?.briefId } : undefined,
     reveal(comment: PassageComment) {
       change(comment.discussionId, { wanted: comment, updateId: undefined });
       panes.show(comment.discussionId, { type: "brief" });

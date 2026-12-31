@@ -179,14 +179,20 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .sessions > ul { min-width: 0; min-height: 0; overflow: clip; overflow-clip-margin: 5px; }
 .session-row > .discussion:focus-visible { outline: none; }
 .session-row:has(> .discussion:focus-visible) { z-index: 1; outline: 2px solid #5943bc; outline-offset: 1px; scroll-margin: 3px; }
-.draft-brief { position: relative; display: flex; align-items: center; gap: 7px; height: 35px; padding: 0 8px 0 34px; font-size: 13px; color: var(--sub); }
-.draft-brief span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.sessions[inert] .discussion { transform: translateY(-5px); }
+.draft-brief { position: relative; display: flex; align-items: center; gap: 7px; width: 100%; height: 35px; padding: 0 8px 0 34px; font-size: 13px; line-height: normal; color: var(--sub); text-align: left; }
+.draft-brief > svg { flex: none; }
+.draft-brief .title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.draft-brief small { flex: none; white-space: nowrap; }
+.draft-brief:is(:hover, [aria-pressed="true"]) { background: var(--bubble); }
+.draft-brief[aria-pressed="true"], .draft-brief:hover > svg { color: var(--accent); }
+.draft-brief:hover .title { color: var(--ink); }
+.draft-brief:focus-visible { z-index: 1; scroll-margin: 3px; }
+.sessions[inert] :is(.discussion, .draft-brief) { transform: translateY(-5px); }
 .sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18px; top: 0; width: 12px; height: 17px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px; }
 @media (prefers-reduced-motion: no-preference) {
   .discussion-list, .discussion-list > li { transition: margin-bottom 190ms var(--ease-out); }
   .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
-  .session-toggle svg, .sessions .discussion { transition: transform 190ms var(--ease-out); }
+  .session-toggle svg, .sessions :is(.discussion, .draft-brief) { transition: transform 190ms var(--ease-out); }
   .session-parent small { transition: opacity 130ms ease, max-width 190ms ease, margin-left 190ms ease; }
 }
 .brand-actions { margin-left: auto; display: flex; gap: 2px; }
