@@ -1,6 +1,6 @@
 import { emptyBrief, renderMessage } from "@octave/contracts";
 import { beforeEach, expect, test, vi } from "vitest";
-import { claim, crash, refsIn, start, usage } from "./support.ts";
+import { claim, crash, start, usage, type Connection } from "./support.ts";
 
 const minute = 60_000;
 const memory = { defaults: { backgroundTokens: 100_000 }, reconcile: { tokensPerJob: 40_000 } };
@@ -16,6 +16,10 @@ function fill(app: ReturnType<typeof start>, agent = "claude-code") {
 }
 const quiet = (time = 10 * minute) => vi.advanceTimersByTime(time);
 const answer = (...items: unknown[]) => JSON.stringify({ items });
+/** The messages that a request asks about, oldest first. */
+const askedIn = (job: Connection) => [...job.run.prompt.matchAll(/"message":"(m-[0-9a-f]+)"/g)].map(([, ref]) => ref!);
+/** Saves the first fact, unless something else is wrong with the request. */
+const validAnswer = (job: Connection) => answer(claim(askedIn(job)[0]!, facts[0]!));
 
 test("five messages without a report become one request after a quiet time", () => {
   const app = start({ memory, offersTool: false });
@@ -28,14 +32,17 @@ test("five messages without a report become one request after a quiet time", () 
   const [job] = app.isolated;
   expect(job!.run).toMatchObject({ selection: { backendId: "claude-code" }, tokenLimit: 40_000 });
   expect(job!.run.tool).toBeUndefined();
-  const refs = [...job!.run.prompt.matchAll(/"message":"(m-[0-9a-f]+)"/g)].map(([, ref]) => ref!);
+  const refs = askedIn(job!);
   expect(refs).toHaveLength(5);
+  const tokensOf = (discussionId: string) => app.core.usageTotals({ discussionId }).totalTokens;
+  const before = tokensOf("sidebar");
   job!.say(answer(claim(refs[1]!, facts[1]!, { topic: "Order" })));
   job!.tell({ type: "usage", usage: usage(12_000) });
   job!.complete();
   expect(app.states()).toEqual([`active: ${facts[1]}`]);
   expect(app.core.memoryStatus("sidebar")).toMatchObject({ gaps: [{ state: "covered", count: 5 }], reconciler: { tokensToday: 12_000, jobs: [{ status: "completed", totalTokens: 12_000 }] } });
-  expect(app.core.usageTotals({ discussionId: "sidebar" })).not.toEqual(app.core.usageTotals({ discussionId: "roses" }));
+  expect(tokensOf("sidebar") - before).toBe(12_000);
+  expect(tokensOf("roses")).toBe(0);
   quiet(24 * 60 * minute);
   expect(app.isolated).toHaveLength(1);
   app.core.close();
@@ -69,17 +76,17 @@ test("a subscription that is used up is left alone until it starts again", () =>
   app.core.close();
 });
 
-test("the active agent comes first: a new message stops the request", () => {
+test.each(["cancelled", "completed"] as const)("the active agent comes first: a new message stops the request, also when that ends as %s", (end) => {
   const app = start({ memory, offersTool: false });
   fill(app);
   quiet();
   const [job] = app.isolated;
   const connection = app.submit("Forget the archive, delete old chats", { discussionId: "redesign" });
   expect(job!.stops).toBe(1);
-  // Whatever it still says is not used.
-  job!.say(answer(claim(refsIn(job!.run.prompt)[0] ?? "m-0", facts[0]!)));
+  const late = validAnswer(job!);
+  job!.say(late);
   job!.tell({ type: "usage", usage: usage(500) });
-  job!.tell({ type: "cancelled" });
+  job!.tell({ type: end });
   expect(app.items()).toEqual([]);
   expect(app.core.memoryStatus("sidebar").reconciler).toMatchObject({ tokensToday: 500, jobs: [{ status: "cancelled", reason: "yielded" }] });
   quiet(30 * minute);
@@ -88,6 +95,10 @@ test("the active agent comes first: a new message stops the request", () => {
   connection.complete();
   quiet();
   expect(app.isolated).toHaveLength(2);
+  // Only the stop was wrong with it.
+  app.isolated[1]!.say(late);
+  app.isolated[1]!.complete();
+  expect(app.states()).toEqual([`active: ${facts[0]}`]);
   app.core.close();
 });
 
@@ -112,7 +123,7 @@ test("a late correction by hand wins over an answer that was on its way", () => 
   fill(app);
   quiet();
   const [job] = app.isolated;
-  const refs = [...job!.run.prompt.matchAll(/"message":"(m-[0-9a-f]+)"/g)].map(([, ref]) => ref!);
+  const refs = askedIn(job!);
   app.edit(app.items()[0]!, { action: "correct", text: "Old chats are deleted after a year" });
   job!.say(answer(claim(refs[0]!, facts[0]!, { corrects: "Old chats are deleted" }), claim(refs[1]!, facts[1]!, { topic: "Decision", kind: "observation" }), claim(refs[2]!, facts[2]!, { topic: "Settings" })));
   job!.complete();
@@ -132,14 +143,17 @@ test("one open correction is enough, and what is known goes along with its ID", 
   const [job] = app.isolated;
   const [known] = app.items();
   expect(job!.run.prompt).toContain(known!.id);
-  const ref = [...job!.run.prompt.matchAll(/"message":"(m-[0-9a-f]+)"/g)].at(-1)![1]!;
+  const ref = askedIn(job!).at(-1)!;
   job!.say(answer(claim(ref, words, { statement: "History is in the footer", topic: "History", corrects: known!.id })));
   job!.complete();
   expect(app.items().filter(({ state }) => state === "active")).toMatchObject([{ text: "History is in the footer" }]);
   app.core.close();
 });
 
-test("a tool, a cut connection and an unreadable answer save nothing, and nothing goes on for ever", () => {
+test.each([
+  ["completes", (job: Connection) => job.complete()],
+  ["never ends", () => quiet(minute)],
+])("an unreadable answer and one with a tool save nothing, and nothing goes on for ever when the request %s", (_, end) => {
   const app = start({ memory, offersTool: false });
   fill(app);
   quiet();
@@ -147,14 +161,28 @@ test("a tool, a cut connection and an unreadable answer save nothing, and nothin
   app.isolated[0]!.complete();
   quiet();
   expect(app.isolated).toHaveLength(2);
+  app.isolated[1]!.say(validAnswer(app.isolated[1]!));
   app.isolated[1]!.tell({ type: "activity", activityId: "a", tool: "Bash", title: "ls", status: "running" });
   expect(app.isolated[1]!.stops).toBe(1);
-  quiet(minute);
+  end(app.isolated[1]!);
   expect(app.isolated[1]!.isClosed).toBe(true);
   quiet(24 * 60 * minute);
   expect(app.isolated).toHaveLength(2);
   expect(app.items()).toEqual([]);
   expect(app.core.memoryStatus("sidebar")).toMatchObject({ gaps: [{ state: "given-up", count: 5 }], reconciler: { jobs: [{ reason: "unreadable-reply" }, { reason: "used-tool" }] } });
+  app.core.close();
+});
+
+test("a connection that is cut after a valid answer saves nothing, and its messages are not read again", () => {
+  const app = start({ memory, offersTool: false });
+  fill(app);
+  quiet();
+  app.isolated[0]!.say(validAnswer(app.isolated[0]!));
+  app.isolated[0]!.tell({ type: "disconnected" });
+  quiet(24 * 60 * minute);
+  expect(app.isolated).toHaveLength(1);
+  expect(app.items()).toEqual([]);
+  expect(app.core.memoryStatus("sidebar")).toMatchObject({ gaps: [{ state: "uncertain", count: 5 }], reconciler: { jobs: [{ status: "uncertain", reason: "disconnected" }] } });
   app.core.close();
 });
 

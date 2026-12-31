@@ -28,13 +28,31 @@ describe("what a review found", () => {
     const { resolve } = await createWorld("one");
     const { terminals, open } = createTerminals(resolve);
     const one = await open("one");
-    terminals.setVisible(one.viewId, false);
-    one.type("echo x-$((1+1))\n");
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    for (const isVisible of [true, false, true]) terminals.setVisible(one.viewId, isVisible);
-    await until(() => one.text().includes("x-2"));
-    one.type("echo y-$((1+1))\n");
-    await until(() => one.text().includes("y-2"));
+    await until(() => one.text().includes("$ "));
+    // A screen is drawn once an empty write is through. Holding those keeps the first drawing open until the second wake.
+    const write = headless.Terminal.prototype.write;
+    const held: (() => void)[] = [];
+    const spy = vi.spyOn(headless.Terminal.prototype, "write").mockImplementation(function (this: InstanceType<typeof headless.Terminal>, data, done) {
+      if (data === "") held.push(() => write.call(this, data, done));
+      else write.call(this, data, done);
+    });
+    try {
+      for (const name of ["x", "y"]) {
+        terminals.setVisible(one.viewId, false);
+        one.type(`echo ${name}-$((1+1))\n`);
+        await until(() => spy.mock.calls.some(([data]) => String(data).includes(`${name}-2`)));
+        terminals.setVisible(one.viewId, true);
+      }
+      expect(held).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+      for (const release of held) release();
+    }
+    one.type("echo z-$((1+1))\n");
+    await until(() => one.text().includes("z-2"));
+    expect(one.text()).toContain("y-2");
+    // The one from the start, and one for both wakes.
+    expect(one.events.filter(({ type }) => type === "screen")).toHaveLength(2);
   });
 
   test("a program that a trap starts while the shell is stopped is stopped too", async () => {
