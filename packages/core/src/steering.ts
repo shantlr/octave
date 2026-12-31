@@ -1,6 +1,6 @@
 import { QuickReplies } from "./quick-replies.ts";
 import { randomUUID } from "node:crypto";
-import { maxMessageLength, returnToDraft, type AgentSelection, type Entry, type QueueHold, type ResolveSteerResult, type Steer, type SteerChoice, type SteerResult, type SubmittedDraft, type TweakCommit, type WorkspaceChange } from "@octave/contracts";
+import { maxMessageLength, returnToDraft, type UndeliveredAttachment, type AgentSelection, type Entry, type QueueHold, type ResolveSteerResult, type Steer, type SteerChoice, type SteerResult, type SubmittedDraft, type TweakCommit, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import type { Store, StoredRun, StoredSteer } from "./store.ts";
@@ -15,8 +15,8 @@ export type SteerUpdate =
    * its own, and everything up to the next end belongs to that one, with its own usage.
    */
   | { type: "steer-read"; submissionId: string; startsRun: boolean }
-  /** The agent never saw it and gives no answer. It is still the person's text. */
-  | { type: "steer-returned"; submissionId: string }
+  /** The agent never saw it and gives no answer. It is still the person's text. `undelivered` names the file that kept it back. */
+  | { type: "steer-returned"; submissionId: string; undelivered?: UndeliveredAttachment }
   /** Nobody knows whether the agent read it. Only a person may send it again. */
   | { type: "steer-uncertain"; submissionId: string };
 
@@ -192,7 +192,7 @@ export class Steers {
   receive(link: Link, message: SteerMessage) {
     const steer = this.#host.store.findSteer(message.submissionId);
     if (steer?.status !== "pending" || steer.discussionId !== link.discussionId) return;
-    if (message.type !== "steer-read") this.#settle(steer.id, message.type === "steer-returned" ? "returned" : "uncertain");
+    if (message.type !== "steer-read") this.#settle(steer.id, message.type === "steer-returned" ? "returned" : "uncertain", message.type === "steer-returned" ? message.undelivered : undefined);
     else if (message.startsRun) this.#host.startRun(link, steer, message.sequence);
     else this.#host.change(() => this.#addToRun(link, steer));
   }
@@ -240,11 +240,11 @@ export class Steers {
     return steer.status === "read" || steer.resolution !== null ? "already-resolved" : undefined;
   }
 
-  #settle(steerId: string, status: "returned" | "uncertain") {
+  #settle(steerId: string, status: "returned" | "uncertain", undelivered?: UndeliveredAttachment) {
     this.#host.change(() => {
-      this.#host.store.setSteerStatus(steerId, status);
+      this.#host.store.setSteerStatus(steerId, status, undelivered);
       const { id, discussionId, runId, text } = this.#host.store.findSteer(steerId)!;
-      return [{ type: "steer.changed", steer: { id, discussionId, runId, text, status } }];
+      return [{ type: "steer.changed", steer: { id, discussionId, runId, text, status, ...(undelivered && { undelivered }) } }];
     });
   }
 

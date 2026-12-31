@@ -4,9 +4,7 @@ import { isCommitsCommand, isCompletionCommand, isFeatureCommand, isImplementati
 import { Core, defaultRunnerFolder, downloadPrices, RunnerSetup, ScriptedAgent, SshCommands, sshDiscussions, StartupError, scenarios, type StartupStage } from "@octave/core";
 import type { RunnerStorage, RunnerStorageAnswer } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
-import { supervise, sweepJournals } from "./local-runs.ts";
-import { createAgents } from "./agents.ts";
-import { cleanAttachments, listAttachments, readAttachment } from "./attachments.ts";
+import { cleanAttachments, createAgents, listAttachments, readAttachment, readRuntime, supervise, sweepJournals } from "@octave/agent-runner";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, SetupScript, ToCore } from "./protocol.ts";
 
 const setup = new RunnerSetup();
@@ -18,8 +16,11 @@ async function runner(id: string, enabledOnly = true, storage: string | null = n
   const key = JSON.stringify([host, storage]);
   const existing = clients.get(key);
   if (existing) return existing;
-  const source = await readFile(join(import.meta.dirname, "worker.py"), "utf8");
-  const client = new SshCommands(host, source, undefined, storage);
+  const [source, runtime] = await Promise.all([
+    readFile(join(import.meta.dirname, "worker.py"), "utf8"),
+    readRuntime(join(import.meta.dirname, "runner.js"), join(import.meta.dirname, "runner-lock.json")),
+  ]);
+  const client = new SshCommands(host, source, { storage, runtime });
   clients.set(key, client);
   return client;
 }

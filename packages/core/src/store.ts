@@ -2,7 +2,7 @@ import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
 import { historyTools } from "./session-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -50,7 +50,7 @@ export interface StoredSession {
   providerSessionId: string | null;
 }
 
-const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, started_ms AS startedMs, finished_ms AS finishedMs, outage, pause, account_problem AS accountProblemCode, undelivered AS undeliveredJson, activity_count AS actionCount`;
+const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, started_ms AS startedMs, finished_ms AS finishedMs, outage, pause, account_problem AS accountProblemCode, undelivered AS undeliveredJson, runner_setup AS runnerSetupJson, activity_count AS actionCount`;
 const liveStatuses = `('streaming', 'waiting', 'stopping')`;
 const requestColumns = `id, after_entry_id AS afterEntryId, run_id AS runId, discussion_id AS discussionId, title, detail, status, session_approval AS sessionApproval, outside_sandbox AS outsideSandbox`;
 
@@ -70,7 +70,7 @@ const commentColumns = `id, discussion_id AS discussionId, entry_id AS entryId, 
 type CommentRow = Omit<PassageComment, "isQuestion"> & { isQuestion: number };
 const readComment = ({ isQuestion, ...comment }: CommentRow): PassageComment => ({ ...comment, ...(isQuestion && { isQuestion: true as const }) });
 
-const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status, hold`;
+const steerColumns = `id, discussion_id AS discussionId, run_id AS runId, text, status, hold, undelivered`;
 const atPlace = `project_id = ? AND type = ? AND discussion_id IS ?`;
 const placeOf = (place: PromptPlace) => [place.projectId, place.type, place.type === "quick-fix" ? place.discussionId : null] as const;
 
@@ -392,7 +392,7 @@ export class Store {
   }
 
   findSteer(id: string) {
-    const row = this.#get(`SELECT ${steerColumns}, draft, reader_run_id AS readerRunId, resolution, selection FROM steers WHERE id = ?`, id) as (Omit<StoredSteer, "selection" | "hold"> & { selection: string | null; hold: QueueHold | null }) | undefined;
+    const row = this.#get(`SELECT ${steerColumns}, draft, reader_run_id AS readerRunId, resolution, selection FROM steers WHERE id = ?`, id) as (Omit<StoredSteer, "selection" | keyof SteerParts> & SteerParts & { selection: string | null }) | undefined;
     return row && { ...readSteer(row), selection: parseJson<AgentSelection>(row.selection) };
   }
 
@@ -419,8 +419,8 @@ export class Store {
     return (this.#all(`SELECT ${steerColumns} FROM steers WHERE status = 'pending' AND discussion_id = coalesce(?, discussion_id) ORDER BY rowid`, discussionId ?? null) as SteerRow[]).map(readSteer);
   }
 
-  setSteerStatus(id: string, status: "returned" | "uncertain") {
-    this.#run(`UPDATE steers SET status = ? WHERE id = ?`, status, id);
+  setSteerStatus(id: string, status: "returned" | "uncertain", undelivered?: UndeliveredAttachment) {
+    this.#run(`UPDATE steers SET status = ?, undelivered = ? WHERE id = ?`, status, undelivered ? JSON.stringify(undelivered) : null, id);
   }
 
   /** Its comments now belong to the run that read them. */
@@ -565,6 +565,10 @@ export class Store {
 
   setUndelivered(id: string, attachment: UndeliveredAttachment) {
     this.#run(`UPDATE runs SET undelivered = ? WHERE id = ?`, JSON.stringify(attachment), id);
+  }
+
+  setRunnerSetup(id: string, issue: RunnerSetupIssue) {
+    this.#run(`UPDATE runs SET runner_setup = ? WHERE id = ?`, JSON.stringify(issue), id);
   }
 
   setPause(id: string, pause: RunPause) {
@@ -997,14 +1001,18 @@ function readOr<Value>(text: string | null, wrap: (value: never) => Value = (val
 
 const isDamaged = ({ focusJson, notesJson, agent }: DiscussionRow) => [focusJson, notesJson, agent].some((text) => text && readOr<object>(text) === undefined);
 
-type SteerRow = Omit<Steer, "hold"> & { hold: QueueHold | null };
+interface SteerParts {
+  hold: QueueHold | null;
+  undelivered: string | null;
+}
+type SteerRow = Omit<Steer, keyof SteerParts> & SteerParts;
 
-function readSteer<Row extends { hold: QueueHold | null }>({ hold, ...steer }: Row): Omit<Row, "hold"> & Pick<Steer, "hold"> {
-  return { ...steer, ...(hold !== null && { hold }) };
+function readSteer<Row extends SteerParts>({ hold, undelivered, ...steer }: Row): Omit<Row, keyof SteerParts> & Pick<Steer, keyof SteerParts> {
+  return { ...steer, ...(hold !== null && { hold }), ...(undelivered !== null && { undelivered: JSON.parse(undelivered) as UndeliveredAttachment }) };
 }
 
 function readRun(row: unknown): Run {
-  const { actionCount, agent, effectiveAgent, usage, repliesJson, checksJson, startedMs, finishedMs, outage: outageJson, pause: pauseJson, accountProblemCode, undeliveredJson, ...run } = row as { undeliveredJson: string | null; accountProblemCode: AccountProblem | null; actionCount: number | null; outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; startedMs: number | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
+  const { actionCount, agent, effectiveAgent, usage, repliesJson, checksJson, startedMs, finishedMs, outage: outageJson, pause: pauseJson, accountProblemCode, undeliveredJson, runnerSetupJson, ...run } = row as { undeliveredJson: string | null; runnerSetupJson: string | null; accountProblemCode: AccountProblem | null; actionCount: number | null; outage: string | null; pause: string | null; repliesJson: string | null; checksJson: string | null; startedMs: number | null; finishedMs: number | null } & Omit<Run, "agent" | "effectiveAgent" | "usage" | "outage" | "pause"> & { agent: string; effectiveAgent: string | null; usage: string | null };
   const quickReplies = parseJson<string[]>(repliesJson);
   const checks = parseJson<NonNullable<Run["checks"]>>(checksJson);
   if (checks && finishedMs !== null) {
@@ -1013,8 +1021,9 @@ function readRun(row: unknown): Run {
   const outage = parseJson<RunOutage>(outageJson);
   const pause = parseJson<RunPause>(pauseJson);
   const undelivered = parseJson<UndeliveredAttachment>(undeliveredJson);
+  const runnerSetup = parseJson<RunnerSetupIssue>(runnerSetupJson);
   const timing = startedMs === null ? undefined : { started: startedMs, ...(finishedMs !== null && { ended: finishedMs }) };
-  return { ...run, ...(timing && { timing }), ...(actionCount && { activityCount: actionCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblemCode && { accountProblem: accountProblemCode }), ...(undelivered && { undelivered }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
+  return { ...run, ...(timing && { timing }), ...(actionCount && { activityCount: actionCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblemCode && { accountProblem: accountProblemCode }), ...(undelivered && { undelivered }), ...(runnerSetup && { runnerSetup }), ...(quickReplies && { quickReplies }), ...(checks && { checks }), agent: JSON.parse(agent) as AgentSelection, effectiveAgent: parseJson<AgentSelection>(effectiveAgent), usage: readUsage(usage) };
 }
 
 /** Runs from before the breakdown was kept only have their totals. */

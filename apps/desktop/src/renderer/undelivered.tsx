@@ -1,6 +1,6 @@
 import type { AgentDefault, QueueHold, Run, Steer } from "@octave/contracts";
 import { useState } from "react";
-import { explainSteer } from "./agent-choice.tsx";
+import { explainReturned, explainSteer } from "./agent-choice.tsx";
 import { MessageText } from "./review/message-text.tsx";
 import { forgetSubmission } from "./submissions.ts";
 
@@ -139,7 +139,7 @@ function Undelivered({ steer, live, agent, disabled, nameOf, onEditing, onEdited
     <section className="undelivered" aria-label={isReturned ? "Message not delivered" : "Message with unknown delivery"}>
       <MessageText text={steer.text} />
       <p className="why" role="status">
-        {problem || (isReturned ? `Not delivered. ${name} never read this.` : `Nobody knows whether ${name} read this. Sending it again can repeat it.`)}
+        {problem || (isReturned ? explainReturned(steer, name) : `Nobody knows whether ${name} read this. Sending it again can repeat it.`)}
       </p>
       <div className="choices">
         <button className="quiet" disabled={isOff} onClick={() => void attempt(() => window.octave.resolveSteer(steer.id, "discard"))}>

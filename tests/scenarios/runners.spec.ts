@@ -464,6 +464,44 @@ test("a message whose attachment could not reach the runner names the file and c
   await expect(octave.page.getByText("Look at this screen")).toHaveCount(2);
 });
 
+test("a runner that cannot be set up for agents says why, and a message that stayed here names its file", async ({ lab }) => {
+  const options = { scenario: "busy-workspace" } as const;
+  let octave = await lab.open("runner-setup", options);
+  await octave.page.evaluate(async (projectId) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    const { catalog } = await bridge.getWorkspace();
+    const backend = catalog.backends.find(({ availability }) => availability.status === "available")!;
+    const created = await bridge.createDiscussion("setup", projectId, "Seat map");
+    if (created.status !== "accepted") throw new Error("Not created");
+    const sent = await bridge.submitMessage("setup", "setup-message", "Plan the seat map", { backendId: backend.id, modelId: null, thinkingId: null });
+    if (sent.status !== "accepted") throw new Error(JSON.stringify(sent));
+  }, fixtureIds.octave);
+  const change = async (sql: string, ...values: string[]) => {
+    await octave.quit();
+    const database = new DatabaseSync(join(octave.launch.profile.root, "data", "octave.db"));
+    database.prepare(sql).run(...values);
+    database.close();
+    octave = await lab.open("runner-setup", options);
+    await octave.openRow("Octave", "Seat map");
+  };
+  for (const [issue, words] of [
+    [{ problem: "no-download", detail: "nodejs.org: timed out" }, "The runner could not download what its agents need, so nothing was sent. Check its internet connection and send again. (nodejs.org: timed out)"],
+    [{ problem: "unsupported", detail: "Needs glibc 2.28 or later" }, "Agents cannot run on the system of this runner, so nothing was sent. (Needs glibc 2.28 or later)"],
+    [{ problem: "full" }, "The runner has no room for what its agents need, so nothing was sent. Free up space there and send again."],
+    [{ problem: "not-writable" }, "Octave cannot write to its folder on the runner, so nothing was sent. Check its permissions and send again."],
+  ] as const) {
+    await change("UPDATE runs SET status = 'failed', failure = 'runner-setup', runner_setup = ? WHERE discussion_id = 'setup'", JSON.stringify(issue));
+    await expect(octave.page.getByText(words)).toBeVisible();
+    await expect(octave.page.getByRole("button", { name: "Send again" })).toBeVisible();
+    await shoot(octave.page, `runner-setup-${issue.problem}`);
+  }
+  await change("INSERT INTO steers (id, discussion_id, run_id, text, draft, status, undelivered) SELECT 'returned', discussion_id, id, 'Use this layout', 'Use this layout', 'returned', ? FROM runs WHERE discussion_id = 'setup'", JSON.stringify({ name: "seat-map.png", reason: "missing" }));
+  const card = octave.page.getByRole("region", { name: "Message not delivered" });
+  await expect(card).toContainText("“seat-map.png” is no longer on this Mac, so this message was not delivered. Attach it again.");
+  await expect(card.getByRole("button", { name: "Edit" })).toBeEnabled();
+  await shoot(octave.page, "steer-attachment-returned");
+});
+
 test("Handoff starts on the runner shown and changes no default", async ({ lab }) => {
   const { instance, page, ids } = await openProject(lab, "handoff-choice", ["data-box", "build-vps"]);
   const [dataBox, buildVps] = ids as [string, string];

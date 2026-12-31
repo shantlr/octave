@@ -5,7 +5,6 @@ import { withVps } from "./vps-fixture.ts";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { SshCommands } from "../packages/core/src/runners/ssh.ts";
-import { checkDiscussion } from "./check-discussion.ts";
 import { exercise } from "./check-runner.ts";
 import { DatabaseSync } from "node:sqlite";
 import { CommandJournal } from "../packages/core/src/runners/journal.ts";
@@ -45,11 +44,11 @@ def fail_once(*args, **kwargs):
     return child
 subprocess.Popen = fail_once
 os.umask(0o077)`);
-  const lost = new SshCommands("fixture", injected(true), config);
+  const lost = new SshCommands("fixture", injected(true), { config });
   const request = { id: "rollback", session: "handover", command: "echo wrong >> attempts" };
   await assert.rejects(lost.start(request), /connection lost before commit/);
   assert.equal(await original.status(request.id), null);
-  const recovered = new SshCommands("fixture", injected(false), config);
+  const recovered = new SshCommands("fixture", injected(false), { config });
   await recovered.start({ ...request, command: 'test -f ../simulated-limit && echo once >> attempts && cat attempts' });
   // No polling or recovery requests while the worker retries locally.
   await delay(900);
@@ -91,27 +90,26 @@ with tempfile.TemporaryDirectory() as tmp:
         show.side_effect = subprocess.TimeoutExpired("systemctl", 2)
         assert not user_manager_pam(helper)
 `;
-  const worker = new SshCommands("fixture", source.replace("def unused(folder):", checks + "\ndef unused(folder):"), config);
+  const worker = new SshCommands("fixture", source.replace("def unused(folder):", checks + "\ndef unused(folder):"), { config });
   assert.deepEqual(await worker.probe(), { codex: false, claude: false });
 }
 
 await withVps(async ({ config, directory, restart }) => {
   await checkPamIdentity(config);
-  const original = new SshCommands("fixture", source, config);
+  const original = new SshCommands("fixture", source, { config });
   assert.deepEqual(await original.probe(), { codex: false, claude: false });
   await exercise(original);
   await checkRecovery(config, original);
-  await checkDiscussion(join(directory, "workspace.sqlite"), original);
   const prompt = { id: "waiting", session: "demo", command: "echo approved" };
   await original.ask(prompt, "Continue testing?");
   const run = await original.start({ id: "offline", session: "demo", command: "test -f /.dockerenv || exit 1; echo testing; until test -f release; do sleep .1; done; echo done > result && cat result" });
   const next = source + "\n# upgrade";
-  const interrupted = new InterruptedUpload("fixture", next, config);
+  const interrupted = new InterruptedUpload("fixture", next, { config });
   await assert.rejects(interrupted.start({ id: "partial", session: "demo", command: "echo unexpected" }), /Incomplete worker/);
   assert.equal(await original.status("partial"), null);
   assert.equal((await original.status("offline"))?.state, "running");
   assert.equal((await original.status("waiting"))?.state, "waiting");
-  const updated = new SshCommands("fixture", next, config);
+  const updated = new SshCommands("fixture", next, { config });
   assert.equal((await updated.status("offline"))?.version, run.version);
   const release = await updated.start({ id: "release", session: "demo", command: "touch release" });
   assert.notEqual(release.version, run.version);
@@ -162,7 +160,7 @@ await withVps(async ({ config, directory, restart }) => {
   assert.equal((await updated.review("pages")).patch, "");
   const restricted = new SshCommands("fixture", source.replace('for process in Path("/proc").iterdir():',
     'for process in [Path("/proc") / str(os.getpid())]:').replace('descriptors = list((process / "fd").iterdir())',
-    'raise PermissionError()'), config);
+    'raise PermissionError()'), { config });
   assert.equal(await restricted.delivery("pages", { operation: "remove", head: commit }), "process-inspection-denied");
   assert.equal((await updated.review("pages")).patch, "");
   await updated.start({ id: "edited-page", session: "pages", command: "echo edit >> .octave/mockups/approved.html" });
@@ -237,6 +235,9 @@ await withVps(async ({ config, directory, restart }) => {
 // Use a fresh host for the simulated CLIs and account checks so the upgrade
 // and reboot fixtures cannot supply an existing session or installed agent.
 await import("./check-runner-setup.ts");
+await import("./check-discussion.ts");
+await import("./check-remote-implementation.ts");
+await import("./check-runner-agents.ts");
 await import("./check-runner-storage.ts");
 await import("./check-runner-cleanup.ts");
 await import("./check-runner-attachments.ts");

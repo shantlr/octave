@@ -110,6 +110,7 @@ export const runFailures = [
   "workspace-unavailable",
   "connection-lost",
   "attachment-undelivered",
+  "runner-setup",
 ] as const;
 /** Fixed codes, so provider messages stay out of the database and the diagnostics. */
 export type RunFailure = (typeof runFailures)[number];
@@ -129,6 +130,15 @@ export type AccountProblem = "account-no-status" | "account-not-subscription" | 
 export interface UndeliveredAttachment {
   name: string;
   reason: "missing" | "full" | "refused";
+}
+
+/**
+ * Why Octave could not install what an agent needs on a runner. `no-download`: nothing came from the internet. `unsupported`: agents
+ * cannot run on that system. `full` and `not-writable`: about the disk of the runner. `detail` is for the person, and names no account.
+ */
+export interface RunnerSetupIssue {
+  problem: "no-download" | "unsupported" | "full" | "not-writable";
+  detail?: string;
 }
 
 /** `streaming`, `waiting` and `stopping` are live. The others are final. */
@@ -228,6 +238,8 @@ export interface Run {
   accountProblem?: AccountProblem;
   /** Only for `attachment-undelivered`. */
   undelivered?: UndeliveredAttachment;
+  /** Only for `runner-setup`. */
+  runnerSetup?: RunnerSetupIssue;
   /** The choice this run started with. Later changes to settings never touch it. */
   agent: AgentSelection;
   /** What the backend reported to use instead of its defaults or this choice. */

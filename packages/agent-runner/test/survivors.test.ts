@@ -4,9 +4,9 @@ import { join } from "node:path";
 import type { AgentConnector } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "../../../packages/agent-acp/test/support.ts";
-import { acquireLease, Journal } from "../src/core/journal.ts";
-import { supervise, sweepJournals } from "../src/core/local-runs.ts";
-import type { CoreSettings } from "../src/core/protocol.ts";
+import { acquireLease, Journal } from "../src/journal.ts";
+import { supervise, sweepJournals } from "../src/local-runs.ts";
+import type { RunSettings } from "../src/settings.ts";
 
 let folder: string;
 const closers: (() => void)[] = [];
@@ -21,7 +21,7 @@ afterEach(() => {
 
 const connectionId = "00000000-0000-4000-8000-000000000001";
 const file = (id = connectionId) => join(folder, "runners", `${id}.db`);
-const settings = (profileId = "test") => ({ profileId, databasePath: join(folder, "octave.db"), agents: { mode: "stand-in" } }) as unknown as CoreSettings;
+const settings = (profileId = "test") => ({ profileId, databasePath: join(folder, "octave.db"), agents: { mode: "stand-in" } }) as unknown as RunSettings;
 
 /** What a restarted Octave has to go by. */
 function connect() {

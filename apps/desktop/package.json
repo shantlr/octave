@@ -6,6 +6,7 @@
   "main": "out/build/main.js",
   "dependencies": {
     "@octave/agent-acp": "workspace:*",
+    "@octave/agent-runner": "workspace:*",
     "@octave/contracts": "workspace:*",
     "@octave/core": "workspace:*",
     "@xterm/addon-fit": "0.11.0",

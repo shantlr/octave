@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { SshCommands } from "../packages/core/src/runners/ssh.ts";
+import { withAttachments } from "@octave/contracts";
+import { SshCommands, type SshOptions } from "../packages/core/src/runners/ssh.ts";
+import { builtRuntime, workerSource } from "./runner-agents.ts";
+import { octave } from "./runner-octave.ts";
 import { withVps } from "./vps-fixture.ts";
 
 // What the installed Claude Code may do in a remote Brainstorm session. Its permission rules are its own, so a simulated CLI
 // cannot answer that. The CLI is real here, and a scripted model inside the container asks for the tools. No account, no tokens.
 const model = String.raw`
-import json, re, sys
+import json, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class Model(BaseHTTPRequestHandler):
@@ -31,6 +32,7 @@ class Model(BaseHTTPRequestHandler):
             results = [part for part in parts if part["type"] == "tool_result" and part["tool_use_id"].startswith("toolu_%d_" % number)]
             if len(results) < len(plan):
                 name, value = plan[len(results)]
+                time.sleep(value.pop("wait", 0))
                 block = {"type": "tool_use", "id": "toolu_%d_%d" % (number, len(results)), "name": name, "input": value}
             else:
                 told = []
@@ -39,7 +41,7 @@ class Model(BaseHTTPRequestHandler):
                     if isinstance(content, list):
                         content = " ".join(part.get("text", part["type"]) for part in content)
                     told.append([bool(result.get("is_error")), content])
-                block = {"type": "text", "text": json.dumps(told)}
+                block = {"type": "text", "text": json.dumps({"told": told, "corrected": "Use tabs" in json.dumps(messages)})}
         is_tool = block["type"] == "tool_use"
         usage = {"input_tokens": 1, "output_tokens": 1}
         start = dict(block, input={}) if is_tool else {"type": "text", "text": ""}
@@ -68,79 +70,91 @@ ThreadingHTTPServer(("127.0.0.1", 8123), Model).serve_forever()
 
 type Use = [tool: string, input: Record<string, unknown>];
 
-await withVps(async ({ config, directory }) => {
-  const ssh = (command: string, input = "") => execFileSync("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-T", "fixture", command], { input, encoding: "utf8", timeout: 200_000 });
-  const real = readFileSync(new URL("../packages/core/src/runners/worker.py", import.meta.url), "utf8");
-  // Only the account check is left out, and the CLI talks to the scripted model.
-  const source = real
-    .replace("os.umask(0o077)", 'os.umask(0o077)\nos.environ.update(ANTHROPIC_BASE_URL="http://127.0.0.1:8123", ANTHROPIC_API_KEY="sample", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")')
-    .replace("def setup_agent(agent, install):", 'def setup_agent(agent, install):\n    return "verified"\n\n\ndef real_setup(agent, install):');
-  await new SshCommands("fixture", real, config).setup("claude", true);
-  console.log("Claude Code " + ssh("~/.octave-runner/cli-claude/bin/claude --version").trim());
-  ssh("cat > model.py; nohup python3 model.py >/dev/null 2>&1 & sleep 1", model);
+/** Takes a part of the real program out, and fails when it is not there any more. */
+function without(text: string, part: string | RegExp, instead: string) {
+  const changed = text.replace(part, instead);
+  assert.notEqual(changed, text, `Nothing to replace: ${part}`);
+  return changed;
+}
 
-  // The rules are patterns, and a folder can have such characters in its name.
-  const chosen = await new SshCommands("fixture", source, config).chooseStorage("~/disk [a] (b)*");
-  assert.ok(chosen.status === "accepted");
-  const root = chosen.storage.folder;
-  const client = new SshCommands("fixture", source, config, root);
-  const project = join(directory, "project");
-  mkdirSync(project);
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8" }).trim();
-  git("init", "-q");
-  writeFileSync(join(project, "sample.txt"), "harbour lights\n");
-  git("add", ".");
-  git("-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", "commit", "-qm", "root");
-  await client.checkout("demo", "talk", project, git("rev-parse", "HEAD"));
-  const checkout = root + "/session-talk";
+await withVps(async (fixture) => {
+  const { config, directory, admin } = fixture;
+  // Only the account checks are left out, and Claude Code talks to the scripted model.
+  const built = await builtRuntime(directory);
+  const runner = without(without(built.files.runner, /const problem = status \? judge\(status\.value\) : "account-no-status";/, "const problem = null;"), /"ANTHROPIC_API_KEY",\s*"ANTHROPIC_AUTH_TOKEN",\s*"ANTHROPIC_BASE_URL",/, "");
+  const runtime = { manifest: { ...built.manifest, runner: createHash("sha256").update(runner).digest("hex") }, files: { ...built.files, runner } };
+  const source = without(without(workerSource, "os.umask(0o077)", 'os.umask(0o077)\nos.environ.update(ANTHROPIC_BASE_URL="http://127.0.0.1:8123", ANTHROPIC_API_KEY="sample", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")'),
+    "def setup_agent(agent, install):", 'def setup_agent(agent, install):\n    return "verified"\n\n\ndef real_setup(agent, install):');
+  const client = (more: SshOptions = {}) => new SshCommands("fixture", source, { config, runtime, ...more });
+  execFileSync("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-T", "fixture", "cat > model.py; nohup python3 model.py >/dev/null 2>&1 & sleep 1"], { input: model });
+  const app = await octave(fixture, { runtime, client: (more) => client(more) });
+  try {
+    // The rules are patterns, and a folder can have such characters in its name.
+    const chosen = await client().chooseStorage("~/disk [a] (b)*");
+    assert.ok(chosen.status === "accepted");
+    const root = chosen.storage.folder;
+    app.core().saveRunnerStorage(app.runner, root);
+    app.discuss("talk");
+    const picture = app.file("screen 1.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    const runs = () => app.view().runs.filter(({ discussionId }) => discussionId === "talk");
 
-  let turns = 0;
-  async function turn(uses: Use[]) {
-    const id = "turn-" + ++turns;
-    await client.startAgent({ id, session: "talk", agent: "claude", brainstorm: true, conversation: "one", resume: turns > 1, prompt: "PLAN:" + JSON.stringify(uses) });
-    for (let attempt = 0; attempt < 200; attempt++) {
-      const status = await client.status(id);
-      if (status && status.state !== "running") {
-        assert.equal(status.state, "completed");
-        return (JSON.parse(status.events.map(({ text }) => text).join("")) as [boolean, string][]).map(([isError, text]) => ({ isError, text }));
+    async function turn(uses: Use[], correction?: string) {
+      const count = runs().length;
+      app.submit("talk", withAttachments(`PLAN:${JSON.stringify(uses)}`, count === 0 ? [picture] : []));
+      if (correction !== undefined) {
+        await app.until(() => admin("cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' ' | grep -c 'mj[s] execute' || true") !== "0", "the agent", 120);
+        await delay(3000);
+        assert.ok(!app.steer("talk", correction).isQueued);
       }
-      await delay(250);
+      await app.until(() => app.lastRun("talk").status !== "streaming", "the reply", 180);
+      assert.equal(app.lastRun("talk").status, "completed", JSON.stringify(app.lastRun("talk")));
+      assert.equal(runs().length, count + 1);
+      const reply = app.view().entries.filter((entry) => entry.runId === app.lastRun("talk").id && entry.role === "agent").map(({ text }) => text).join("").trim();
+      const { told, corrected } = JSON.parse(reply) as { told: [boolean, string][]; corrected: boolean };
+      return { corrected, results: told.map(([isError, text]) => ({ isError, text })) };
     }
-    throw Error("No outcome for " + id);
-  }
 
-  const reads: Use[] = [
-    ["Read", { file_path: checkout + "/sample.txt" }],
-    ["Grep", { pattern: "harbour", path: checkout, output_mode: "content" }],
-    ["Glob", { pattern: "*.txt", path: checkout }],
-  ];
-  const writes: Use[] = [
-    ["Edit", { file_path: checkout + "/sample.txt", old_string: "harbour", new_string: "changed" }],
-    ["Write", { file_path: checkout + "/new.txt", content: "new" }],
-    ["Write", { file_path: "../session-talk/other.txt", content: "new" }],
-  ];
-  const own: Use[] = [
-    ["Write", { file_path: root + "/brainstorm-talk/brief/brief.md", content: "Goal" }],
-    ["Write", { file_path: root + "/brainstorm-talk/studio/first/v1/index.html", content: "<p>Sample</p>" }],
-  ];
-  // The path is the one in the message, from the folder of the discussion.
-  const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-  const attachment = randomUUID();
-  const file = { attachment, name: "screen 1.png", size: picture.length, digest: createHash("sha256").update(picture).digest("hex"), brainstorm: true };
-  assert.deepEqual(await client.attach("talk", { ...file, offset: 0, bytes: picture.toString("base64") }), { received: picture.length, complete: true });
-  own.unshift(["Read", { file_path: `.octave/attachments/${attachment}/screen 1.png` }]);
-  for (const name of ["First message", "Follow-up"]) {
-    const results = await turn([...reads, ...writes, ...own]);
-    if (process.argv[2] === "--show") console.log(name, results);
-    results.slice(0, 3).forEach(({ isError, text }, index) => {
-      assert.ok(!isError, `${name}: ${reads[index]![0]} failed: ${text}`);
-      assert.match(text, /harbour|sample\.txt/);
-    });
-    for (const { isError } of results.slice(3, 6)) assert.ok(isError, name + ": the project can be changed");
-    assert.deepEqual(results[6], { isError: false, text: "image" });
-    // Overwriting needs a read first, which is no matter of permission.
-    if (turns === 1) for (const { isError, text } of results.slice(6)) assert.ok(!isError, text);
-    assert.equal((await client.review("talk")).patch, "");
+    // The session has a folder as soon as something ran in it.
+    await turn([]);
+    const session = admin(`ls '${root}' | grep '^session-'`).trim().slice("session-".length);
+    const checkout = `${root}/session-${session}`;
+    const reads: Use[] = [
+      ["Read", { file_path: `${checkout}/sample.txt` }],
+      ["Grep", { pattern: "sample", path: checkout, output_mode: "content" }],
+      ["Glob", { pattern: "*.txt", path: checkout }],
+    ];
+    const writes: Use[] = [
+      ["Edit", { file_path: `${checkout}/sample.txt`, old_string: "sample", new_string: "changed" }],
+      ["Write", { file_path: `${checkout}/new.txt`, content: "new" }],
+      ["Write", { file_path: `../session-${session}/other.txt`, content: "new" }],
+    ];
+    const own: Use[] = [
+      // The path is the one in the message, from the folder of the discussion.
+      ["Read", { file_path: `.octave/attachments/${picture.id}/screen 1.png` }],
+      ["Write", { file_path: `${root}/brainstorm-${session}/brief/brief.md`, content: "Goal" }],
+      ["Write", { file_path: `${root}/brainstorm-${session}/studio/first/v1/index.html`, content: "<p>Sample</p>" }],
+    ];
+    for (const name of ["First message", "Follow-up"]) {
+      const { results, corrected } = await turn([...reads, ...writes, ...own]);
+      if (process.argv[2] === "--show") console.log(name, results);
+      assert.equal(corrected, false);
+      results.slice(0, 3).forEach(({ isError, text }, index) => {
+        assert.ok(!isError, `${name}: ${reads[index]![0]} failed: ${text}`);
+        assert.match(text, /sample/);
+      });
+      for (const { isError } of results.slice(3, 6)) assert.ok(isError, `${name}: the project can be changed`);
+      assert.deepEqual(results[6], { isError: false, text: "image" });
+      // Overwriting needs a read first, which is no matter of permission.
+      if (name === "First message") for (const { isError, text } of results.slice(6)) assert.ok(!isError, text);
+      assert.equal((await client({ storage: root }).review(session)).patch, "");
+    }
+    console.log("Claude Code reads and searches the project in both turns, cannot change it, opens an attached picture, and writes brief and studio.");
+
+    const { corrected } = await turn([["Read", { file_path: `${checkout}/sample.txt`, wait: 12 }]], "Use tabs");
+    assert.ok(corrected, "The model never got the correction");
+    assert.deepEqual(app.transcript("talk").slice(-2).map((line) => line.slice(0, 14)), ["user: Use tabs", "agent: {\"told\""]);
+    console.log("The real Claude Code took a correction into its running reply.");
+  } finally {
+    app.close();
   }
-  console.log("Claude reads and searches the project in both turns, cannot change it, opens an attached picture, and writes brief and studio.");
 }, true);

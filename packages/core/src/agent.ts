@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { AccountProblem, Attachment, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunUsage, SessionInventory, UndeliveredAttachment, UsageSource } from "@octave/contracts";
+import type { AccountProblem, Attachment, BackgroundCheck, AgentCatalog, AgentSelection, Decision, RunFailure, RunOutage, RunPause, RunnerSetupIssue, RunUsage, SessionInventory, UndeliveredAttachment, UsageSource } from "@octave/contracts";
 import { sampleDraft } from "./brief/sample.ts";
 import { sampleCatalog } from "./sample-catalog.ts";
 import type { SteerableConnection, SteerableMessage, SteerUpdate } from "./steering.ts";
@@ -39,11 +39,13 @@ export type AgentMessage =
   | { type: "paused"; sequence: number; pause: RunPause }
   /** `isUnsent` when the prompt never left Octave. Without it, nobody knows. */
   | { type: "cancelled"; sequence: number; isUnsent?: true }
-  | { type: "failed"; sequence: number; code: RunFailure; accountProblem?: AccountProblem; undelivered?: UndeliveredAttachment; isUnsent?: true }
+  | { type: "failed"; sequence: number; code: RunFailure; accountProblem?: AccountProblem; undelivered?: UndeliveredAttachment; runnerSetup?: RunnerSetupIssue; isUnsent?: true }
   | { type: "disconnected" };
 
 export interface AgentConnection {
   waitsForRemoteStop?: boolean;
+  /** It takes no messages while the agent works, so they wait in Octave until the reply is finished. */
+  queuesMessages?: boolean;
   /** Without it, the run counts as a sample. Only `live` runs are ever priced. */
   source?: UsageSource;
   setAutoPermissions?(auto: boolean): Promise<boolean>;

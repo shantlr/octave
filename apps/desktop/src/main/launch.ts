@@ -1,7 +1,7 @@
 import { isScenarioName, profileKinds, type MemorySettings, type ProfileKind, type ScenarioName } from "@octave/contracts";
+import type { AgentAccess } from "@octave/agent-runner/settings";
 
-/** `replay` plays recordings of real agents. `stand-in` runs the real adapters above agents that a test plays. Only `live` can use a subscription. */
-export type AgentAccess = { mode: "live" } | { mode: "replay"; recordings: string } | { mode: "stand-in"; bridge: string; home: string; sockets: Record<"claude-code" | "codex", string>; accountLimit?: number; hasRules?: true };
+export type { AgentAccess };
 
 /** What a launcher hands to one Octave process, as JSON in OCTAVE_LAUNCH. */
 export interface Launch {

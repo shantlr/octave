@@ -2,14 +2,16 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { attachment, type Attachment } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { AgentMessage, AgentRun } from "../src/agent.ts";
+import type { AgentRun } from "../src/agent.ts";
 import type { DroppedImplementations } from "../src/cleanup/dropped-implementations.ts";
 import { RemoteCheckouts } from "../src/cleanup/remote-checkouts.ts";
 import { migrations } from "../src/migrations.ts";
 import { RunnerSetupError, RunnerStorageError, type AttachmentPart, type CommandRunner, type DiscardAnswer, type DiscardRequest, type RunnerPlace } from "../src/runners/command.ts";
 import { DiscussionLaunches, discussionRunnerMigration, runnerStorageMigration, type DiscussionRunners } from "../src/runners/discussions.ts";
+import type { SteerableMessage } from "../src/steering.ts";
 import type { Store } from "../src/store.ts";
 import { eventually } from "./completion/fixture.ts";
+import { RemoteProgram } from "./support/remote-program.ts";
 
 let db: DatabaseSync;
 let launches: DiscussionLaunches;
@@ -24,7 +26,7 @@ beforeEach(() => {
   db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: false });
   // The tables of runners do without the rest of the workspace here.
   const from = migrations.indexOf(discussionRunnerMigration);
-  for (const step of migrations.slice(from).filter((sql) => /remote_setup|discussion_runners|runner_machines|brainstorm_sync/.test(sql))) db.exec(step);
+  for (const step of migrations.slice(from).filter((sql) => /remote_setup|discussion_runners|discussion_launches|runner_machines|brainstorm_sync/.test(sql))) db.exec(step);
   launches = new DiscussionLaunches(db);
   asked = [];
   answers = {};
@@ -150,11 +152,11 @@ test("a missing disk ends a new turn, and waits when an earlier launch may be at
     },
   };
   const begin = (isResumed: boolean) => {
-    const received: AgentMessage[] = [];
+    const received: SteerableMessage[] = [];
     const contact: boolean[] = [];
     const turn = { ...request, connectionId: isResumed ? "resumed" : "fresh" };
     launches.stage(turn, () => ({ path: "/sample", revision: "base" }));
-    const connection = launches.connect({ ...turn, ...(isResumed && { resume: { sequence: 0, restore() {} } }) } as AgentRun, runners, (message) => received.push(message), (isOnline) => contact.push(isOnline));
+    const connection = launches.connect({ ...turn, ...(isResumed && { resume: { sequence: 0, restore() {} } }) } as AgentRun, runners, (message) => received.push(message), (isOnline) => contact.push(isOnline), () => {});
     return { received, contact, connection };
   };
   const fresh = begin(false);
@@ -188,20 +190,24 @@ test("a checkout that is made again counts as new until its first turn has start
 function attachmentRunner(files: Map<string, Buffer>) {
   const kept = new Map<string, Buffer>();
   const log: string[] = [];
+  const program = new RemoteProgram();
+  program.onStart = () => {
+    log.push("started");
+    program.finish();
+    return "started";
+  };
   const answers = { attach: undefined as ((part: AttachmentPart) => void) | undefined, prepare: () => {} };
   const runners: DiscussionRunners = {
     pollMs: 5,
     prepare: async () => {
       answers.prepare();
-      return { agent: "codex" };
     },
     readAttachment: async ({ id }) => {
       const bytes = files.get(id);
       if (!bytes) throw new Error("Gone");
       return bytes;
     },
-    resolve: () => ({
-      status: async () => null,
+    resolve: () => Object.assign(program, {
       attach: async (_session: string, part: AttachmentPart) => {
         answers.attach?.(part);
         const before = kept.get(part.attachment) ?? Buffer.alloc(0);
@@ -210,18 +216,14 @@ function attachmentRunner(files: Map<string, Buffer>) {
         log.push(`${part.name} ${received}`);
         return { received, complete: received === part.size };
       },
-      startAgent: async () => {
-        log.push("started");
-        return { state: "completed", version: "1", events: [] };
-      },
     }) as unknown as CommandRunner,
   };
   const send = (attachments: Attachment[], how: { isResumed?: boolean } = {}) => {
-    const received: AgentMessage[] = [];
+    const received: SteerableMessage[] = [];
     const contact: boolean[] = [];
     const turn = { connectionId: `turn-${log.length}-${Math.random()}`, discussionId: "talk", prompt: "Look", attachments, selection: { backendId: "codex", modelId: null, thinkingId: null }, session: { id: "s", providerSessionId: null } } as unknown as AgentRun;
     launches.stage(turn, () => ({ path: "/sample", revision: "base" }));
-    const connection = launches.connect({ ...turn, ...(how.isResumed && { resume: { sequence: 0, restore() {} } }) } as AgentRun, runners, (message) => received.push(message), (isOnline) => contact.push(isOnline))!;
+    const connection = launches.connect({ ...turn, ...(how.isResumed && { resume: { sequence: 0, restore() {} } }) } as AgentRun, runners, (message) => received.push(message), (isOnline) => contact.push(isOnline), () => {})!;
     return { received, contact, connection };
   };
   return { answers, kept, log, send };

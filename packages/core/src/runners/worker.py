@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS tool_calls(
 CREATE TABLE IF NOT EXISTS removals(
  session TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, bare TEXT NOT NULL, head TEXT
 );
+CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, session TEXT, runtime TEXT, state TEXT NOT NULL);
 """
 
 
@@ -85,189 +86,6 @@ def journal(key, text):
     n, = db.execute("SELECT coalesce(max(sequence),0)+1 FROM events WHERE run=?", (key,)).fetchone()
     db.execute("INSERT INTO events VALUES(?,?,?)", (key, n, text))
     return n
-
-
-def desktop_call(key, name, arguments, progress):
-    token = str(uuid.uuid4())
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT state,stopping FROM runs WHERE id=?", (key,)).fetchone() != ("running", 0):
-            raise ValueError()
-        sequence = None
-        if name == "request_decision":
-            detail = arguments.get("question")
-            if not isinstance(detail, str) or not detail.strip() or len(detail) > 4000:
-                raise ValueError()
-            sequence = journal(key, detail)
-        db.execute("INSERT INTO tool_calls VALUES(?,?,?,?,?,NULL)",
-                   (key, token, name, json.dumps(arguments), sequence))
-    tick = 0
-    while True:
-        row = db.execute("""SELECT response,state,stopping FROM tool_calls JOIN runs ON runs.id=run
-                            WHERE run=? AND tool_calls.id=?""", (key, token)).fetchone()
-        if not row or row[1:] != ("running", 0):
-            raise ValueError()
-        if row[0] is not None:
-            answer = json.loads(row[0])
-            return {"content": [{"type": "text", "text": answer["text"]}], "isError": answer["isError"]}
-        tick += 1
-        if progress is not None and tick % 40 == 0:
-            print(json.dumps({"jsonrpc": "2.0", "method": "notifications/progress",
-                              "params": {"progressToken": progress, "progress": tick // 40,
-                                         "message": "Waiting for Octave"}}), flush=True)
-        time.sleep(.25)
-
-
-def serve_tools(key):
-    definitions, = db.execute("SELECT definitions FROM tool_sets WHERE run=?", (key,)).fetchone()
-    tools = json.loads(definitions)
-    tools.append({"name": "request_decision",
-                  "description": "When user approval is required, ask a yes/no question here. Wait for the answer. A denial must be respected. This does not change sandbox permissions.",
-                  "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}},
-                                  "required": ["question"], "additionalProperties": False}})
-    for line in sys.stdin:
-        message = json.loads(line)
-        if "id" not in message:
-            continue
-        reply = {"jsonrpc": "2.0", "id": message["id"]}
-        method = message.get("method")
-        params = message.get("params", {})
-        try:
-            if method == "initialize":
-                result = {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}},
-                          "serverInfo": {"name": "octave", "version": version}}
-            elif method == "ping":
-                result = {}
-            elif method == "tools/list":
-                result = {"tools": tools}
-            elif method == "tools/call" and any(t["name"] == params.get("name") for t in tools):
-                result = desktop_call(key, params["name"], params.get("arguments", {}),
-                                      params.get("_meta", {}).get("progressToken"))
-            else:
-                raise ValueError()
-            reply["result"] = result
-        except (ValueError, KeyError, TypeError, AttributeError):
-            reply["error"] = {"code": -32602, "message": "Invalid or inactive Octave request"}
-        print(json.dumps(reply), flush=True)
-
-
-def claude_pattern(folder):
-    """Everything in a folder, in the form of the permission rules. They read a path as in .gitignore, and // starts at the root."""
-    return "/" + re.sub(r"([\\*?\[\]])", r"\\\1", str(folder)) + "/**"
-
-
-class AgentTurn:
-    def __init__(self, launch):
-        self.agent = launch["agent"]
-        # A renewed Octave conversation must not inherit history from the old thread.
-        self.session = launch["session"]
-        if launch.get("conversation"):
-            self.session += ":" + identifier(launch["conversation"])
-        row = db.execute("SELECT thread FROM provider_sessions WHERE session=? AND agent=?",
-                         (self.session, self.agent)).fetchone()
-        self.thread = row[0] if row else None
-        if launch.get("resume") and not self.thread:
-            raise ValueError("Missing provider session")
-        self.confirmed = False
-        self.finished = False
-        self.tokens = None
-        self.pending = ""
-
-    def arguments(self, cli, launch):
-        brainstorming = launch.get("brainstorm") is True
-        writing = launch.get("implementation") is True or brainstorming
-        if self.agent == "claude":
-            tools = "Read,Glob,Grep,Edit,Write" if brainstorming else (
-                "Read,Glob,Grep,Edit,Write,Bash" if writing else "Read,Glob,Grep")
-            args = [cli, "-p", "--tools", tools, "--setting-sources", "user",
-                    "--output-format", "json", "--strict-mcp-config"]
-            if writing:
-                settings = {"sandbox": {"enabled": True, "failIfUnavailable": True,
-                                        "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True}}
-                if brainstorming:
-                    # A rule and not --add-dir, because acceptEdits would also cover an added folder.
-                    project = claude_pattern(root / ("session-" + identifier(launch["session"])))
-                    settings["permissions"] = {"allow": ["Read(" + project + ")"], "deny": ["Edit(" + project + ")"]}
-                args.extend(["--permission-mode", "acceptEdits", "--settings", json.dumps(settings)])
-            if self.thread:
-                args.extend(["--resume", self.thread])
-        else:
-            args = [cli, "exec", "--json", "--sandbox", "workspace-write" if writing else "read-only",
-                    "-c", 'forced_login_method="chatgpt"', "-c", 'model_provider="openai"']
-            if brainstorming:
-                args.append("--skip-git-repo-check")
-        if "tools" in launch:
-            server = {"command": sys.executable, "args": [str(Path(__file__).resolve()), *own_storage(), "--tools", launch["id"]]}
-            if self.agent == "claude":
-                args.extend(["--mcp-config", json.dumps({"mcpServers": {"octave": server}}),
-                             "--allowedTools", "mcp__octave"])
-            else:
-                for field, value in server.items():
-                    args.extend(["-c", "mcp_servers.octave." + field + "=" + json.dumps(value)])
-                args.extend(["-c", "mcp_servers.octave.tool_timeout_sec=2147483"])
-        if launch.get("model"):
-            args.extend(["--model", launch["model"]])
-        effort = launch.get("effort")
-        if effort:
-            if self.agent == "claude":
-                args.extend(["--effort", effort])
-            else:
-                args.extend(["-c", "model_reasoning_effort=" + json.dumps(effort)])
-        if self.agent == "codex":
-            if self.thread:
-                args.extend(["resume", self.thread])
-            args.append("-")
-        return args
-
-    def bind(self, thread):
-        if not isinstance(thread, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}", thread):
-            raise ValueError("Invalid provider session")
-        if self.thread and self.thread != thread:
-            raise ValueError("Provider changed session")
-        if not self.thread:
-            with db:
-                db.execute("INSERT INTO provider_sessions VALUES(?,?,?)", (self.session, self.agent, thread))
-            self.thread = thread
-        self.confirmed = True
-
-    def usage(self, data):
-        if not isinstance(data, dict):
-            return
-        counts = [data.get("input_tokens"), data.get("output_tokens")]
-        # Codex already includes cached input in input_tokens.
-        if self.agent == "claude":
-            counts.extend([data.get("cache_creation_input_tokens", 0), data.get("cache_read_input_tokens", 0)])
-        if all(type(n) is int and n >= 0 for n in counts) and 0 < sum(counts) < 2**53:
-            self.tokens = sum(counts)
-
-    def consume(self, chunk, final, append):
-        # Keep raw provider events and session IDs on this host.
-        self.pending += chunk
-        if self.agent == "claude":
-            if final:
-                result = json.loads(self.pending)
-                self.usage(result.get("usage"))
-                if result.get("is_error") is False and result.get("subtype") == "success":
-                    self.bind(result.get("session_id"))
-                    if isinstance(result.get("result"), str):
-                        append(result["result"])
-                        self.finished = True
-            return
-        lines = self.pending.split("\n")
-        self.pending = "" if final else lines.pop()
-        for line in lines:
-            if not line.strip():
-                continue
-            event = json.loads(line)
-            if event.get("type") == "thread.started":
-                self.bind(event.get("thread_id"))
-            elif self.confirmed and event.get("type") == "item.completed":
-                item = event.get("item", {})
-                if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
-                    append(item["text"])
-            elif self.confirmed and event.get("type") == "turn.completed":
-                self.usage(event.get("usage"))
-                self.finished = True
 
 
 def run_environment(folder):
@@ -302,28 +120,6 @@ def start_child(key, args, **options):
             time.sleep(0.25)
 
 
-def deferred_answers(key):
-    # A provider may end its turn while its MCP request is still in the
-    # journal. Keep the supervisor alive without repeating the original task.
-    pending = db.execute("""SELECT id,name,arguments FROM tool_calls
-                            WHERE run=? AND response IS NULL ORDER BY rowid""", (key,)).fetchall()
-    if not pending:
-        return None
-    answers = []
-    for token, name, arguments in pending:
-        while True:
-            response, stopping = db.execute("""SELECT response,stopping FROM tool_calls
-                JOIN runs ON runs.id=tool_calls.run WHERE run=? AND tool_calls.id=?""", (key, token)).fetchone()
-            if stopping:
-                return None
-            if response is not None:
-                break
-            time.sleep(.25)
-        answers.append({"tool": name, "input": json.loads(arguments), "result": json.loads(response)})
-    return ("Continue the same turn using these delayed Octave tool results. Respect denials. "
-            "Do not repeat completed actions or ask the same question again.\n" + json.dumps(answers))
-
-
 def supervise(key, folder, launch):
     # The parent starts us inside its transaction. Wait for the commit before
     # touching the checkout. If SSH died and SQLite rolled back, do nothing.
@@ -332,20 +128,7 @@ def supervise(key, folder, launch):
         saved = db.execute("SELECT state,session,version FROM runs WHERE id=?", (key,)).fetchone()
         if saved != ("running", launch["session"], version):
             return
-    while True:
-        state, child, turn = run_process(key, folder, launch)
-        if turn and turn.tokens:
-            with db:
-                db.execute("""INSERT INTO run_usage VALUES(?,?) ON CONFLICT(run)
-                              DO UPDATE SET tokens=tokens+excluded.tokens""", (key, turn.tokens))
-        if state != "completed" or not turn:
-            break
-        prompt = deferred_answers(key)
-        if not prompt:
-            break
-        # AgentTurn requires a saved provider session for this continuation.
-        # run_process checks the subscription again before sending anything.
-        launch = dict(launch, resume=True, prompt=prompt)
+    state, child = run_process(key, folder, launch)
     with db:
         if launch.get("setup") and child:
             db.execute("INSERT INTO setup_results VALUES(?,?)", (key, child.returncode))
@@ -362,30 +145,11 @@ def run_process(key, folder, launch):
 
     state = "failed"
     child = None
-    turn = None
     try:
-        agent = launch.get("agent")
-        if agent:
-            # Recheck after detaching, before the provider receives any prompt.
-            account = setup_agent(agent, False)
-            if account != "verified":
-                raise ValueError("Subscription check: " + account + ". Nothing was sent.")
-            if db.execute("SELECT stopping FROM runs WHERE id=?", (key,)).fetchone()[0]:
-                raise ValueError("Cancelled before sending.")
-            cli = executable(agent)
-            turn = AgentTurn(launch)
-            args = turn.arguments(cli, launch)
-            env = run_environment(folder)
-            with tempfile.TemporaryFile(dir=root) as prompt:
-                prompt.write(launch["prompt"].encode())
-                prompt.seek(0)
-                child = start_child(key, args, cwd=folder, stdin=prompt, stdout=subprocess.PIPE,
-                                         stderr=subprocess.DEVNULL, start_new_session=True, env=env)
-        else:
-            shell = "/bin/bash" if launch.get("setup") and Path("/bin/bash").exists() else "/bin/sh"
-            child = start_child(key, [shell, "-c", launch["command"]], cwd=folder,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     start_new_session=True, env=run_environment(folder))
+        shell = "/bin/bash" if launch.get("setup") and Path("/bin/bash").exists() else "/bin/sh"
+        child = start_child(key, [shell, "-c", launch["command"]], cwd=folder,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 start_new_session=True, env=run_environment(folder))
         decoder = codecs.getincrementaldecoder("utf8")("replace")
         with selectors.DefaultSelector() as selector:
             selector.register(child.stdout, selectors.EVENT_READ)
@@ -404,26 +168,22 @@ def run_process(key, folder, launch):
                 if selector.select(0.2):
                     data = os.read(child.stdout.fileno(), 16384)
                     text = decoder.decode(data, final=not data)
-                    if agent:
-                        turn.consume(text, not data, append)
-                    else:
-                        append(text)
+                    append(text)
                     if not data:
                         selector.unregister(child.stdout)
                 if not selector.get_map() and child.poll() is not None:
                     break
-        if child.returncode == 0 and (not agent or turn.finished):
+        if child.returncode == 0:
             state = "completed"
     except Exception as error:
-        if not agent or str(error).startswith("Subscription check:"):
-            append(str(error))
+        append(str(error))
         if child and child.poll() is None:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             child.wait()
-    return state, child, turn
+    return state, child
 
 
 def identifier(value):
@@ -760,8 +520,10 @@ def review(data):
 
 
 def inactive(session):
-    return not db.execute("SELECT 1 FROM runs WHERE session=? AND state IN ('running','waiting')",
-                          (session,)).fetchone()
+    if db.execute("SELECT 1 FROM runs WHERE session=? AND state IN ('running','waiting')", (session,)).fetchone():
+        return False
+    return not any(agent_works(key, state) for key, state in db.execute(
+        "SELECT id,state FROM agents WHERE session=? AND state IN ('starting','started')", (session,)).fetchall())
 
 
 class ProcessInspectionDenied(Exception):
@@ -792,6 +554,33 @@ def user_manager_pam(process):
         return False
 
 
+def serving_transport(process):
+    # Octave has several connections at once, and the one over which it follows an agent lasts as long as its run. Their privileged
+    # end keeps its descriptors private, and does nothing but carry them. Its children can be inspected like all others. Never exempt unrelated sessions.
+    try:
+        if (process / "comm").read_text().strip() not in ("sshd", "sshd-session"):
+            return False
+        children = []
+        for other in process.parent.iterdir():
+            try:
+                if other.name.isdigit() and f"PPid:\t{process.name}" in (other / "status").read_text().splitlines():
+                    children.append((other / "cmdline").read_bytes().decode().split("\0")[:-1])
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+        return bool(children) and all(serves(command) for command in children)
+    except (OSError, UnicodeError):
+        return False
+
+
+def serves(command):
+    if len(command) == 2 or (len(command) == 3 and command[2] == "--serve"):
+        worker = Path(command[1])
+        return worker.suffix == ".py" and worker.resolve().parent == home
+    program = next((index for index, part in enumerate(command) if part.endswith(".mjs")), 0)
+    return (program > 0 and Path(command[program]).resolve().parent == home and Path(command[program]).name.startswith("runner-")
+            and command[program + 1:program + 2] == ["serve"])
+
+
 def uses_folder(process, folder):
     denied = False
     try:
@@ -809,12 +598,29 @@ def uses_folder(process, folder):
             continue
         if path == folder or folder in path.parents:
             return True
-    if denied and not user_manager_pam(process):
+    if denied and not user_manager_pam(process) and not serving_transport(process):
         raise ProcessInspectionDenied
     return False
 
 
+# Shorter than the time for which another worker waits for the records.
+inspection_seconds = 3
+
+
 def unused(folder):
+    # A connection that opens or closes has no program yet or any more, so nothing says whose it is. That passes soon.
+    # Everything is checked again then, because its program can have started since.
+    end = time.monotonic() + inspection_seconds
+    while True:
+        try:
+            return unused_now(folder)
+        except ProcessInspectionDenied:
+            if time.monotonic() > end:
+                raise
+        time.sleep(0.1)
+
+
+def unused_now(folder):
     # Fail closed on unreadable processes of this worker account.
     for process in Path("/proc").iterdir():
         if not process.name.isdigit():
@@ -1422,7 +1228,343 @@ def choose_storage(name):
         return {"problem": "read-only" if error.errno == errno.EROFS else "unsupported"}
 
 
+# Agents run in a program of Octave, which is the same one as on the Mac. It needs its own version of Node and of the adapters.
+# Each version has a folder of its own that never changes, so an update leaves every agent that works alone:
+# node-<version>, adapters-<digest> and runner-<digest>.mjs in the folder of the worker.
+runtime_names = re.compile(r"(node|adapters|runner)-[a-zA-Z0-9.]{1,80}")
+unused_runtime_days = 14
+
+
+class RuntimeProblem(Exception):
+    def __init__(self, problem, detail=""):
+        super().__init__(problem)
+        self.problem = problem
+        self.detail = detail
+
+
+def runtime_paths(manifest):
+    names = {"node": "node-" + manifest["node"]["version"], "adapters": "adapters-" + manifest["adapters"],
+             "runner": "runner-" + manifest["runner"] + ".mjs"}
+    if not all(runtime_names.fullmatch(name) for name in names.values()):
+        raise ValueError("Invalid runtime")
+    return {part: home / name for part, name in names.items()}
+
+
+@contextmanager
+def runtime_lock(exclusive=True, wait=True):
+    with open(home / "runtime-lock", "a") as lock:
+        try:
+            fcntl.flock(lock, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def machine():
+    import platform
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
+    if sys.platform != "linux" or not arch:
+        raise RuntimeProblem("unsupported", platform.system() + " on " + platform.machine())
+    # Node is built for the C library of most distributions, and says nothing useful with another one.
+    library, release = platform.libc_ver()
+    if library != "glibc" or tuple(int(n) for n in release.split(".")[:2]) < (2, 28):
+        raise RuntimeProblem("unsupported", "Needs glibc 2.28 or later")
+    return arch
+
+
+def ensure_runtime(data):
+    """Installs what is missing. Returns the names of files that only the Mac has, and None when everything is here."""
+    import errno
+    manifest = data["runtime"]
+    files = data.get("files", {})
+    paths = runtime_paths(manifest)
+    arch = machine()
+    try:
+        with runtime_lock():
+            wanted = [name for name, part in (("lock", "adapters"), ("runner", "runner")) if not paths[part].exists() and name not in files]
+            if wanted:
+                return wanted
+            if not paths["runner"].exists():
+                source = files["runner"].encode()
+                if hashlib.sha256(source).hexdigest() != manifest["runner"]:
+                    raise ValueError("Incomplete runner")
+                write_file(paths["runner"], source)
+            if not paths["node"].exists():
+                install_node(manifest["node"], arch, paths["node"])
+            if not paths["adapters"].exists():
+                if hashlib.sha256(files["lock"].encode()).hexdigest() != manifest["adapters"]:
+                    raise ValueError("Incomplete lock file")
+                install_adapters(files["lock"], paths["node"], paths["adapters"])
+            for path in paths.values():
+                os.utime(path)
+            remove_runtimes(paths.values())
+    except OSError as error:
+        if error.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise RuntimeProblem("full") from None
+        if error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise RuntimeProblem("not-writable") from None
+        raise
+    return None
+
+
+def write_file(path, content):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+        file.write(content)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(file.name, path)
+
+
+@contextmanager
+def staging(name):
+    # Whatever an interrupted installation left is of no use.
+    stage = home / ("installing-" + name)
+    delete_tree(stage)
+    stage.mkdir()
+    try:
+        yield stage
+    finally:
+        delete_tree(stage)
+
+
+def install_node(wanted, arch, target):
+    import tarfile
+    import urllib.error
+    import urllib.request
+    name = "node-v" + wanted["version"] + "-linux-" + arch
+    with staging("node") as stage:
+        archive = stage / "archive"
+        found = hashlib.sha256()
+        try:
+            with urllib.request.urlopen(wanted.get("from", "https://nodejs.org/dist") + "/v" + wanted["version"] + "/" + name + ".tar.gz",
+                                        timeout=30) as response, open(archive, "wb") as file:
+                for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                    found.update(chunk)
+                    file.write(chunk)
+        except urllib.error.URLError as error:
+            raise RuntimeProblem("no-download", "nodejs.org: " + str(error.reason)[:200]) from None
+        except (TimeoutError, ConnectionError) as error:
+            raise RuntimeProblem("no-download", "nodejs.org: " + type(error).__name__) from None
+        if found.hexdigest() != wanted["sha256"][arch]:
+            raise RuntimeProblem("no-download", "nodejs.org sent an incomplete or changed file")
+        # Only what is needed, and nothing that could lead out of the folder.
+        root_name = name + "/"
+        with tarfile.open(archive) as tar:
+            for member in tar:
+                inside = member.name[len(root_name):] if member.name.startswith(root_name) else ""
+                if not member.isfile() or ".." in inside.split("/") or not (inside == "bin/node" or inside == "LICENSE" or inside.startswith("lib/node_modules/npm/")):
+                    continue
+                path = stage / "new" / inside
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(member) as source, open(path, "wb") as file:
+                    shutil.copyfileobj(source, file)
+                path.chmod(0o700 if member.mode & 0o100 else 0o600)
+        check = subprocess.run([str(stage / "new/bin/node"), "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if check.stdout.decode().strip() != "v" + wanted["version"]:
+            raise RuntimeProblem("unsupported", "Node does not run here: " + check.stderr.decode(errors="replace").strip()[:200])
+        (stage / "new").rename(target)
+
+
+def install_adapters(lock, node, target):
+    with staging("adapters") as stage:
+        new = stage / "new"
+        new.mkdir()
+        packages = json.loads(lock)
+        (new / "package.json").write_text(json.dumps({"private": True, "dependencies": packages["packages"][""]["dependencies"]}))
+        (new / "package-lock.json").write_text(lock)
+        # What was downloaded before an interruption stays here for the next try.
+        cache = home / "adapters-cache"
+        env = {name: value for name, value in os.environ.items() if not name.lower().startswith("npm_config_")}
+        env["PATH"] = str(node / "bin") + ":" + env.get("PATH", "/usr/bin:/bin")
+        # The person can have named a registry of their own, and that is the one that works here.
+        result = subprocess.run([str(node / "bin/node"), str(node / "lib/node_modules/npm/bin/npm-cli.js"), "ci", "--ignore-scripts", "--no-audit",
+                                 "--no-fund", "--no-update-notifier", "--cache", str(cache)], cwd=new, env=env,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if result.returncode:
+            text = result.stderr.decode(errors="replace")
+            code = re.search(r"npm (?:error|ERR!) code (\w+)", text)
+            if "ENOSPC" in text or "EDQUOT" in text:
+                raise RuntimeProblem("full")
+            raise RuntimeProblem("no-download", "npm: " + (code[1] if code else "failed"))
+        new.rename(target)
+        delete_tree(cache)
+
+
+def remove_runtimes(current):
+    """Removes versions that no agent needs. Callers hold the lock, so no run can start with one of them now."""
+    keep = {path.name for path in current}
+    uses = home / "uses"
+    for use in uses.glob("*") if uses.exists() else ():
+        note = json.loads(use.read_text())
+        # A disk that is not mounted says nothing about the runs on it.
+        if (Path(note["storage"]) / "worker.sqlite").exists() and not (Path(note["storage"]) / "agents" / use.name).exists():
+            use.unlink()
+        else:
+            keep.update(note["runtime"])
+    for path in home.iterdir():
+        name = path.name
+        if runtime_names.fullmatch(name) and name not in keep and time.time() - path.stat().st_mtime > unused_runtime_days * 86400 and name != "adapters-cache":
+            delete_tree(path) if path.is_dir() else path.unlink()
+
+
+def agent_journal(key):
+    return root / "agents" / key / "run.db"
+
+
+def held(path):
+    """Whether a process has this lock of the runner program. Never waits and never changes anything."""
+    if not path.exists():
+        return False
+    lock = sqlite3.connect(path, timeout=0, isolation_level=None)
+    try:
+        lock.execute("BEGIN IMMEDIATE")
+        lock.execute("ROLLBACK")
+        return False
+    except sqlite3.OperationalError:
+        return True
+    finally:
+        lock.close()
+
+
+def agent_works(key, state):
+    if state == "starting":
+        return True
+    journal_file = str(agent_journal(key))
+    return any(held(Path(journal_file + suffix)) for suffix in (".lease", ".worker"))
+
+
+@contextmanager
+def agent_lock(key):
+    with open(root / ("agent-lock-" + key), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def agent_state(key):
+    row = db.execute("SELECT state FROM agents WHERE id=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def prepare_agent(data):
+    session = identifier(data["session"])
+    try:
+        wanted = ensure_runtime(data)
+    except RuntimeProblem as error:
+        return {"problem": error.problem, "detail": error.detail}
+    if wanted:
+        return {"wanted": wanted}
+    # The text for the agent names folders of this machine.
+    return {"project": str(root / ("session-" + session)), "workspace": str(root / ("brainstorm-" + session))}
+
+
+def start_agent(data):
+    key, session = identifier(data["id"]), identifier(data["session"])
+    kind = data["kind"]
+    paths = runtime_paths(data["runtime"])
+    with agent_lock(key), runtime_lock(exclusive=False):
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            state = agent_state(key)
+            if state in ("started", "cancelled"):
+                return state
+            if db.execute("SELECT 1 FROM removals WHERE session=? AND state='moving'", (session,)).fetchone():
+                raise ValueError("Checkout is being removed")
+            project = root / ("session-" + session)
+            if not project.is_dir() or not db.execute("SELECT 1 FROM worktrees WHERE session=?", (session,)).fetchone():
+                raise ValueError("Missing managed checkout")
+            writing = db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone()
+            if bool(writing) != (kind == "implementation"):
+                raise ValueError("Unexpected checkout")
+            if not state:
+                if writing and not inactive(session):
+                    raise ValueError("Implementation busy")
+                db.execute("INSERT INTO agents VALUES(?,?,?,'starting')", (key, session, json.dumps(data["runtime"])))
+            folder = discussion_folder(session) if kind == "brainstorm" else project
+        run = data["run"]
+        thread = run["session"]["providerSessionId"]
+        if thread and thread.startswith("remote:"):
+            # The session began with an earlier version of Octave, which left its ID here.
+            agent = "claude" if run["selection"]["backendId"] == "claude-code" else "codex"
+            row = db.execute("SELECT thread FROM provider_sessions WHERE session=? AND agent=?",
+                             (session + ":" + run["session"]["id"], agent)).fetchone()
+            if not row:
+                forget_agent(key)
+                return "session-lost"
+            run["session"]["providerSessionId"] = row[0]
+        journal_file = agent_journal(key)
+        journal_file.parent.mkdir(parents=True, exist_ok=True)
+        uses = home / "uses"
+        uses.mkdir(exist_ok=True)
+        write_file(uses / key, json.dumps({"storage": str(root), "runtime": [path.name for path in paths.values()]}).encode())
+        launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"])}}
+        if "agents" in data:
+            launch["agents"] = data["agents"]
+        try:
+            subprocess.run([str(paths["node"] / "bin/node"), str(paths["runner"]), "create", str(journal_file)], input=json.dumps(launch).encode(),
+                           cwd=journal_file.parent, env=run_environment(folder), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        except (subprocess.SubprocessError, OSError):
+            # With a journal, an agent can have started. The next request finds out.
+            if not journal_file.exists():
+                forget_agent(key)
+            raise
+        with db:
+            db.execute("UPDATE agents SET state='started' WHERE id=?", (key,))
+        return "started"
+
+
+def forget_agent(key):
+    with db:
+        db.execute("DELETE FROM agents WHERE id=? AND state='starting'", (key,))
+    delete_tree(agent_journal(key).parent)
+    (home / "uses" / key).unlink(missing_ok=True)
+
+
+def cancel_agent(key):
+    """Before Octave knows whether the run began. A run that did not can never begin after this."""
+    with agent_lock(key), db:
+        db.execute("BEGIN IMMEDIATE")
+        if agent_journal(key).exists():
+            db.execute("UPDATE agents SET state='started' WHERE id=? AND state='starting'", (key,))
+        else:
+            db.execute("INSERT INTO agents VALUES(?,NULL,NULL,'cancelled') ON CONFLICT(id) DO UPDATE SET state='cancelled' WHERE state='starting'", (key,))
+        return agent_state(key)
+
+
+def serve_agent():
+    """Becomes the program of one run. Everything after the first line is for that."""
+    line = b""
+    while not line.endswith(b"\n"):
+        byte = os.read(0, 1)
+        if not byte:
+            return
+        line += byte
+    data = json.loads(line)
+    open_storage(data.get("storage"))
+    key = identifier(data["id"])
+    row = db.execute("SELECT session,runtime FROM agents WHERE id=? AND state!='cancelled'", (key,)).fetchone()
+    journal_file = agent_journal(key)
+    if not row or not journal_file.exists():
+        (home / "uses" / key).unlink(missing_ok=True)
+        print(json.dumps({"type": "removed"}))
+        return
+    paths = runtime_paths(json.loads(row[1]))
+    env = run_environment(root / ("session-" + row[0]))
+    db.close()
+    os.chdir(journal_file.parent)
+    node = str(paths["node"] / "bin/node")
+    os.execve(node, [node, str(paths["runner"]), "serve", str(journal_file)], env)
+
+
 def request(data):
+    if data["action"] == "prepare-agent":
+        return prepare_agent(data)
+    if data["action"] == "start-agent":
+        return start_agent(data)
+    if data["action"] == "agent-state":
+        return agent_state(identifier(data["id"]))
+    if data["action"] == "cancel-agent":
+        return cancel_agent(identifier(data["id"]))
     if data["action"] == "handoff":
         return handoff(data)
     if data["action"] == "brainstorm":
@@ -1496,25 +1638,12 @@ def request(data):
             folder = root / ("session-" + session)
             if db.execute("SELECT 1 FROM removals WHERE session=? AND state='moving'", (session,)).fetchone():
                 raise ValueError("Checkout is being removed")
-            if data.get("setup") or data.get("implementation"):
+            if data.get("setup"):
                 if not folder.is_dir() or not db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone():
                     raise ValueError("Missing implementation")
-                if db.execute("SELECT 1 FROM runs WHERE session=? AND state IN ('running','waiting')", (session,)).fetchone():
+                if not inactive(session):
                     raise ValueError("Implementation busy")
-            if "agent" in data:
-                if data["agent"] not in packages or not isinstance(data.get("prompt"), str):
-                    raise ValueError("Invalid agent request")
-                if "tools" in data:
-                    db.execute("INSERT INTO tool_sets VALUES(?,?)", (key, json.dumps(data["tools"])))
-                if not folder.is_dir() or not db.execute("SELECT 1 FROM worktrees WHERE session=?", (session,)).fetchone():
-                    raise ValueError("Missing managed checkout")
-                if data.get("brainstorm") is True:
-                    project = folder
-                    folder = discussion_folder(session)
-                    data["prompt"] = ("Work in this discussion folder only. The project is read-only at " +
-                                      str(project) + ". Never edit it.\n" + data["prompt"])
-            else:
-                folder.mkdir(exist_ok=True)
+            folder.mkdir(exist_ok=True)
             lock = open(root / ("lock-" + key), "a")
             # A rolled-back supervisor may still be checking its record.
             # Never wait for its lease while holding SQLite's writer lock.
@@ -1574,9 +1703,11 @@ if len(arguments) == 1 and arguments[0] in packages:
         sys.exit(1)
     # The provider owns this short-lived PTY. Never send its output to run journals.
     os.execv(cli, [cli, "auth", "login"] if agent == "claude" else [cli, "login"])
-elif len(arguments) == 2 and arguments[0] == "--tools":
-    open_storage(chosen)
-    serve_tools(identifier(arguments[1]))
+elif arguments == ["--serve"]:
+    try:
+        serve_agent()
+    except StorageMissing:
+        sys.exit(1)
 elif len(arguments) == 2:
     open_storage(chosen)
     supervise(arguments[0], arguments[1], json.load(sys.stdin))

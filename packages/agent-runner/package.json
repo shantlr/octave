@@ -1,0 +1,12 @@
+{
+  "name": "@octave/agent-runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./attachments": "./src/attachments.ts", "./settings": "./src/settings.ts" },
+  "dependencies": {
+    "@octave/agent-acp": "workspace:*",
+    "@octave/contracts": "workspace:*",
+    "@octave/core": "workspace:*"
+  }
+}

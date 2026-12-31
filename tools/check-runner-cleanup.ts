@@ -6,51 +6,38 @@ import { ScriptedAgent } from "../packages/core/src/agent.ts";
 import { Core } from "../packages/core/src/core.ts";
 import type { RunnerPlace } from "../packages/core/src/runners/command.ts";
 import { sshDiscussions } from "../packages/core/src/runners/ssh.ts";
-import { sampleSelection } from "../packages/core/src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../packages/core/src/scenarios.ts";
+import { runnerAgents, type Turn } from "./runner-agents.ts";
+import { runnerCatalog, selections } from "./runner-octave.ts";
 import { connect, sampleRepository, source } from "./runner-storage-fixture.ts";
 import { withVps } from "./vps-fixture.ts";
 
 // Storage folders, caches and cleanup through the core, as the desktop does it.
 
 const day = 86_400_000;
+const sampleSelection = selections.codex;
 
 /** Writes into the discussion or the checkout that it was started in, and waits when a message asks for it. */
-const fakeCodex = `#!/usr/bin/python3
-import json, pathlib, sys, time
-if sys.argv[1] != "exec":
-    json.loads(input())
-    print(json.dumps({"id": 1, "result": {}}), flush=True)
-    input(), input()
-    print(json.dumps({"id": 2, "result": {"requiresOpenaiAuth": True, "account": {"type": "chatgpt", "planType": "plus"}}}), flush=True)
-    sys.exit()
-prompt = sys.stdin.read()
-print(json.dumps(dict(type="thread.started", thread_id="private-" + pathlib.Path.cwd().name)), flush=True)
-if prompt.endswith("Wait"):
-    while not (pathlib.Path.home() / "go-on").exists():
-        time.sleep(.1)
-if "--skip-git-repo-check" in sys.argv:
-    brief = pathlib.Path("brief/brief.md")
-    if prompt.endswith("Follow"):
-        reply = brief.read_text().strip() + " / " + str(sorted(str(p) for p in pathlib.Path("studio").rglob("*.html")))
-    else:
-        page = pathlib.Path("studio/sample/v1")
-        page.mkdir(parents=True, exist_ok=True)
-        (page / "index.html").write_text("<html><body>Sample</body></html>")
-        (page / "design.json").write_text(json.dumps(dict(title="Sample page")))
-        brief.parent.mkdir(exist_ok=True)
-        brief.write_text("Keep the sample")
-        reply = "saved"
-else:
-    with open("result.txt", "a") as result:
-        result.write("ok\\n")
-    reply = "done"
-print(json.dumps(dict(type="item.completed", item=dict(type="agent_message", text=reply))), flush=True)
-print(json.dumps(dict(type="turn.completed")), flush=True)
-`;
+async function play({ text, cwd, say, sh }: Turn) {
+  while (text.endsWith("Wait") && !sh("test -e ~/go-on && echo yes || true").trim()) await delay(200);
+  if (text.endsWith("Busy")) {
+    say("Working.");
+    while (!sh("test -e ~/finish && echo yes || true").trim()) await delay(200);
+  } else if (!cwd.includes("/brainstorm-")) {
+    sh("echo ok >> result.txt");
+    say("done");
+  } else if (text.endsWith("Follow")) {
+    say(sh("cat brief/brief.md; printf ' / '; find studio -name '*.html'").trim());
+  } else {
+    sh(`mkdir -p studio/sample/v1 brief && printf '<html><body>Sample</body></html>' > studio/sample/v1/index.html && printf '{"title":"Sample page"}' > studio/sample/v1/design.json && printf 'Keep the sample' > brief/brief.md`);
+    say("saved");
+  }
+}
 
-await withVps(async ({ config, directory, admin }) => {
-  const { clients, at, home, exists, list, run } = connect(config, admin);
+await withVps(async (fixture) => {
+  const { config, directory, admin } = fixture;
+  const agents = await runnerAgents(fixture, { play });
+  const { clients, at, home, exists, list, run } = connect(config, admin, agents.options);
   const { git, commit, repository } = sampleRepository(directory);
   admin("chown runner /data");
   assert.equal((await home.chooseStorage("/data/octave")).status, "accepted");
@@ -61,7 +48,7 @@ await withVps(async ({ config, directory, admin }) => {
 
   // The sandbox of an agent, its settings and its home stay as they are, so this runs beside the caches of the person.
   const seen: string[] = [];
-  await run(home, "tools", `mkdir -p ~/.local/bin && cat > ~/.local/bin/codex <<'PY'\n${fakeCodex}PY\nchmod 700 ~/.local/bin/codex && npm --version && mkdir -p ~/.npm && echo mine > ~/.npm/mine`);
+  await run(home, "tools", `npm --version && mkdir -p ~/.npm && echo mine > ~/.npm/mine`);
   const real = Date.now;
   /** Only the clock of the cleanup moves. */
   const cleanAfter = async (days: number) => {
@@ -79,9 +66,9 @@ await withVps(async ({ config, directory, admin }) => {
   const events: string[] = [];
   const open = () => Core.start({
     databasePath: join(directory, "core.sqlite"), implementationFolder: join(directory, "implementations"), projectsFolder: join(directory, "projects"),
-    agent: new ScriptedAgent({ script: scenarios.empty.script }), scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects },
+    agent: Object.defineProperty(new ScriptedAgent({ script: scenarios.empty.script }), "catalog", { value: runnerCatalog }), scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects },
     record: (name, details) => void events.push(name + " " + (details?.reason ?? "")), onEvent() {},
-    discussionRunners: { ...runners, pollMs: 80, retryMs: 300, prepare: (place, selection, prompt, origin) => runners.prepare(place, { ...selection, backendId: "codex" }, prompt, origin) },
+    discussionRunners: { ...runners, pollMs: 80, retryMs: 300 },
   });
   let core = open();
   const reopen = () => {
@@ -189,9 +176,24 @@ await withVps(async ({ config, directory, admin }) => {
     };
     const cleanup = (id: string) => item(id).completion?.cleanup;
     assert.ok(exists(folder(sessionOf(first)) + "/node_modules") && exists(folder(sessionOf(first)) + "/.env"));
+    // Octave follows another agent meanwhile, over a connection that stays open.
+    accepted({ type: "discussion.create", projectId, discussionId: "busy", title: "Busy", runner });
+    send("busy", "Busy");
+    await until(() => answers("busy").length > 0, "another agent");
+    // Its other short commands open and close connections all the time, also at the moment of each check.
+    let isMerging = true;
+    const others = [1, 2].map(async () => {
+      while (isMerging) await at("/data/octave").review(sessionOf(second)).catch(() => {});
+    });
     await merge(first);
-    await until(() => cleanup(first)?.state === "removed", "merged worktree");
+    await until(() => cleanup(first)?.state !== "pending" || !!cleanup(first)?.issue, "merged worktree");
+    isMerging = false;
+    await Promise.all(others);
+    assert.deepEqual(cleanup(first), { state: "removed", issue: null });
     assert.ok(isGone(sessionOf(first)));
+    assert.equal(view().runs.find((one) => one.discussionId === "busy")!.status, "streaming");
+    await run(home, "tools", "touch ~/finish");
+    await settled("busy", 1);
 
     // The runner is away, and the Mac cleans up what is here.
     const offline = config + ".offline";
@@ -279,5 +281,6 @@ await withVps(async ({ config, directory, admin }) => {
     console.log("Closed discussions bring their files home, are deleted and come back.");
   } finally {
     core.close();
+    await agents.close();
   }
 }, "storage");

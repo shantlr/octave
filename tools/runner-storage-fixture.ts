@@ -3,17 +3,17 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { SshCommands } from "../packages/core/src/runners/ssh.ts";
+import { SshCommands, type SshOptions } from "../packages/core/src/runners/ssh.ts";
 
 export const source = readFileSync(new URL("../packages/core/src/runners/worker.py", import.meta.url), "utf8");
 export const encode = (text: string) => Buffer.from(text).toString("base64");
 
-export function connect(config: string, admin: (command: string) => string) {
+export function connect(config: string, admin: (command: string) => string, options: SshOptions = {}) {
   const clients = new Map<string, SshCommands>();
   /** As in the desktop: one for each storage folder. */
   const at = (storage: string | null = null, content = source) => {
     const key = storage + content;
-    if (!clients.has(key)) clients.set(key, new SshCommands("fixture", content, config, storage));
+    if (!clients.has(key)) clients.set(key, new SshCommands("fixture", content, { ...options, config, storage }));
     return clients.get(key)!;
   };
   const home = at();

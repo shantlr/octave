@@ -1,4 +1,4 @@
-import type { SelectionProblem } from "./agents.ts";
+import type { SelectionProblem, UndeliveredAttachment } from "./agents.ts";
 
 /**
  * - `pending`: saved, and on its way to the agent. Nobody knows yet whether the agent will read it.
@@ -31,6 +31,8 @@ export interface Steer {
   status: SteerStatus;
   /** Only for `queued`. Without it, the message is sent by itself. */
   hold?: QueueHold;
+  /** Only for `returned`: the file that could not be delivered with it. */
+  undelivered?: UndeliveredAttachment;
 }
 
 export type SteerResult =

@@ -1,10 +1,12 @@
 import { claudePackages, machinePackages } from "@octave/contracts";
-import type { RunnerAgent, RunnerPackage, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem } from "@octave/contracts";
+import type { RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
 import { MissingSource, type DiscussionRunners } from "./discussions.ts";
-import { RunnerAccountError, RunnerSetupError, RunnerStorageError, type CommandRunner, type Launch, type RemoteListing, type Status } from "./command.ts";
+import { createInterface } from "node:readline";
+import type { FromRun } from "../run-output.ts";
+import { RunnerAccountError, RunnerRuntimeError, RunnerSetupError, RunnerStorageError, type AgentRunner, type CommandRunner, type Launch, type NewRemoteRun, type RemoteListing, type RemoteRunState, type RunnerRuntime, type RunStream, type Status } from "./command.ts";
 
 const install = `import hashlib, os, sys, tempfile
 from pathlib import Path
@@ -25,21 +27,39 @@ if not target.exists() or target.read_bytes() != source:
     os.replace(file.name, target)
 print(digest)`;
 
-export class SshCommands implements CommandRunner {
+/** Until a dead connection is noticed. The keys of a person can have their own values, and these come first. */
+const aliveOptions = ["-oServerAliveInterval=5", "-oServerAliveCountMax=3"];
+/** Node and the adapters are about 250 MB to download. */
+const installTimeout = 20 * 60_000;
+
+export interface SshOptions {
+  config?: string | undefined;
+  /** Holds the sessions that this one can reach. */
+  storage?: string | null;
+  /** Without it, no agent can be started. */
+  runtime?: RunnerRuntime | undefined;
+  /** Only for tests: takes the place of the real agents. */
+  agents?: object | undefined;
+}
+
+export class SshCommands implements CommandRunner, AgentRunner {
   readonly #host: string;
   readonly #source: string;
   readonly #config: string | undefined;
   readonly #version: string;
   readonly #storage: string | null;
+  readonly #runtime: RunnerRuntime | undefined;
+  readonly #agents: object | undefined;
   #ready: Promise<void> | undefined;
 
-  /** `storage` holds the sessions that this one can reach. */
-  constructor(host: string, source: string, config?: string, storage: string | null = null) {
+  constructor(host: string, source: string, { config, storage = null, runtime, agents }: SshOptions = {}) {
     if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*$/.test(host)) throw new Error("Invalid SSH destination");
     this.#host = host;
     this.#source = source;
     this.#config = config;
     this.#storage = storage;
+    this.#runtime = runtime;
+    this.#agents = agents;
     this.#version = createHash("sha256").update(source).digest("hex");
   }
 
@@ -47,7 +67,7 @@ export class SshCommands implements CommandRunner {
     return new Promise((resolve, reject) => {
       const args = this.#config ? ["-F", this.#config] : [];
       const child = spawn("/usr/bin/ssh", [...args, "-oBatchMode=yes", "-oConnectTimeout=5",
-        "-oForwardAgent=no", "-oClearAllForwardings=yes", "-T", this.#host, command], { timeout });
+        "-oForwardAgent=no", "-oClearAllForwardings=yes", ...aliveOptions, "-T", this.#host, command], { timeout });
       let output = "";
       let error = "";
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
@@ -194,11 +214,77 @@ export class SshCommands implements CommandRunner {
     if (account !== "verified") throw new RunnerAccountError(account);
   }
 
-  async startAgent(request: Parameters<NonNullable<CommandRunner["startAgent"]>>[0]) {
-    const existing = await this.status(request.id);
-    if (existing) return existing;
-    await this.requireSubscription(request.agent);
-    return this.#request<Status>({ ...request, action: "start" });
+  async prepareAgent(session: string) {
+    const { manifest, files } = this.#needRuntime();
+    const ask = (missing: Partial<RunnerRuntime["files"]>) =>
+      this.#request<{ wanted: (keyof RunnerRuntime["files"])[] } | RunnerSetupIssue | { project: string; workspace: string }>({ action: "prepare-agent", session, runtime: manifest, files: missing }, installTimeout);
+    let answer = await ask({});
+    if ("wanted" in answer) answer = await ask(Object.fromEntries(answer.wanted.map((name) => [name, files[name]])));
+    if ("problem" in answer) throw new RunnerRuntimeError(answer);
+    if ("wanted" in answer) throw new Error("The runner did not take the program");
+    return answer;
+  }
+
+  startRun(request: NewRemoteRun) {
+    return this.#request<RemoteRunState>({ ...request, action: "start-agent", runtime: this.#needRuntime().manifest, ...(this.#agents && { agents: this.#agents }) }, 60_000);
+  }
+
+  runState(id: string) {
+    return this.#request<RemoteRunState | "starting" | null>({ action: "agent-state", id });
+  }
+
+  cancelRun(id: string) {
+    return this.#request<RemoteRunState>({ action: "cancel-agent", id });
+  }
+
+  #needRuntime() {
+    if (!this.#runtime) throw new Error("The program for agents is missing");
+    return this.#runtime;
+  }
+
+  follow(id: string, onMessage: (message: FromRun) => void, onClosed: () => void): RunStream {
+    let child: ReturnType<typeof spawn> | undefined;
+    let isClosed = false;
+    const waiting: string[] = [];
+    const write = (line: string) => (child ? child.stdin!.write(line) : waiting.push(line));
+    const end = () => {
+      if (isClosed) return;
+      isClosed = true;
+      onClosed();
+    };
+    write(this.#pack({ id }) + "\n");
+    const start = async () => {
+      await (this.#ready ??= this.#install());
+      if (isClosed) return;
+      child = spawn("/usr/bin/ssh", [...(this.#config ? ["-F", this.#config] : []), "-oBatchMode=yes", "-oConnectTimeout=5", "-oForwardAgent=no",
+        "-oClearAllForwardings=yes", ...aliveOptions, "-T", this.#host, `python3 ~/.octave-runner/${this.#version}.py --serve`], { stdio: ["pipe", "pipe", "ignore"] });
+      child.on("error", end);
+      child.stdin!.on("error", () => {});
+      // Everything that arrived is read before the end counts.
+      createInterface({ input: child.stdout! }).on("line", (line) => {
+        if (isClosed) return;
+        let message: FromRun;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          // The connection broke in the middle of a line.
+          return;
+        }
+        onMessage(message);
+      }).on("close", end);
+      for (const line of waiting.splice(0)) child.stdin!.write(line);
+    };
+    start().catch(() => {
+      this.#ready = undefined;
+      end();
+    });
+    return {
+      send: (message) => void (isClosed || write(JSON.stringify(message) + "\n")),
+      close: () => {
+        isClosed = true;
+        child?.kill();
+      },
+    };
   }
 
   ask(request: Launch, title: string) {
@@ -297,7 +383,7 @@ export function sshDiscussions(resolve: (place: RunnerPlace) => Promise<SshComma
         return;
       }
     },
-    async prepare(place, selection, _prompt, source) {
+    async prepare(place, selection, source) {
       if (!source) throw new MissingSource();
       const agent = selection.backendId === "claude-code" ? "claude" : selection.backendId;
       if (agent !== "codex" && agent !== "claude") throw new RunnerAccountError("missing");
@@ -305,7 +391,6 @@ export function sshDiscussions(resolve: (place: RunnerPlace) => Promise<SshComma
       await client.requireSubscription(agent);
       const repository = createHash("sha256").update(source.path).digest("hex");
       await client.checkout(repository, place.session, source.path, source.revision, source.implementation);
-      return { agent };
     },
   };
 }

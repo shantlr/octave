@@ -5,9 +5,9 @@ import type { AgentQuota } from "@octave/contracts";
 import type { AgentConnector, SteerableConnection, SteerableMessage } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "../../../packages/agent-acp/test/support.ts";
-import { Journal, type Output } from "../src/core/journal.ts";
-import { supervise } from "../src/core/local-runs.ts";
-import type { CoreSettings } from "../src/core/protocol.ts";
+import { Journal, type Output } from "../src/journal.ts";
+import { supervise } from "../src/local-runs.ts";
+import type { RunSettings } from "../src/settings.ts";
 
 let folder: string;
 let connection: SteerableConnection | undefined;
@@ -27,7 +27,7 @@ function start() {
   // Does nothing, so only the test decides what the run says.
   const entry = join(folder, "runner.mjs");
   writeFileSync(entry, "");
-  const settings = { profileId: "test", databasePath: join(folder, "octave.db"), agents: { mode: "stand-in" } } as unknown as CoreSettings;
+  const settings = { profileId: "test", databasePath: join(folder, "octave.db"), agents: { mode: "stand-in" } } as unknown as RunSettings;
   const connector = { connectSteerable: () => expect.fail("it needs a process of its own") } as unknown as AgentConnector;
   supervise(connector, settings, {
     messageStarts: (backendId) => {

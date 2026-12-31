@@ -41,6 +41,7 @@ import {
   type Run,
   type AccountProblem,
   type UndeliveredAttachment,
+  type RunnerSetupIssue,
   type RunPause,
   type RunFailure,
   type RunUsage,
@@ -63,6 +64,7 @@ import {
   type FeatureCommand,
 } from "@octave/contracts";
 import type { DiscussionRunners } from "./runners/discussions.ts";
+import { EndedRuns } from "./runners/ended-runs.ts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun } from "./agent.ts";
 import type { Record as RecordDiagnostic } from "./diagnostics.ts";
 import { FeatureBranches, type FeatureStep } from "./features/features.ts";
@@ -184,6 +186,7 @@ export class Core {
   readonly #archives?: Archives;
   readonly #cleanup?: Cleanup;
   readonly #snapshots: Snapshots;
+  readonly #endedRuns: EndedRuns | undefined;
   readonly #designs: Designs;
   readonly #implementations: Implementations;
   readonly #memory: Capture;
@@ -370,6 +373,11 @@ export class Core {
       countEdits: (path) => this.review.countChanges(path),
       folder: options.implementationFolder,
     });
+    this.#endedRuns = options.discussionRunners && new EndedRuns({
+      launches: this.#store.launches,
+      runners: options.discussionRunners,
+      isFollowed: (discussionId, connection) => this.#links.get(discussionId)?.id === connection || this.#links.unattached(discussionId) !== undefined,
+    });
     this.#snapshots = new Snapshots(this.#store, options.implementationFolder, options.discussionRunners);
     this.#completions = new Completions({
       snapshots: this.#snapshots,
@@ -462,6 +470,7 @@ export class Core {
   #abandon() {
     this.#isClosed = true;
     this.#links.abandon();
+    this.#store.launches.close();
     for (const service of [this.#briefs, this.#completions, this.#features, this.#turns, this.#implementations, this.#store]) {
       try {
         service.close();
@@ -479,6 +488,7 @@ export class Core {
       ["memory", () => this.#memory.start()],
       ["lifecycle", () => this.#lifecycle.start()],
       ["cleanup", () => this.#cleanup?.start()],
+      ["remote-runs", () => this.#endedRuns?.soon()],
       // Only removes. Images of earlier discussions are read and saved when their discussion is opened.
       ["images", () => this.#options.projectsFolder && this.#store.images.prune()],
       ["catalog", () => this.#wasCatalogDamaged && void this.refreshCatalog().catch(() => this.#options.record("startup.background-failed", { reason: "catalog" }))],
@@ -945,6 +955,7 @@ export class Core {
   close() {
     this.#isClosed = true;
     this.#cleanup?.close();
+    this.#endedRuns?.close();
     this.#snapshots.close();
     this.#memory.close();
     this.#lifecycle.close();
@@ -952,6 +963,7 @@ export class Core {
     this.commits.close();
     // Each message to an agent still gets its verdict here, so the next start knows which ones never left.
     this.#links.closeAll();
+    this.#store.launches.close();
     this.#briefs.close();
     this.#squashMessages.close();
     this.#completions.close();
@@ -1337,6 +1349,7 @@ export class Core {
       const receive = (message: SteerableMessage) => this.#receive(link, message);
       if (implementation && discussion.runnerId) {
         link.connection = this.#connect(request, receive);
+        this.#noteSource(runId, link.connection);
       } else if (implementation) {
         link.connection = connectInWorkspace({
           initialMode: auto,
@@ -1514,17 +1527,19 @@ export class Core {
       }
     }
     const remote = this.#store.launches.connect(offered, this.#options.discussionRunners, onMessage, connected => {
-      const run = this.#store.findRun(request.runId);
+      const run = this.#store.findRun(link.runId);
       if (!run || !isLive(run.status) || Boolean(run.outage) === !connected) return;
       this.#change(() => {
         this.#store.setOutage(run.id, connected ? null : { state: "lost", since: new Date().toISOString() });
         return [this.#runChanged(run.id)];
       });
-    });
+    }, () => this.#endedRuns?.soon());
     if (remote) {
-      // Reuse the core's proof-of-delivery rule. The actual provider ID stays on the worker.
-      this.#unprovenSessions.set(request.runId, "remote:" + request.session.id);
-      return remote;
+      // Reuse the core's proof-of-delivery rule. An older worker keeps the actual provider ID.
+      if (remote.queuesMessages) this.#unprovenSessions.set(request.runId, "remote:" + request.session.id);
+      // It can still wait for a runner, and has to be there when that does not answer.
+      link.connection ??= remote;
+      return this.#memory.attach(offered, link, remote);
     }
     const connection = agent.connectSteerable ? agent.connectSteerable(offered, onMessage) : agent.connect(offered, onMessage);
     // Known from here on, so it can be let go when something below fails.
@@ -1563,6 +1578,11 @@ export class Core {
     }
     // Without a connection, nobody could tell whether it arrived. It also may not overtake what waits already.
     if (run && run.id === link?.runId && isLive(run.status) && run.status !== "stopping" && !link.isStopped && (run.outage || (!request.replaces && this.#hasEarlier(discussionId)))) {
+      this.#steers.queue(request, run.agent);
+      return { status: "accepted", duplicate: false, isQueued: true };
+    }
+    // An agent from before an update of its runner cannot get it any more.
+    if (run && run.id === link?.runId && isLive(run.status) && run.status !== "stopping" && !link.isStopped && link.connection?.queuesMessages) {
       this.#steers.queue(request, run.agent);
       return { status: "accepted", duplicate: false, isQueued: true };
     }
@@ -1718,7 +1738,7 @@ export class Core {
       return;
     }
     if (message.type === "failed") {
-      this.#finish(run, "failed", { failure: message.code, sequence: message.sequence, ...(message.accountProblem && { accountProblem: message.accountProblem }), ...(message.undelivered && { undelivered: message.undelivered }) });
+      this.#finish(run, "failed", { failure: message.code, sequence: message.sequence, ...(message.accountProblem && { accountProblem: message.accountProblem }), ...(message.undelivered && { undelivered: message.undelivered }), ...(message.runnerSetup && { runnerSetup: message.runnerSetup }) });
       return;
     }
 
@@ -1841,7 +1861,7 @@ export class Core {
   }
 
   /** The only way a run ends. Whatever is still open around it ends with it. */
-  #finish(run: Run, status: FinalStatus, { reason, failure, accountProblem, undelivered, sequence, pause, isUnsent }: { accountProblem?: AccountProblem; undelivered?: UndeliveredAttachment; pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
+  #finish(run: Run, status: FinalStatus, { reason, failure, accountProblem, undelivered, runnerSetup, sequence, pause, isUnsent }: { accountProblem?: AccountProblem; undelivered?: UndeliveredAttachment; runnerSetup?: RunnerSetupIssue; pause?: RunPause; isUnsent?: true; reason?: "app-stopped" | "agent-disconnected" | "missing-event" | "stop-timeout" | "stopped-before"; failure?: RunFailure; sequence?: number }) {
     const link = this.#links.get(run.discussionId);
     this.#activity.delete(run.id);
     // Not the agent's own end, so nothing more is expected. Text that was on its way still counts, and so do verdicts.
@@ -1874,6 +1894,7 @@ export class Core {
       if (pause) this.#store.setPause(run.id, pause);
       if (accountProblem) this.#store.setAccountProblem(run.id, accountProblem);
       if (undelivered) this.#store.setUndelivered(run.id, undelivered);
+      if (runnerSetup) this.#store.setRunnerSetup(run.id, runnerSetup);
       const hold = status === "completed" || isUnsent ? null : status === "cancelled" ? "stopped" : "attention";
       return [
         ...changes, ...this.#expireRequests(run.id), this.#setRunStatus(run.id, status, failure),
@@ -1951,8 +1972,8 @@ export class Core {
   }
 
   #runChanged(runId: string): WorkspaceChange {
-    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, timing, activityCount, quickReplies, checks, outage, pause, accountProblem, undelivered } = this.#store.findRun(runId)!;
-    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(timing && { timing }), ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(undelivered && { undelivered }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
+    const { id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, timing, activityCount, quickReplies, checks, outage, pause, accountProblem, undelivered, runnerSetup } = this.#store.findRun(runId)!;
+    return { type: "run.changed", run: this.#withLiveDetails({ id, discussionId, submissionId, status, failure, agent, effectiveAgent, usage, ...(timing && { timing }), ...(activityCount && { activityCount }), ...(outage && { outage }), ...(pause && { pause }), ...(accountProblem && { accountProblem }), ...(undelivered && { undelivered }), ...(runnerSetup && { runnerSetup }), ...(quickReplies && { quickReplies }), ...(checks && { checks }) }) };
   }
 
   #setRequestStatus(request: PermissionRequest, status: PermissionRequest["status"], granted = false): WorkspaceChange {

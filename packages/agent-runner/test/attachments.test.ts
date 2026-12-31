@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { attachmentMarker, cleanAttachments, listAttachments, prepareAttachments } from "../src/core/attachments.ts";
+import { attachmentMarker, cleanAttachments, listAttachments, prepareAttachments } from "../src/attachments.ts";
 
 const roots: string[] = [];
 afterEach(() => {

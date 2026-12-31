@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { OwnedProcesses, ScriptedAgent, scenarios, type AgentRun, type AgentTool, type SteerableMessage } from "@octave/core";
+import { OwnedProcesses, ScriptedAgent, scenarios, toolsOf, type AgentRun, type AgentTool, type SteerableMessage } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { BackendId } from "@octave/agent-acp";
 import { createAgents, reachOf, recordAccountFailure } from "./agents.ts";
-import { acquireLease, alive, Journal, leaseHeld, type Output } from "./journal.ts";
+import { Decisions } from "./decisions.ts";
+import { acquireLease, alive, Journal, leaseHeld, returned, type Output } from "./journal.ts";
 import { accountPauses, accountRetries, assess, continuation, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
 
 const [, script, role, file] = process.argv;
@@ -28,8 +29,8 @@ function returnQueued(cursor: number, sequence: number) {
     if (!commands.length) return sequence;
     for (const { id, body } of commands) {
       cursor = id;
-      if (body.type === "steer") journal.send("output", {
-        type: "message", message: { type: "steer-returned", submissionId: body.id, sequence: ++sequence },
+      if (body.type === "steer" || body.type === "return") journal.send("output", {
+        type: "message", message: { ...returned(body), sequence: ++sequence },
       });
     }
   }
@@ -102,14 +103,12 @@ async function recover(owned: OwnedProcesses | undefined) {
   const { cancelled, closed, done, attempts } = journal.state();
   // The loop ends it in these cases.
   if (done || closed) return void db.exec("ROLLBACK");
-  const messages = journal.outputs().flatMap((output) => (output.type === "message" ? [output.message] : []));
   // A worker that was killed could not say these itself.
-  const isKnown = (requestId: string) => messages.some((message) => message.type === "request-expired" && message.requestId === requestId);
-  for (const message of messages) if (message.type === "permission" && !isKnown(message.requestId)) journal.tell({ type: "request-expired", requestId: message.requestId });
-  for (const { id, body } of journal.read("commands", 0)) {
-    if (id > recovery.taken || body.type !== "steer" || messages.some((message) => "submissionId" in message && message.submissionId === body.id)) continue;
-    journal.tell({ type: "steer-uncertain", submissionId: body.id });
-  }
+  journal.expireRequests();
+  journal.settleSteers(recovery.taken, true);
+  // Its agent is gone, so nobody waits for these. The next one asks for itself.
+  db.exec("UPDATE output SET result='expired' WHERE result IS NULL AND json_extract(body, '$.type')='call'");
+  const messages = journal.outputs().flatMap((output) => (output.type === "message" ? [output.message] : []));
   if (cancelled) {
     db.exec("COMMIT");
     db.exec("BEGIN IMMEDIATE");
@@ -208,21 +207,25 @@ async function supervise(path: string, entry: string) {
   lease.close();
 }
 
+/** On This Mac, a missing answer means that Octave was closed. On a runner that is normal, and the agent waits. */
+const answerWithin = settings.runner ? Number.POSITIVE_INFINITY : 3000;
+
 function bind(tool: AgentTool) {
   tool.onOffered = () => { journal.send("output", { type: "offered", name: tool.name }); };
-  tool.call = input => {
+  const call = async (input: unknown) => {
     const id = journal.send("output", { type: "call", name: tool.name, input });
     const result = db.prepare("SELECT result FROM output WHERE id=?");
-    const buffer = new Int32Array(new SharedArrayBuffer(4));
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline && !journal.state().cancelled) {
+    const started = Date.now();
+    while (Date.now() - started < answerWithin && !journal.state().cancelled) {
       const answer = result.get(id)?.["result"];
       if (answer) return JSON.parse(String(answer));
-      Atomics.wait(buffer, 0, 0, 25);
+      await wait(Date.now() - started < 3000 ? 25 : 250);
     }
     db.prepare("UPDATE output SET result='expired' WHERE id=? AND result IS NULL").run(id);
     return { text: "Octave is unavailable. The outcome is unknown.", isError: true };
   };
+  // In the core a tool answers at once. Here the answer comes from there, and only the server of the tools waits for it.
+  Object.assign(tool, { call });
 }
 
 async function execute() {
@@ -242,10 +245,9 @@ async function execute() {
     },
   });
   if (approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
-  if (run.tool) bind(run.tool);
-  run.historyTools?.forEach(bind);
-  if (run.coordinationTool) bind(run.coordinationTool);
-  if (run.studioTool) bind(run.studioTool);
+  toolsOf(run).forEach(bind);
+  const decisions = settings.runner && new Decisions(run.runId, (message) => forward(message));
+  if (decisions) run.historyTools = [...run.historyTools ?? [], decisions.tool];
   // Neither provider guarantees idempotent prompt delivery. Never replay beyond this point.
   if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, attempt).changes) return;
   const recovery = journal.recovery();
@@ -253,8 +255,8 @@ async function execute() {
   let work: AgentRun = run;
   if (round > 0) {
     const plan = journal.outputs().findLast(output => output.type === "continues") as Extract<Output, { type: "continues" }>;
-    const mode = journal.db.prepare("SELECT body FROM commands WHERE result='true' ORDER BY id DESC LIMIT 1").get();
-    if (mode && run.workspace) run.workspace.autoPermissions = JSON.parse(String(mode["body"])).auto;
+    const auto = journal.latestMode();
+    if (auto !== undefined && run.workspace) run.workspace.autoPermissions = auto;
     work = continuation(run, { ...plan, type: "continue" }, round);
     journal.tell({ type: "connection", state: "connected", continues: true });
     record("runner.start", { ...ids, sequence: round, reason: "continued" });
@@ -345,14 +347,17 @@ async function execute() {
   let changingMode = false;
   for (;;) {
     noteProvider();
+    // Read before the state. Whatever follows a stop then never reaches the agent.
+    const commands = changingMode ? [] : journal.read("commands", cursor);
     const state = journal.state();
     if (state.closed || abandoned()) break;
     if (state.cancelled && !stopping) {
       stopping = Date.now();
+      decisions?.expireAll();
       connection.cancel();
     }
     if (stopping && Date.now() - stopping > 5000) break;
-    if (isConfirmed && held.length) {
+    if (isConfirmed && held.length && !stopping) {
       const messages = held;
       held = [];
       // Noted first, as below.
@@ -360,7 +365,7 @@ async function execute() {
       for (const { submissionId, text } of messages) connection.steer(submissionId, text);
     }
     // Keep checking Stop and owner loss even if the provider never answers a mode change.
-    if (!stopping && !changingMode) for (const { id, body } of journal.read("commands", cursor)) {
+    if (!stopping) for (const { id, body } of commands) {
       cursor = id;
       if (body.type === "steer" && !isConfirmed) held.push({ id, submissionId: body.id, text: body.text });
       // Noted first. A command that may have reached the agent never goes to another one.
@@ -368,8 +373,10 @@ async function execute() {
       if (body.type === "answer") {
         if (!body.id.endsWith(suffix)) continue;
         if (recovery && body.decision !== "deny") journal.send("output", { type: "answered", requestId: body.id });
-        connection.answer(body.id.slice(0, body.id.length - suffix.length), body.decision);
+        const requestId = body.id.slice(0, body.id.length - suffix.length);
+        if (!decisions?.answer(requestId, body.decision)) connection.answer(requestId, body.decision);
       }
+      else if (body.type === "return") forward({ ...returned(body), sequence: 0 });
       else if (body.type === "steer") {
         if (isConfirmed) connection.steer(body.id, body.text);
       }

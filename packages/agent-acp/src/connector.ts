@@ -12,6 +12,7 @@ import { brainstorming, drafting, isolated, providers, researching, writing, wri
 import { fetchQuota, mergeQuota, remainingCooldown } from "./quota-refresh.ts";
 import { refreshInterval, type QuotaObservation } from "./quota-meters.ts";
 import type { Reach } from "./reach.ts";
+import { unattended, type UnattendedPlace } from "./unattended.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
 /** Without the numbering, which the connection adds. */
@@ -53,6 +54,8 @@ export interface AcpConnectorOptions {
   onSent?: (run: AgentRun) => void;
   /** Hears of each account check, also one that passed. For a run, before the message about its end. */
   onAccount?: (report: AccountReport) => void;
+  /** Nobody can answer the agent. It works here, whatever a run says about its folder, and has as much time as it takes. */
+  unattended?: UnattendedPlace;
   onChecked?: (backendId: BackendId, availability: AgentBackend["availability"], durationMs: number) => void;
 }
 
@@ -221,12 +224,13 @@ export class AcpConnector implements AgentConnector {
   /** Like `connect`, for an owner that lets a person write while the agent works. */
   connectSteerable(run: AgentRun, onMessage: (message: SteerableMessage) => void): SteerableConnection {
     const { discussionId, workspace } = run;
-    const provider = workspace ? writing(providerOf(run), workspace) : run.brainstormFolder ? brainstorming(providerOf(run), run.brainstormFolder) : providerOf(run);
+    const place = this.#options.unattended;
+    const provider = place ? unattended(providerOf(run), place) : workspace ? writing(providerOf(run), workspace) : run.brainstormFolder ? brainstorming(providerOf(run), run.brainstormFolder) : providerOf(run);
     return this.#open(run, onMessage, {
       provider,
       // Never a guess: without a checkout from the core, there is only the private folder.
-      cwd: workspace?.path ?? run.brainstormFolder ?? this.#folderFor(discussionId),
-      limits: this.#options.limits,
+      cwd: place?.folder ?? workspace?.path ?? run.brainstormFolder ?? this.#folderFor(discussionId),
+      limits: place ? { ...this.#options.limits, progress: Number.POSITIVE_INFINITY, backgroundProgress: Number.POSITIVE_INFINITY } : this.#options.limits,
       released: this.#closing.get(discussionId),
       onClosing: (closing) => {
         this.#closing.set(discussionId, closing);
@@ -302,8 +306,8 @@ export class AcpConnector implements AgentConnector {
     const scope = scopeFor(provider.mode);
     // Historical replay and stand-ins simulate permission dialogs without executing commands.
     const kind = run.workspace ? "implementation" : run.brainstormFolder ? "brainstorm" : "discussion";
-    const role = draft ? "draft" : provider.isIsolated || (this.#options.source === "replay" && !this.#options.hasRules) ? undefined : kind;
-    const canRemember = role === "implementation" || (role === "brainstorm" && backendId === "codex") || (!draft && !provider.isIsolated && this.#options.source === "replay");
+    const role = draft ? "draft" : provider.isIsolated || this.#options.unattended || (this.#options.source === "replay" && !this.#options.hasRules) ? undefined : kind;
+    const canRemember = role === "implementation" || (role === "brainstorm" && backendId === "codex") || (!draft && !provider.isIsolated && !this.#options.unattended && this.#options.source === "replay");
     let approvals = this.#approvals.get(run.discussionId);
     if (canRemember && (!run.session.providerSessionId || approvals?.scope !== scope)) {
       approvals = { scope, commands: new Set() };
@@ -326,8 +330,9 @@ export class AcpConnector implements AgentConnector {
       ...(roots && { researchRoots: roots }),
       ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),
+      ...(this.#options.unattended && { isUnattended: true }),
       // A stand-in shows what its role would have. Drafts and isolated requests are no sessions of a discussion.
-      ...(!draft && !provider.isIsolated && { suppliedSkills: suppliedSkills[kind] }),
+      ...(!draft && !provider.isIsolated && !this.#options.unattended && { suppliedSkills: suppliedSkills[kind] }),
       ...(canRemember && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,

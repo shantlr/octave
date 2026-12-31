@@ -476,7 +476,7 @@ export class Implementations {
       this.#requireOpen();
       try {
         if (!prepared) {
-          await runners.prepare(remote, item.agent, "", { path: repositoryPath, revision: base, implementation: true });
+          await runners.prepare(remote, item.agent, { path: repositoryPath, revision: base, implementation: true });
           this.#save(id, { branch: "octave/" + session });
           prepared = true;
         }

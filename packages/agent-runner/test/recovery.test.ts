@@ -1,7 +1,7 @@
 import type { AgentRun, SteerableMessage } from "@octave/core";
 import { expect, test } from "vitest";
-import type { Output } from "../src/core/journal.ts";
-import { accountPauses, accountRetries, assess, continuation, pauseBefore } from "../src/core/recovery.ts";
+import type { Output } from "../src/journal.ts";
+import { accountPauses, accountRetries, assess, continuation, pauseBefore } from "../src/recovery.ts";
 
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : Message;
 const said = (message: Unnumbered<SteerableMessage>): Output => ({ type: "message", message: { ...message, sequence: 1 } as SteerableMessage });

@@ -1,26 +1,17 @@
-import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, ScenarioName, StorageCommand, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, StorageCommand, WorkspaceEvent } from "@octave/contracts";
 import type { RunnerAgent, RunnerRequirements, RunnerStorage, RunnerStorageAnswer, SetupReply, SetupRequest } from "@octave/contracts";
 import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
 import type { StartupErrorCode, StartupStage, Step } from "@octave/core";
-import type { AgentAccess } from "../main/launch.ts";
+import type { RunSettings } from "@octave/agent-runner/settings";
 
 /** Private messages between the Electron main process and the core process. */
-export interface CoreSettings {
-  profileId: string;
-  launchId: string;
-  scenario: ScenarioName;
-  databasePath: string;
+export interface CoreSettings extends RunSettings {
   backupBeforeMigration?: boolean;
-  logPath: string;
   stepDelay?: number;
   /** Lets a test drive the scripted agent. */
   allowAgentControl: boolean;
-  testOwner?: number;
-  /** Holds the working folder of each discussion with a real agent. */
-  agentFolder: string;
   /** Holds the checkouts of all implementations. */
   implementationFolder: string;
-  agents?: AgentAccess;
   memory?: Partial<MemorySettings>;
 }
 

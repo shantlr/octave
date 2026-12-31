@@ -10,7 +10,7 @@ import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandErro
 import { imageTypeOf } from "@octave/core/image";
 import { localImage } from "@octave/core/local-image";
 import { createDiagnostics } from "@octave/core/diagnostics";
-import { attachmentMarker } from "../core/attachments.ts";
+import { attachmentMarker } from "@octave/agent-runner/attachments";
 import type { AgentControl } from "../core/protocol.ts";
 import { sessionFile, videoResponse } from "./session-files.ts";
 import { CoreProcess } from "./core-process.ts";

@@ -156,7 +156,8 @@ describe.skipIf(process.platform !== "darwin")("clearing", () => {
     shell.type("for i in $(seq 1 1500); do echo n$i; sleep 0; done | cat; echo all-$((1+1))\r");
     await until(() => shell.rows().includes("n300"));
     await shell.clear();
-    await until(() => shell.rows().includes("all-2"));
+    // The prompt comes a moment after the last output.
+    await until(() => shell.rows().includes("all-2") && shell.rows().at(-1) === ">");
     const rows = shell.rows();
     const numbers = rows.filter((row) => /^n\d+$/.test(row)).map((row) => Number(row.slice(1)));
     expect(numbers).toEqual(Array.from({ length: numbers.length }, (_, index) => 1501 - numbers.length + index));

@@ -6,13 +6,55 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Core } from "../packages/core/src/core.ts";
 import { Store } from "../packages/core/src/store.ts";
 import { designReference, emptyBrief, renderBrief } from "@octave/contracts";
+import { FakeCodex } from "../packages/agent-acp/test/steering/fake-codex.ts";
 import { ScriptedAgent } from "../packages/core/src/agent.ts";
-import { sampleSelection } from "../packages/core/src/sample-catalog.ts";
 import { scenarios, fixtureIds } from "../packages/core/src/scenarios.ts";
-import { sshDiscussions, type SshCommands } from "../packages/core/src/runners/ssh.ts";
+import { sshDiscussions } from "../packages/core/src/runners/ssh.ts";
 import { RunnerSetupError } from "../packages/core/src/runners/command.ts";
+import { runnerAgents, type Turn } from "./runner-agents.ts";
+import { runnerCatalog, selections } from "./runner-octave.ts";
+import { withVps } from "./vps-fixture.ts";
 
-export async function checkRemoteImplementation(fixture: string, client: SshCommands, config: string, release: () => Promise<void>) {
+const sampleSelection = selections.codex;
+let release = () => {};
+const released = new Promise<void>((resolve) => (release = resolve));
+
+async function play({ agent, prompt, text, cwd, resumed, say, sh }: Turn) {
+  assert.ok(agent instanceof FakeCodex);
+  assert.equal((agent.turn["sandboxPolicy"] as { type: string }).type, "workspaceWrite");
+  if (prompt.includes("Resolve the conflicts preserving both changes")) {
+    assert.ok(resumed);
+    const target = prompt.split("Merge commit ").at(-1)!.split(/\s/)[0]!;
+    const git = "git -c user.name=Sample -c user.email=sample@example.invalid";
+    sh(`! ${git} merge --no-edit ${target} && grep -q '<<<<<<<' result.txt && printf 'ok and updated' > result.txt && ${git} commit -qam Resolved`);
+    say("Resolved");
+  } else if (text.endsWith("Concurrent")) {
+    assert.match(cwd, /brainstorm-/);
+    say("Drafting… ");
+    await released;
+    sh("mkdir -p brief && printf 'Concurrent brief' > brief/brief.md");
+    say("brief ready");
+  } else {
+    assert.ok(prompt.includes("Run the fixture tests"));
+    sh("test -f /.dockerenv && test ! -e result.txt");
+    say("Testing… ");
+    if (sh("test -f prepared && echo yes || true").trim()) {
+      assert.ok(prompt.includes(".octave/mockups/approved.html"));
+      assert.equal(sh("cat .octave/mockups/approved.html"), "<main>Approved view</main>");
+      await released;
+    }
+    await delay(2000);
+    sh("printf ok > result.txt");
+    say("tests passed");
+  }
+}
+
+await withVps(async (vps) => {
+  const fixture = vps.directory;
+  const config = join(fixture, "desktop-ssh");
+  writeFileSync(config, readFileSync(vps.config));
+  const agents = await runnerAgents(vps, { play });
+  const client = agents.client({ config });
   const directory = join(fixture, "delivery-repo");
   mkdirSync(directory);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim();
@@ -36,7 +78,7 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
     }
     return answer;
   };
-  const agent = new ScriptedAgent({ script: scenarios.empty.script });
+  const agent = Object.defineProperty(new ScriptedAgent({ script: scenarios.empty.script }), "catalog", { value: runnerCatalog });
   let interrupt = false;
   const open = () => Core.start({
     implementationFolder: join(fixture, "implementations"),
@@ -49,11 +91,7 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
     },
     databasePath: join(fixture, "remote.sqlite"), agent, record() {}, onEvent() {},
     scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects },
-    discussionRunners: {
-      ...runners, pollMs: 80,
-      prepare: (place, selection, prompt, source) =>
-        runners.prepare(place, { ...selection, backendId: "codex" }, prompt, source),
-    },
+    discussionRunners: { ...runners, pollMs: 80, retryMs: 500 },
   });
   let core = open();
   const view = () => core.handle({ type: "workspace.get" });
@@ -63,7 +101,7 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
       if (check()) return;
       await delay(80);
     }
-    throw Error("Implementation timed out: " + JSON.stringify([item(id).status, item(id).issue, item(id).completion, item(id).setup, view().runs.map(r => r.status)]));
+    throw Error("Implementation timed out: " + JSON.stringify([item(id).status, item(id).issue, item(id).completion, item(id).setup, view().runs.map(r => [r.status, r.failure, r.accountProblem, r.runnerSetup])]));
   }
   try {
     const inspected = await core.review.read({ type: "repository.inspect", path: directory });
@@ -115,11 +153,12 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
     // Break only the desktop SSH configuration. The fixture's own control
     // connection releases the agents once the restarted core is offline.
     renameSync(config, config + ".offline");
+    execFileSync("/usr/bin/pkill", ["-f", config]);
     await until(id, () => both("streaming", true));
     core.close();
     core = open();
     await until(id, () => both("streaming", true));
-    await release();
+    release();
     await delay(2600);
     assert.ok(both("streaming", true));
     assert.equal(view().briefs[parallel]?.goal ?? "", "");
@@ -325,5 +364,6 @@ export async function checkRemoteImplementation(fixture: string, client: SshComm
   } finally {
     client.delivery = deliver;
     core.close();
+    await agents.close();
   }
-}
+});

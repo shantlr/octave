@@ -1,11 +1,23 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { AccountProblem, RunnerAgent, RunnerSetupState } from "@octave/contracts";
+import type { AccountProblem, RunnerSetupIssue, RunnerSetupState } from "@octave/contracts";
+import type { AgentRun } from "../agent.ts";
+import type { FromRun, ToRun } from "../run-output.ts";
 
 /** A confirmed setup failure. Transport loss and uncertain launches must remain retryable. */
 export class RunnerSetupError extends Error {}
 
 /** The runner cannot write: its disk is full or read-only, or belongs to somebody else. */
 export class RunnerStorageError extends RunnerSetupError {}
+
+/** Octave could not install Node or the adapters there. Another try goes on with what is missing. */
+export class RunnerRuntimeError extends RunnerSetupError {
+  readonly issue: RunnerSetupIssue;
+
+  constructor(issue: RunnerSetupIssue) {
+    super("The runner could not be set up: " + issue.problem);
+    this.issue = issue;
+  }
+}
 
 export class RunnerAccountError extends Error {
   readonly problem: AccountProblem;
@@ -93,7 +105,40 @@ export interface AttachmentPart {
 
 export type AttachmentAnswer = { received: number; complete: boolean } | { problem: "full" | "refused" };
 
-export interface CommandRunner {
+/** The version of everything that runs agents on a runner, and the files that only Octave has. */
+export interface RunnerRuntime {
+  manifest: { node: { version: string; sha256: Record<"x64" | "arm64", string>; /** Only for tests: another place than nodejs.org. */ from?: string }; adapters: string; runner: string };
+  files: { runner: string; lock: string };
+}
+
+/** `cancelled`: it can never begin any more. `session-lost`: the agent does not have the session that the run goes on with. */
+export type RemoteRunState = "started" | "cancelled" | "session-lost";
+
+export interface NewRemoteRun {
+  id: string;
+  session: string;
+  kind: "implementation" | "brainstorm" | "discussion";
+  run: AgentRun;
+}
+
+export interface RunStream {
+  send(message: ToRun): void;
+  close(): void;
+}
+
+/** Runs an agent with the same program as on this Mac. It works on without Octave, which follows it over one connection. */
+export interface AgentRunner {
+  /** Installs what is missing, and says where the session is on the runner. */
+  prepareAgent(session: string): Promise<{ project: string; workspace: string }>;
+  /** Does nothing for a run that began already. */
+  startRun(request: NewRemoteRun): Promise<RemoteRunState>;
+  runState(id: string): Promise<RemoteRunState | "starting" | null>;
+  cancelRun(id: string): Promise<RemoteRunState>;
+  /** `onClosed` is called once, also when there never was a connection. */
+  follow(id: string, onMessage: (message: FromRun) => void, onClosed: () => void): RunStream;
+}
+
+export interface CommandRunner extends Partial<AgentRunner> {
   attach?(session: string, part: AttachmentPart): Promise<AttachmentAnswer>;
   discard?(session: string, request: DiscardRequest): Promise<DiscardAnswer>;
   handoff?(session: string, pages: string[]): Promise<boolean>;
@@ -103,9 +148,6 @@ export interface CommandRunner {
   delivery?(session: string, request: DeliveryRequest): Promise<DeliveryResponse>;
   listing?(session: string, path?: string): Promise<RemoteListing>;
   start(request: Launch): Promise<Status>;
-  startAgent?(request: { id: string; session: string; agent: RunnerAgent; prompt: string; conversation?: string;
-    tools?: { name: string; description: string; inputSchema: Record<string, unknown> }[];
-    implementation?: boolean; brainstorm?: boolean; resume?: boolean; model?: string | null; effort?: string | null }): Promise<Status>;
   status(id: string, after?: number): Promise<Status | null>;
   cancel(id: string): Promise<Status>;
 }

@@ -1,35 +1,13 @@
 import { StartupError } from "@octave/core";
 import { existsSync, unlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { AgentQuota, Decision } from "@octave/contracts";
-import type { AgentRun, SteerableMessage } from "@octave/core";
-import type { CoreSettings } from "./protocol.ts";
+import type { Decision, UndeliveredAttachment } from "@octave/contracts";
+import { transaction, type AgentRun, type Approvals, type RunCommand as Command, type RunOutput as Output, type SteerableMessage } from "@octave/core";
+import type { RunSettings } from "./settings.ts";
 
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : never;
-export type Approvals = { scope: string; commands: string[] };
-export type Job = { settings: CoreSettings; run: AgentRun; approvals?: Approvals | undefined };
-export type Command =
-  | { type: "steer"; id: string; text: string }
-  | { type: "answer"; id: string; decision: Decision }
-  | { type: "auto"; auto: boolean };
-
-export type Output =
-  | { type: "approvals"; approvals: Approvals }
-  | { type: "message"; message: SteerableMessage }
-  /**
-   * The worker ended before the work did. `isUnsent` when the prompt never left Octave. `account` when the agent did not
-   * confirm its account in time, although its provider can be reached. `at` in milliseconds.
-   */
-  | { type: "lost"; how: "ended" | "exited" | "account"; at?: number; isUnsent?: true }
-  /** Written before the answer goes to the agent, so nobody takes a tool that may have run for one that still waited. */
-  | { type: "answered"; requestId: string }
-  /** What the next worker goes on with. */
-  | { type: "continues"; session: string; done: string[]; cutOff: string[] }
-  /** The message has just left for the agent. Missing in the journal of an older version. */
-  | { type: "sent" }
-  | { type: "quota"; quota: AgentQuota }
-  | { type: "offered"; name: string }
-  | { type: "call"; name: string; input: unknown };
+export type Job = { settings: RunSettings; run: AgentRun; approvals?: Approvals | undefined };
+export type { Approvals, RunCommand as Command, RunOutput as Output } from "@octave/core";
 
 /** How the work goes on when a worker ended early. It is missing in the journal of an older version, which is only read then. */
 export interface Recovery {
@@ -157,6 +135,75 @@ export class Journal {
     this.send("output", { type: "message", message: { ...message, sequence: this.sequence() + 1 } as SteerableMessage });
   }
 
+  /**
+   * Takes each message once, however often it is given. One that comes after the end of the work comes back at once, because
+   * nobody looks for messages any more.
+   */
+  steer(id: string, text: string) {
+    this.#give({ type: "steer", id, text });
+  }
+
+  /** For a message that Octave never sent. One that arrived after all keeps its own verdict. */
+  giveBack(id: string, undelivered?: UndeliveredAttachment) {
+    this.#give({ type: "return", id, ...(undelivered && { undelivered }) });
+  }
+
+  #give(command: Extract<Command, { type: "steer" | "return" }>) {
+    transaction(this.db, () => {
+      if (this.#has("commands", "$.id", command.id, "'steer', 'return'") || this.#has("output", "$.message.submissionId", command.id)) return;
+      if (this.state().done) this.tell(returned(command));
+      else this.send("commands", command);
+    });
+  }
+
+  answer(id: string, decision: Decision) {
+    if (!this.#has("commands", "$.id", id, "'answer'")) this.send("commands", { type: "answer", id, decision });
+  }
+
+  cancel() {
+    this.db.exec("UPDATE state SET cancelled=1");
+  }
+
+  close() {
+    this.db.exec("UPDATE state SET closed=1");
+  }
+
+  #has(table: "commands" | "output", path: string, value: string, types?: string) {
+    return this.db.prepare(`SELECT 1 FROM ${table} WHERE json_extract(body, ?) = ?${types ? ` AND json_extract(body, '$.type') IN (${types})` : ""}`).get(path, value) !== undefined;
+  }
+
+  /** Says of each message without a verdict what is known about it. Only while no worker sends anything. */
+  settleSteers(taken: number, onlyTaken = false) {
+    const messages = this.outputs().flatMap((output) => (output.type === "message" ? [output.message] : []));
+    const isKnown = (id: string) => messages.some((message) => "submissionId" in message && message.submissionId === id);
+    for (const { id, body } of this.#all("commands")) {
+      if ((body.type !== "steer" && body.type !== "return") || isKnown(body.id) || (onlyTaken && id > taken)) continue;
+      this.tell(id > taken || body.type === "return" ? returned(body) : { type: "steer-uncertain", submissionId: body.id });
+    }
+  }
+
+  /** Nobody can answer these any more. */
+  expireRequests() {
+    const messages = this.outputs().flatMap((output) => (output.type === "message" ? [output.message] : []));
+    const isKnown = (requestId: string) => messages.some((message) => message.type === "request-expired" && message.requestId === requestId);
+    for (const message of messages) if (message.type === "permission" && !isKnown(message.requestId)) this.tell({ type: "request-expired", requestId: message.requestId });
+  }
+
+  /** The agent is gone for good, and nobody goes on with its work. Whatever was open is settled, so Octave can show it. */
+  interrupt() {
+    transaction(this.db, () => {
+      if (this.state().done) return;
+      this.expireRequests();
+      this.settleSteers(this.recovery()?.taken ?? 0);
+      this.send("output", { type: "message", message: { type: "disconnected" } });
+      this.db.exec("UPDATE state SET done=1");
+    });
+  }
+
+  *#all<T extends "commands" | "output">(table: T) {
+    for (let rows = this.read(table, 0); rows.length; rows = this.read(table, rows.at(-1)!.id)) yield* rows;
+  }
+
   lastOutput() {
     return Number(this.db.prepare("SELECT coalesce(max(id), 0) AS last FROM output").get()!["last"]);
   }
@@ -169,6 +216,12 @@ export class Journal {
     return JSON.parse(String(this.db.prepare("SELECT job FROM state").get()!["job"]));
   }
 
+  /** How the agent works now, when the person changed it during the run. */
+  latestMode(): boolean | undefined {
+    const mode = this.db.prepare("SELECT body FROM commands WHERE result='true' AND json_extract(body, '$.type')='auto' ORDER BY id DESC LIMIT 1").get();
+    return mode && JSON.parse(String(mode["body"])).auto;
+  }
+
   send(table: "commands" | "output", body: Command | Output) {
     return Number(this.db.prepare(`INSERT INTO ${table}(body) VALUES (?)`).run(JSON.stringify(body)).lastInsertRowid);
   }
@@ -178,4 +231,8 @@ export class Journal {
       id: Number(row["id"]), body: JSON.parse(String(row["body"])) as T extends "commands" ? Command : Output, result: row["result"],
     }));
   }
+}
+
+export function returned({ id, ...command }: Extract<Command, { type: "steer" | "return" }>) {
+  return { type: "steer-returned" as const, submissionId: id, ...("undelivered" in command && { undelivered: command.undelivered }) };
 }

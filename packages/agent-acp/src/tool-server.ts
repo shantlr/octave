@@ -36,7 +36,7 @@ export class ToolServer {
     }).declaration;
   }
 
-  readonly #handle: McpRequestHandler = ({ method, params }) => {
+  readonly #handle: McpRequestHandler = async ({ method, params }) => {
     switch (method) {
       case "server/discover":
         return { result: { resultType: "complete", ...uncached, supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {} } } };
@@ -53,7 +53,8 @@ export class ToolServer {
       case "tools/call": {
         const tool = this.#tools.find(({ name }) => params?.["name"] === name);
         if (!tool || !params) throw new McpProtocolError(codes.invalidParams, "Unknown tool");
-        const { text, isError } = tool.call(params["arguments"]);
+        // In the background process, the answer comes from Octave and can take a while.
+        const { text, isError } = await tool.call(params["arguments"]);
         return { result: { resultType: "complete", content: [{ type: "text", text }], isError } };
       }
       default:

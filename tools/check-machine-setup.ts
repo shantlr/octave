@@ -7,7 +7,7 @@ import { withVps } from "./vps-fixture.ts";
 
 const source = readFileSync(new URL("../packages/core/src/runners/worker.py", import.meta.url), "utf8");
 await withVps(async ({ config }) => {
-  const client = new SshCommands("fixture", source, config);
+  const client = new SshCommands("fixture", source, { config });
   const setup = new RunnerSetup();
   const target = { agent: "system", id: "fixture", session: "bootstrap" } as const;
   const install = { ...target, action: "install", packages: ["python3", "git"] } as const;
@@ -22,7 +22,7 @@ await withVps(async ({ config }) => {
       if (result.state === "closed") break;
       await delay(250);
     }
-    const fresh = new SshCommands("fixture", source, config);
+    const fresh = new SshCommands("fixture", source, { config });
     const packages = ["bubblewrap", "socat", "ripgrep"] as const;
     assert.deepEqual((await fresh.checkMachine()).requirements, { missing: packages, installer: "apt", forClaude: true });
     assert.equal(await fresh.installRequirements([...install.packages]), undefined);

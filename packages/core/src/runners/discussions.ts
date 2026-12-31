@@ -1,11 +1,14 @@
-import type { Attachment, RunnerAgent, RunnerPreference } from "@octave/contracts";
+import type { Attachment, RunnerPreference } from "@octave/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import { deliverAttachments, undeliveredBy } from "./attachments.ts";
 import { syncBrainstorm } from "./brainstorm.ts";
 import type { SharedFiles } from "./command.ts";
-import type { AgentConnection, AgentMessage, AgentRun } from "../agent.ts";
-import { RunnerAccountError, RunnerSetupError, type CommandRunner, type RunnerPlace, type Status } from "./command.ts";
+import type { AgentConnection, AgentRun } from "../agent.ts";
+import { withoutTools } from "../run-output.ts";
+import type { SteerableMessage } from "../steering.ts";
+import type { CommandRunner, RunnerPlace } from "./command.ts";
+import { followOldRun } from "./old-run.ts";
+import { RemoteRun } from "./remote-run.ts";
 
 export interface DiscussionSource { path: string; revision: string; implementation?: boolean }
 export class MissingSource extends Error {}
@@ -13,8 +16,8 @@ export class MissingSource extends Error {}
 export interface DiscussionRunners {
   resolve(place: RunnerPlace): CommandRunner | Promise<CommandRunner>;
   pin?(paths: string[]): DiscussionSource | undefined;
-  /** Prepare the pinned checkout only after confirming the launch is missing. */
-  prepare(place: RunnerPlace, selection: AgentRun["selection"], prompt: string, source?: DiscussionSource): Promise<string | { agent: RunnerAgent }>;
+  /** Checks the subscription and puts the pinned checkout there. Only for a run that has not begun. */
+  prepare(place: RunnerPlace, selection: AgentRun["selection"], source: DiscussionSource | undefined): Promise<void>;
   /** Fails when the file is gone. */
   readAttachment?(file: Attachment): Promise<Buffer>;
   contact?(discussionId: string, connected: boolean): void;
@@ -40,6 +43,14 @@ export const runnerStorageMigration = `
   ALTER TABLE discussion_runners ADD COLUMN checkout TEXT CHECK (checkout IN ('unsure', 'removed'));
 `;
 
+/** Runs that began before this have the kind `worker`. */
+export const remoteRunMigration = `
+  ALTER TABLE discussion_launches ADD COLUMN kind TEXT NOT NULL DEFAULT 'worker' CHECK (kind IN ('worker', 'agent'));
+  ALTER TABLE discussion_launches ADD COLUMN cleaned INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE discussion_launches ADD COLUMN folders TEXT;
+  ALTER TABLE discussion_launches ADD COLUMN note TEXT;
+`;
+
 export const discussionRunnerMigration = `
   CREATE TABLE runner_preferences(
     project TEXT NOT NULL, mode TEXT NOT NULL, runner TEXT NOT NULL, PRIMARY KEY(project, mode)
@@ -60,6 +71,8 @@ export const discussionRunnerMigration = `
 
 export class DiscussionLaunches {
   readonly #db: DatabaseSync;
+  /** That can still hear something from a runner. */
+  readonly #runs = new Set<RemoteRun>();
 
   constructor(db: DatabaseSync) {
     this.#db = db;
@@ -173,8 +186,8 @@ export class DiscussionLaunches {
       if (pinned) this.#db.prepare("INSERT INTO discussion_sources VALUES(?,?,?)")
         .run(request.discussionId, pinned.path, pinned.revision);
     }
-    this.#db.prepare(`INSERT INTO discussion_launches(connection,discussion,request)
-      SELECT ?,discussion,? FROM discussion_runners WHERE discussion=?`)
+    this.#db.prepare(`INSERT INTO discussion_launches(connection,discussion,request,kind)
+      SELECT ?,discussion,?,'agent' FROM discussion_runners WHERE discussion=?`)
       .run(request.connectionId!, JSON.stringify(request), request.discussionId);
   }
 
@@ -183,191 +196,57 @@ export class DiscussionLaunches {
     return row && JSON.parse(String(row.request));
   }
 
-  connect(request: AgentRun, runners: DiscussionRunners | undefined, receive: (message: AgentMessage) => void,
-    reportContact: (connected: boolean) => void): AgentConnection | undefined {
+  connect(request: AgentRun, runners: DiscussionRunners | undefined, receive: (message: SteerableMessage) => void,
+    contact: (connected: boolean) => void, onLeft: () => void): AgentConnection | undefined {
     const id = request.connectionId;
     if (!id) return;
-    const row = this.#db.prepare(`SELECT runner,session,storage,confirmed,path,revision FROM discussion_launches
+    const row = this.#db.prepare(`SELECT runner,session,storage,confirmed,kind,path,revision FROM discussion_launches
       JOIN discussion_runners USING(discussion) LEFT JOIN discussion_sources USING(discussion) WHERE connection=?`).get(id);
     if (!row) return;
-    const session = String(row.session);
-    const place = { runner: String(row.runner), session, storage: row.storage === null ? null : String(row.storage) };
-    const implementation = !!this.implementation(request.discussionId);
-    const workspace = !implementation && request.brainstormFolder;
-    const tools = [request.tool, ...(request.historyTools ?? []), request.coordinationTool, request.studioTool]
-      .filter(tool => tool !== undefined);
-    const answers = new Map<string, boolean>();
+    const session = String(row["session"]);
+    const place = { runner: String(row["runner"]), session, storage: row["storage"] === null ? null : String(row["storage"]) };
+    const isImplementation = !!this.implementation(request.discussionId);
+    const confirm = () => {
+      this.#db.prepare("UPDATE discussion_launches SET confirmed=1 WHERE connection=?").run(id);
+      // The worker removes nothing that a run uses.
+      this.#db.prepare("UPDATE discussion_runners SET checkout=NULL WHERE session=?").run(session);
+    };
+    const options = { db: this.#db, run: request, id, place, isConfirmed: !!row["confirmed"], isImplementation, confirm, runners, receive, contact };
+    if (row["kind"] === "worker") return followOldRun(options);
     if (!request.resume) {
       // Staging happens before the core opens the brief. Retain the final
       // workspace and thread base locally so recovery can import the edits.
-      const saved = { ...request };
-      delete saved.tool;
-      delete saved.historyTools;
-      delete saved.coordinationTool;
-      delete saved.studioTool;
-      this.#db.prepare("UPDATE discussion_launches SET request=? WHERE connection=?").run(JSON.stringify(saved), id);
+      this.#db.prepare("UPDATE discussion_launches SET request=? WHERE connection=?").run(JSON.stringify(withoutTools(request)), id);
     }
-    let conflicts: string[] = [];
-    let known = !!row.confirmed;
-    // Only then is a problem with the runner no reason to wait for the outcome of an earlier launch.
-    let isUnsent = !request.resume;
-    let stopped = false;
-    let closed = false;
-    let cursor = 0;
-    let timer: NodeJS.Timeout | undefined;
-    let online: boolean | undefined;
-    const detach = () => {
-      closed = true;
-      clearTimeout(timer);
-    };
-    const contact = (connected: boolean) => {
-      if (online !== connected) {
-        runners?.contact?.(request.discussionId, connected);
-        reportContact(connected);
-      }
-      online = connected;
-    };
-
-    const sync = async () => {
-      if (!runners) throw Error("Runner unavailable");
-      const host = await runners.resolve(place);
-      if (closed) return;
-      let result = await host.status(id, cursor);
-      if (!result) isUnsent = true;
-      if (closed) return;
-      if (stopped) {
-        await host.cancel(id);
-        result = await host.status(id, cursor);
-      } else if (result?.state === "running" && host.reply) {
-        for (const [call, allow] of answers) {
-          if (closed || stopped) return;
-          if (await host.reply(id, call, { text: allow ? "Approved" : "Denied", isError: !allow })) answers.delete(call);
-        }
-        for (const call of result.calls ?? []) {
-          if (closed || stopped) return;
-          // Claim before invoking. A crash mid-call must never replay a write.
-          const claimed = this.#db.prepare("INSERT OR IGNORE INTO remote_tool_results VALUES(?,?,NULL)").run(id, call.id);
-          if (claimed.changes) {
-            const tool = tools.find(t => t.name === call.name);
-            const response = tool?.call(call.input) ?? { text: "Tool unavailable in this run", isError: true };
-            this.#db.prepare("UPDATE remote_tool_results SET response=? WHERE connection=? AND call_id=?")
-              .run(JSON.stringify(response), id, call.id);
-          }
-          const saved = this.#db.prepare("SELECT response FROM remote_tool_results WHERE connection=? AND call_id=?").get(id, call.id);
-          await host.reply(id, call.id, saved?.response ? JSON.parse(String(saved.response)) :
-            { text: "Interrupted tool call. Check its result before retrying.", isError: true });
-        }
-      } else if (!result && !known) {
-        const source = row.path ? { path: String(row.path), revision: String(row.revision), implementation } : undefined;
-        // From here on, a checkout that was removed can be there again.
-        this.#db.prepare("UPDATE discussion_runners SET checkout='unsure' WHERE session=? AND checkout='removed'").run(session);
-        const launch = await runners.prepare(place, request.selection, request.prompt, source);
-        if (closed || stopped) return;
-        if (typeof launch === "string") {
-          isUnsent = false;
-          result = await host.start({ id, session, command: launch });
-        } else {
-          if (!host.startAgent) throw new RunnerAccountError("check-failed");
-          const isDelivered = await deliverAttachments({ host, session, brainstorm: !!workspace, files: request.attachments ?? [],
-            read: runners.readAttachment, current: () => !closed && !stopped, onProgress: () => contact(true) });
-          if (!isDelivered) return;
-          let prompt = [request.briefEdit, request.prompt].filter(Boolean).join("\n\n");
-          if (workspace) {
-            await syncBrainstorm(this.#db, host, session, workspace, () => !closed && !stopped, this.#checkout(session) !== null);
-            if (closed || stopped) return;
-            prompt = ["Use brief/brief.md for the discussion brief. Keep the existing brief format. For a Studio mockup create studio/<design>/<version>/index.html and design.json with a title in the same folder.",
-              request.briefEdit, request.studioNote, request.prompt].filter(Boolean).join("\n\n");
-          }
-          if (host.reply) {
-            prompt = "Use Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions.\n\n" + prompt;
-            for (const tool of tools) tool.onOffered();
-          }
-          isUnsent = false;
-          result = await host.startAgent({ id, session, agent: launch.agent, prompt, implementation, brainstorm: !!workspace,
-            ...(host.reply && { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }),
-            conversation: request.session.id, resume: request.session.providerSessionId !== null,
-            model: request.selection.modelId, effort: request.selection.thinkingId });
-        }
-      }
-      if (!result) throw Error("Previously confirmed launch missing");
-      if (!closed && workspace && host.brainstorm && !result.neverStarted &&
-          ["completed", "failed", "cancelled"].includes(result.state)) {
-        conflicts = (await syncBrainstorm(this.#db, host, session, workspace, () => !closed))?.conflicts ?? [];
-      }
-      return result;
-    };
-
-    const poll = async () => {
-      if (closed) return;
-      let status: Status | undefined;
-      try {
-        status = await sync();
-      } catch (error) {
-        if (closed) return;
-        const undelivered = undeliveredBy(error, request.attachments);
-        if (undelivered && !known && isUnsent && !stopped) {
-          contact(true);
-          return receive({ type: "failed", code: "attachment-undelivered", undelivered, isUnsent: true, sequence: cursor + 1 });
-        } else if ((error instanceof MissingSource || error instanceof RunnerSetupError) && !known && isUnsent && !stopped) {
-          contact(true);
-          return receive({ type: "failed", code: "start-failed", isUnsent: true, sequence: cursor + 1 });
-        } else if (error instanceof RunnerAccountError) {
-          contact(true);
-          if (!stopped) return receive({ type: "failed", code: error.problem === "account-signed-out" ? "signed-out" : "billing-unclear",
-            accountProblem: error.problem, isUnsent: true, sequence: cursor + 1 });
-        } else contact(false);
-      }
-      if (closed) return;
-      if (status) {
-        contact(true);
-        if (!known) {
-          this.#db.prepare("UPDATE discussion_launches SET confirmed=1 WHERE connection=?").run(id);
-          // The worker removes nothing that a run uses.
-          this.#db.prepare("UPDATE discussion_runners SET checkout=NULL WHERE session=?").run(session);
-          known = true;
-        }
-        for (const { sequence, text, decision } of status.events) {
-          if (sequence !== cursor + 1) {
-            contact(false);
-            timer = setTimeout(poll, 1000);
-            return;
-          }
-          const message = decision ?
-            { type: "permission" as const, sequence, requestId: id + ":" + decision, title: "Remote agent requests approval", detail: text } :
-            { type: "text" as const, sequence, text };
-          if (request.resume && sequence <= request.resume.sequence) request.resume.restore(message);
-          else receive(message);
-          cursor = sequence;
-          if (closed) return;
-        }
-        if (conflicts.length && workspace) {
-          const message = { type: "text" as const, sequence: ++cursor,
-            text: "\n\nOctave found conflicting edits in " + conflicts.join(", ") + ". Both versions and deletion decisions are saved in " + workspace + "/sync-conflicts." };
-          if (request.resume && cursor <= request.resume.sequence) request.resume.restore(message);
-          else receive(message);
-        }
-        const sequence = cursor + 1;
-        switch (status.state) {
-          case "completed":
-          case "cancelled":
-            return receive({ type: status.state, sequence });
-          case "failed":
-            return receive({ type: "failed", code: "start-failed", sequence });
-          case "interrupted":
-            return receive({ type: "disconnected" });
-        }
-      }
-      timer = setTimeout(poll, runners?.pollMs ?? (online ? 1000 : 5000));
-    };
-
-    queueMicrotask(() => void poll());
-    return {
-      waitsForRemoteStop: true,
-      detach, close: detach,
-      cancel() { stopped = true; },
-      answer(requestId, decision) {
-        if (requestId.startsWith(id + ":")) answers.set(requestId.slice(id.length + 1), decision === "allow");
+    const run = new RemoteRun({
+      ...options,
+      source: row["path"] ? { path: String(row["path"]), revision: String(row["revision"]), implementation: isImplementation } : undefined,
+      mayBeNew: () => this.#checkout(session) !== null,
+      onLeft: () => {
+        this.#runs.delete(run);
+        onLeft();
       },
-    };
+    });
+    this.#runs.add(run);
+    return run;
+  }
+
+  /** Runs whose journal can still be on a runner, also those that somebody follows. */
+  ended(): (RunnerPlace & { connection: string; discussionId: string })[] {
+    return this.#db.prepare(`SELECT connection,discussion,runner,session,storage FROM discussion_launches
+      JOIN discussion_runners USING(discussion) WHERE kind='agent' AND cleaned=0 ORDER BY discussion_launches.rowid`).all().map((row) => ({
+      connection: String(row["connection"]), discussionId: String(row["discussion"]), runner: String(row["runner"]), session: String(row["session"]),
+      storage: row["storage"] === null ? null : String(row["storage"]),
+    }));
+  }
+
+  markCleaned(connection: string) {
+    this.#db.prepare("UPDATE discussion_launches SET cleaned=1 WHERE connection=?").run(connection);
+  }
+
+  /** Before the database is closed. The agents go on. */
+  close() {
+    for (const run of this.#runs) run.detach();
+    this.#runs.clear();
   }
 }

@@ -79,7 +79,9 @@ function processConfig(outDir: string, watch: boolean, input: Record<string, str
 
 function processConfigs(outDir: string, watch: boolean) {
   return [
-    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts"), runner: join(source, "core/runner.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
+    processConfig(outDir, watch, { main: join(source, "main/main.ts"), core: join(source, "core/entry.ts") }, { format: "es", entryFileNames: "[name].js", chunkFileNames: "chunks/[name].js" }),
+    // One file, because Octave also takes it to runners.
+    processConfig(outDir, watch, { runner: join(repositoryRoot, "packages/agent-runner/src/program.ts") }, { format: "es", entryFileNames: "[name].js", codeSplitting: false }),
     // A sandboxed preload script must be a single CommonJS file.
     processConfig(outDir, watch, { preload: join(source, "preload/preload.ts") }, { format: "cjs", entryFileNames: "preload.cjs" }),
   ];
@@ -89,6 +91,7 @@ function prepare(outDir: string) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   copyFileSync(join(repositoryRoot, "packages/core/src/runners/worker.py"), join(outDir, "worker.py"));
+  copyFileSync(join(repositoryRoot, "packages/agent-runner/runtime/package-lock.json"), join(outDir, "runner-lock.json"));
   copyFileSync(join(repositoryRoot, "docs/brand/octave-app-icon.png"), join(outDir, "icon.png"));
 }
 

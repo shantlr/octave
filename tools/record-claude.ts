@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { loginSession } from "./auth-ssh.ts";
 import { recordAuth } from "./record-auth.ts";
-import { simulateTurn } from "./simulate-vps-turn.ts";
 
 // Keep the CLI's JSON (which can include an email address) on the disposable
 // host. A Claude.ai login alone does not establish a subscription entitlement.
@@ -37,9 +36,6 @@ const simulate = `mkdir -p "$HOME/.local/bin" && cat > "$HOME/.local/bin/claude"
 #!/bin/sh
 echo private-fixture-error >&2
 case "$*" in
-  -p*)
-    ${simulateTurn}
-    printf '{"session_id":"sample","subtype":"success","is_error":false,"result":"%s","usage":{"input_tokens":5,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":2}}\\n' "$reply" ;;
   --version|"auth login --help") exit 0 ;;
   "auth login") echo private-fixture-link; touch "$HOME/signed-in" ;;
   "auth status")

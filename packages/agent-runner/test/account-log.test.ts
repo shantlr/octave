@@ -5,7 +5,7 @@ import { AcpConnector, type AccountReport } from "@octave/agent-acp";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeAdapter, run } from "../../../packages/agent-acp/test/support.ts";
-import { recordAccountFailure } from "../src/core/agents.ts";
+import { recordAccountFailure } from "../src/agents.ts";
 
 let folder: string;
 beforeEach(() => {

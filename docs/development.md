@@ -78,16 +78,22 @@ Individual commands are also available.
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk
+    node --disable-warning=ExperimentalWarning tools/check-runner-agents.ts   # only the agents on a runner, or one part: install, steering, outages, updates, older
     pnpm baseline                                 # start time and memory of one and three instances
     pnpm measure:resize                           # frames, renders, layout and paint while each divider moves, see docs/resize-performance.md
 
 `pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own build and temporary folder. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Runs enter in queue order, so later Electron jobs wait behind a queued full suite. All participating worktrees need the queue update for this ordering. The runner reports [queue and execution times](test-timing.md) separately. Fast and targeted Vitest checks can run at any time. A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
+
+The Docker checks play the agents on this Mac, below the real adapters in the container. `check-remote-access.ts` uses the real Claude Code with a scripted model. None of them needs an account. The volume `octave-test-runtime` keeps Node and the adapters for later checks, about 1 GB. `docker volume rm octave-test-runtime` removes it.
+
+`tools/record-claude.ts` and `tools/record-codex.ts` test real agents on a runner in a disposable container. Both need a sign-in in the browser, so only a person can run them live: `--live --smoke`, `--live --decision` with a correction during the reply, or `--live --workflow`. Use `--rehearse` with the same option first.
 
 For changes to agent behavior, choose the relevant real agents as described in [AGENTS.md](../AGENTS.md). `pnpm live` and the `live:` scripts use your subscription. Together they may use 50 million tokens in 24 hours, in any number of tests, at most three at the same time, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
 
     pnpm live <claude-code|codex> <scenario> --purpose "why"   # one agent without a window, --save records it
     pnpm live:desktop                                          # four short messages in a hidden Octave
     pnpm live:steering                                         # three replies, with a message in the middle of each
+    pnpm live:runner                                           # both agents with the program and settings of a remote runner, on this Mac
     pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
     pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, and Claude Code uses the web, `--only web` does that part, supports --rehearse
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
@@ -123,6 +129,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     apps/desktop         Electron main process, preload script, core process entry and React window
     packages/core        projects, discussions, runs, storage, prices and the scripted agent, without Electron
     packages/agent-acp   Claude Code and Codex over ACP, recordings, replay and live tests
+    packages/agent-runner  the background process of an agent with its journal and recovery, for This Mac and runners
     packages/contracts   data, commands and events that all parts share
     tools                build, development launcher, test runner and baseline
     tests                scenarios against real windows

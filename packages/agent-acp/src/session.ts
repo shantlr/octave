@@ -50,6 +50,8 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 
 export interface SessionOptions {
   role?: SessionRole;
+  /** Nobody can answer, so each request is refused at once. */
+  isUnattended?: boolean;
   keepActivityDetails?: boolean;
   researchRoots?: string[];
   homeRootCount?: number;
@@ -514,6 +516,10 @@ export class Session {
     }
 
     const generation = this.#approvalGeneration;
+    if (this.#options.isUnattended) {
+      this.stats.blockedPermissions++;
+      return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
+    }
     const policy = await this.#permissions.policy(request, parent, allow?.optionId);
     if (withdrawn.aborted || this.#stopRequest || this.#isOver || turn !== this.#turn || (!parent && !this.#children.has(request.sessionId))) {
       return { outcome: { outcome: "cancelled" as const } };
@@ -569,6 +575,8 @@ export class Session {
     // Without a connection, there is nothing to wait for but the connection. That has no limit.
     if (this.#isOver || !this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending || this.#isLost) return;
     const timeout = !this.#isWorking && this.#checks.hasPending ? this.#limits.backgroundProgress : this.#limits.progress;
+    // A timer without an end would fire at once.
+    if (timeout === Number.POSITIVE_INFINITY) return;
     const due = performance.now() + timeout;
     this.#progressTimer = setTimeout(() => {
       // Far too late means that the computer slept, and that was no silence of the agent.

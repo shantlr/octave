@@ -48,6 +48,16 @@ The desktop ships the core, supervisor and runner together. The core owns worksp
 
 **Storage on a runner.** Each runner has a storage folder, `~/.octave-runner` by default. It holds the repository copies, checkouts, discussion files, run records and package caches. The worker, the installed agents and their locks stay in `~/.octave-runner`. A session keeps the folder that it began in, so a change in Settings only affects new ones. The worker creates a folder only when somebody chooses it. Later it opens the records there and nothing else, so an unmounted disk stops new turns instead of filling the disk below it.
 
+**Agents on a runner.** A remote runner runs an agent with the same program as this Mac: `packages/agent-runner`, with its supervisor, journal, recovery and the ACP adapters. Only the way to reach it differs. The worker starts the program with a job that holds just what the run needs, with the paths of the runner. The core then follows the journal over one SSH connection (`--serve`), as JSON lines in both directions ([run-output.ts](../packages/core/src/run-output.ts)). The rules for messages to a working agent exist once, in the program.
+
+- The core numbers nothing by itself. After a lost connection or a restart it reads everything after the last output it saved. A message, an answer and a tool call have an ID, and count once on the runner and once in the core, so each can go out again.
+- A message counts as read when the agent has it in its conversation. After a stop, or after the end of the reply, the journal gives an unread one back. After a restart of the machine nothing starts again: the run is interrupted, and a message that the agent may have got is unknown.
+- Nothing that waits for Octave or for the agent has a time limit there, so a call of an Octave tool waits while the laptop is closed. The agent never asks for a permission. What its sandbox does not allow is refused.
+- A run ends in the core once its programs are gone and, in a brainstorm, its files are on the Mac. The runner deletes the journal after the core has read all of it. When the runner is away at that moment, the core does this later.
+- A run that began with an older worker is followed to its end. It takes no messages, so they wait in the queue.
+
+**What Octave installs on a runner.** Before an agent starts, the worker installs Node and the adapters into `~/.octave-runner`, about 1 GB, apart from any Node of the person. Node has the version inside Electron and a fixed checksum. The adapters come from [a lock file](../packages/agent-runner/runtime/package-lock.json) with the versions of this Mac. Each version has its own folder, and one is only removed when no run uses it and it was not needed for 14 days. The system needs Linux on x64 or arm64 with glibc 2.28 or later. When something cannot be installed, the run does not start, and the next try goes on with what is missing. When Electron gets another Node, or an adapter another version, change `runnerNode` and the lock file as well. A test compares them.
+
 **Attachments on a runner.** Before a remote turn starts, the core delivers the files of that message to `.octave/attachments` in the folder where the agent works, the same path as on the Mac. They go in parts of 4 MB with a digest of the whole file. After a lost connection, delivery goes on with what is missing, and the agent sees a file only once it is complete. When a file is gone from the Mac or the runner cannot save it, the turn ends unsent and the session names the file. Files that only earlier messages name are not delivered again. A `.gitignore` in each folder keeps them out of Review and commits.
 
 **Project access in a remote Brainstorm.** The agent works in `brainstorm-<session>`, beside the project checkout `session-<session>`. Codex can read everything there and write only in its own folder. Claude Code gets a rule that allows reading the checkout and one that denies edits. `--add-dir` would not do, because `acceptEdits` also covers added folders.
@@ -76,7 +86,7 @@ Only a workspace that a person can use counts as started. A core that takes comm
 
 **Outages.** The supervisor checks that the provider of the agent can be reached, with a TLS connection and no request, before it starts a runner. It repeats this for as long as it takes, and no agent runs meanwhile. A running agent keeps its turn. Codex says that it lost its connection. Claude Code says nothing, so the session looks for itself after 20 seconds of silence. The limit for silence does not count during an outage or while the computer sleeps.
 
-When a runner ends early, the supervisor first ends whatever is left of its programs, including commands that outlived the agent. It looks for them every second. Then it reads the journal and decides ([recovery.ts](../apps/desktop/src/core/recovery.ts)):
+When a runner ends early, the supervisor first ends whatever is left of its programs, including commands that outlived the agent. It looks for them every second. Then it reads the journal and decides ([recovery.ts](../packages/agent-runner/src/recovery.ts)):
 
 | What the journal shows | What happens |
 | --- | --- |

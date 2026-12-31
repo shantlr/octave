@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { RunnerSetupError } from "../packages/core/src/runners/command.ts";
@@ -55,6 +57,12 @@ await withVps(async ({ config, directory, admin, restart }) => {
   // As when Linux hides the open files of another process.
   const denied = at("/data/octave", source.replace("descriptors = list((process / \"fd\").iterdir())", "raise PermissionError()"));
   assert.equal(await denied.discard("used", { kind: "dropped" }), "process-inspection-denied");
+  // A connection of somebody else hides its open files, and stays longer than one of Octave that opens or closes.
+  const session = spawn("ssh", ["-F", config, "fixture", "echo ready && exec sleep 300"], { stdio: ["ignore", "pipe", "ignore"] });
+  await once(session.stdout, "data");
+  assert.equal(await data.discard("used", { kind: "dropped" }), "process-inspection-denied");
+  session.kill();
+  await once(session, "exit");
   admin(`git -c safe.directory='*' -C /data/octave/repo-sample worktree lock ${folder("used")}`);
   assert.equal(await data.discard("used", { kind: "dropped" }), false);
   admin(`git -c safe.directory='*' -C /data/octave/repo-sample worktree unlock ${folder("used")}`);

@@ -1,4 +1,4 @@
-import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentCatalog, type AgentDefault, type ResendSteerResult, type Run, type ResolveSteerResult, type RunFailure, type RunPause, type SelectionProblem, type SteerResult, type SubmitResult, type UndeliveredAttachment } from "@octave/contracts";
+import { configurableAgents, offeredAgents, thinkingLevelsFor, type AgentCatalog, type AgentDefault, type ResendSteerResult, type Run, type ResolveSteerResult, type RunFailure, type RunnerSetupIssue, type RunPause, type SelectionProblem, type Steer, type SteerResult, type SubmitResult, type UndeliveredAttachment } from "@octave/contracts";
 
 export const problems: Record<SelectionProblem, string> = {
   "agent-off": "This agent is turned off. Turn it on in Settings → Agents, or choose another one.",
@@ -77,22 +77,39 @@ export const failures: Record<RunFailure, string> = {
   "workspace-unavailable": "The checkout could not be used, so nothing was sent.",
   "connection-lost": "The agent lost its connection.",
   "attachment-undelivered": "An attachment could not be delivered, so nothing was sent.",
+  "runner-setup": "The runner could not be set up for agents, so nothing was sent.",
 };
 
-function explainUndelivered({ name, reason }: UndeliveredAttachment) {
+const setupProblems: Record<RunnerSetupIssue["problem"], string> = {
+  "no-download": "The runner could not download what its agents need, so nothing was sent. Check its internet connection and send again.",
+  unsupported: "Agents cannot run on the system of this runner, so nothing was sent.",
+  full: "The runner has no room for what its agents need, so nothing was sent. Free up space there and send again.",
+  "not-writable": "Octave cannot write to its folder on the runner, so nothing was sent. Check its permissions and send again.",
+};
+
+/** The next try goes on with what is there already. */
+const explainSetup = ({ problem, detail }: RunnerSetupIssue) => (detail ? `${setupProblems[problem]} (${detail})` : setupProblems[problem]);
+
+function explainUndelivered({ name, reason }: UndeliveredAttachment, outcome = "nothing was sent") {
   switch (reason) {
     case "missing":
-      return `“${name}” is no longer on this Mac, so nothing was sent. Attach it again.`;
+      return `“${name}” is no longer on this Mac, so ${outcome}. Attach it again.`;
     case "full":
-      return `The runner has no room for “${name}”, so nothing was sent. Free up space there and send again.`;
+      return `The runner has no room for “${name}”, so ${outcome}. Free up space there and send again.`;
     case "refused":
-      return `The runner could not save “${name}”, so nothing was sent. Check its disk and send again.`;
+      return `The runner could not save “${name}”, so ${outcome}. Check its disk and send again.`;
   }
 }
 
+/** Why a message to a working agent stayed here. */
+export function explainReturned({ undelivered }: Pick<Steer, "undelivered">, name: string) {
+  return undelivered ? explainUndelivered(undelivered, "this message was not delivered") : `Not delivered. ${name} never read this.`;
+}
+
 /** `hasWorked` when the agent got the message earlier in the same run, before the connection broke. */
-export function explainFailure({ failure, accountProblem, undelivered }: Pick<Run, "failure" | "accountProblem" | "undelivered">, name: string, hasWorked: boolean) {
+export function explainFailure({ failure, accountProblem, undelivered, runnerSetup }: Pick<Run, "failure" | "accountProblem" | "undelivered" | "runnerSetup">, name: string, hasWorked: boolean) {
   if (undelivered) return explainUndelivered(undelivered);
+  if (runnerSetup) return explainSetup(runnerSetup);
   if (accountProblem === "account-no-status") return `${name} did not confirm your account in time. ${hasWorked ? "The work stopped there." : "Nothing was sent."}`;
   return failures[failure ?? "backend-error"];
 }

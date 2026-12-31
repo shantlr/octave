@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { StartupError, isSteerMessage, type AgentConnector, type AgentRun, type SteerableConnection, type SteerableMessage, type Survivor } from "@octave/core";
+import { callTool, OutputReader, StartupError, isSteerMessage, withoutTools, type AgentConnector, type AgentRun, type SteerableConnection, type SteerableMessage, type Survivor } from "@octave/core";
+import { isLeft, Keeper } from "./keeper.ts";
 import { Journal, leaseHeld, removeJournal, type Approvals, type State } from "./journal.ts";
 import type { MessageWatch } from "./agents.ts";
-import type { CoreSettings } from "./protocol.ts";
+import type { RunSettings } from "./settings.ts";
 
 const isId = (id: string) => /^[a-f0-9-]{36}$/.test(id);
 
@@ -79,7 +79,7 @@ export function sweepJournals(databasePath: string) {
   }
 }
 
-export function supervise(connector: AgentConnector, settings: CoreSettings, watch: MessageWatch, entry: string) {
+export function supervise(connector: AgentConnector, settings: RunSettings, watch: MessageWatch, entry: string) {
   const folder = join(dirname(settings.databasePath), "runners");
   const direct = connector.connectSteerable?.bind(connector);
   const approvals = new Map<string, Approvals>();
@@ -111,11 +111,9 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
     try {
       if (!isOwn(journal, id)) throw new StartupError("runner-incompatible");
       const job = journal.job();
-      const { tool: _tool, coordinationTool: _coordination, historyTools: _history, studioTool: _studio, ...run } = job.run;
-      if (run.workspace) {
-        const mode = journal.db.prepare("SELECT body FROM commands WHERE result='true' ORDER BY id DESC LIMIT 1").get();
-        if (mode) run.workspace.autoPermissions = JSON.parse(String(mode["body"])).auto;
-      }
+      const run = withoutTools(job.run);
+      const auto = journal.latestMode();
+      if (run.workspace && auto !== undefined) run.workspace.autoPermissions = auto;
       return run;
     } finally {
       journal.db.close();
@@ -140,30 +138,15 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
 
   function attach(journal: Journal, file: string, run: AgentRun, receive: (message: SteerableMessage) => void): SteerableConnection {
     const { db } = journal;
-    const pending = new Set(run.resume?.pending);
-    const tools = [run.tool, run.coordinationTool, ...run.historyTools ?? [], run.studioTool];
+    const reader = new OutputReader(run, { receive, call: callTool });
     const modes = new Map<number, (ok: boolean) => void>();
     let cursor = 0;
     let closed = false;
     let detached = false;
-    let launches = 0;
-    let lastLaunch = 0;
     const { promise: ended, resolve } = Promise.withResolvers<void>();
-    function launch() {
-      launches++;
-      lastLaunch = Date.now();
-      const child = spawn(process.execPath, [entry, "supervise", file], {
-        detached: true, stdio: "ignore", cwd: folder, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-      });
-      child.on("error", () => {});
-      child.unref();
-      return child.pid;
-    }
-    const initial = journal.state();
-    const processId = initial.done || leaseHeld(file + ".lease") ? initial.supervisor : launch();
+    const keeper = new Keeper(journal, file, entry);
     /** Until the first message is sent, also while its agent waits for a connection or is tried again. */
     const settleStart = watch.messageStarts(run.selection.backendId);
-    let lastCheck = Date.now();
     function finish() {
       clearInterval(timer);
       settleStart("failed");
@@ -173,18 +156,12 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
     }
     function poll() {
       const state = journal.state();
-      if (!state.done && Date.now() - lastCheck > 1000 && Date.now() - lastLaunch > 3000) {
-        lastCheck = Date.now();
-        if (!leaseHeld(file + ".lease")) {
-          if (launches < 3) launch();
-          else if (!leaseHeld(file + ".worker")) {
-            db.exec("UPDATE state SET done=1, closed=1");
-            if (!closed) receive({ type: "disconnected" });
-          }
-        }
+      if (!keeper.check(state)) {
+        db.exec("UPDATE state SET done=1, closed=1");
+        if (!closed) receive({ type: "disconnected" });
       }
       if (closed) {
-        if (state.done && !leaseHeld(file + ".lease") && !leaseHeld(file + ".worker")) {
+        if (state.done && isLeft(file)) {
           finish();
           removeJournal(file);
         }
@@ -206,21 +183,13 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
           if (message.type === "failed" || message.type === "disconnected") settleStart("failed");
           // The journal of an older version does not say when the message was sent.
           else if (message.type !== "session" && message.type !== "inventory" && message.type !== "connection" && !isSteerMessage(message)) settleStart("sent");
-          const unsettled = isSteerMessage(message) && pending.has(message.submissionId);
-          if (!unsettled && "sequence" in message && message.sequence <= (run.resume?.sequence ?? 0)) {
-            run.resume?.restore(message);
-            continue;
-          }
-          if (isSteerMessage(message)) pending.delete(message.submissionId);
-          receive(message);
+          reader.message(message);
           if (closed || detached) return;
         } else if (body.type === "approvals") {
           if (!run.resume) approvals.set(run.discussionId, body.approvals);
         } else if (body.type === "quota") watch.observeQuota(body.quota);
         else if (!result && (body.type === "call" || body.type === "offered")) {
-          const tool = tools.find(t => t?.name === body.name);
-          const answer = body.type === "call" ? tool?.call(body.input) : tool?.onOffered();
-          db.prepare("UPDATE output SET result=? WHERE id=?").run(JSON.stringify(answer ?? { text: "Unavailable", isError: true }), id);
+          db.prepare("UPDATE output SET result=? WHERE id=?").run(JSON.stringify(reader.answer(id, body)), id);
         }
       }
       if (state.done && !rows.length) receive({ type: "disconnected" });
@@ -244,20 +213,17 @@ export function supervise(connector: AgentConnector, settings: CoreSettings, wat
     }, 40);
     const connection = {
       source: settings.agents?.mode === "live" ? "live" : "replay",
-      processId, ended,
-      get pendingSteers() { return [...pending]; },
+      processId: keeper.processId, ended,
+      get pendingSteers() { return [...reader.pending]; },
       steer(id, text) {
-        journal.send("commands", { type: "steer", id, text });
-        pending.add(id);
+        journal.steer(id, text);
+        reader.pending.add(id);
       },
       setAutoPermissions: auto => new Promise(resolve => modes.set(journal.send("commands", { type: "auto", auto }), resolve)),
-      answer(id, decision) {
-        const sent = db.prepare("SELECT 1 FROM commands WHERE json_extract(body, '$.type')='answer' AND json_extract(body, '$.id')=?").get(id);
-        if (!sent) journal.send("commands", { type: "answer", id, decision });
-      },
-      cancel() { db.exec("UPDATE state SET cancelled=1"); },
+      answer: (id, decision) => journal.answer(id, decision),
+      cancel: () => journal.cancel(),
       close() {
-        db.exec("UPDATE state SET closed=1");
+        journal.close();
         closed = true;
         settleStart("failed");
       },

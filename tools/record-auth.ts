@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { SshCommands } from "../packages/core/src/runners/ssh.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { SshCommands, type SshOptions } from "../packages/core/src/runners/ssh.ts";
 import { checkSubscription, observe, replay, type Step, type Trace } from "./auth-trace.ts";
 import { sshOptions } from "./auth-ssh.ts";
 import { withVps } from "./vps-fixture.ts";
-import { checkVpsReply } from "../packages/agent-acp/live/vps.ts";
+import { checkVps, playVpsTest } from "../packages/agent-acp/live/vps.ts";
+import { builtRuntime, runnerAgents, workerSource } from "./runner-agents.ts";
 
 interface Agent {
   provider: Trace["provider"];
@@ -36,6 +37,11 @@ async function rehearse(provider: Trace["provider"]) {
   console.log("Six simulated recovery scenarios passed.");
 }
 
+async function liveAgents(config: string, directory: string) {
+  const runtime = await builtRuntime(directory);
+  return { runtime, client: (more: SshOptions = {}, source = workerSource) => new SshCommands("fixture", source, { config, runtime, ...more }) };
+}
+
 async function main(agent: Agent, interrupts: AbortController) {
   const choice = process.argv[2] ?? "--rehearse";
   const test = choice === "--live" || choice === "--rehearse" ? process.argv[3] : undefined;
@@ -57,9 +63,9 @@ async function main(agent: Agent, interrupts: AbortController) {
   if (mode === "rehearsal") await rehearse(provider);
   console.log("Preparing a disposable Docker SSH host…");
   let trace: Trace | undefined;
-  await withVps(async ({ config, directory }) => {
-    const worker = readFileSync(new URL("../packages/core/src/runners/worker.py", import.meta.url), "utf8");
-    const client = new SshCommands("fixture", worker, config);
+  await withVps(async (fixture) => {
+    const { config, directory } = fixture;
+    const client = new SshCommands("fixture", workerSource, { config });
     if ((await client.probe())[provider]) throw Error("Expected an empty fixture");
     const commands = mode === "rehearsal" ? { ...real, install: simulate } : real;
     const quiet = (command: string, timeout = 30000) => spawnSync("/usr/bin/ssh",
@@ -85,15 +91,17 @@ async function main(agent: Agent, interrupts: AbortController) {
       const { state } = trace.subscription;
       if (mode === "rehearsal") assert.equal(state, "verified");
       if (state !== "verified") process.exitCode = 1;
-      else if (workflow) {
-        console.log("Subscription verified. Starting the Docker workflow.");
-        const { checkWorkflow } = await import("../packages/agent-acp/live/vps-workflow.ts");
-        const workerTest = !decision && provider === "claude" && (mode === "rehearsal" ||
-          quiet("bwrap --ro-bind / / --unshare-user --unshare-net /bin/true") !== 0);
-        await checkWorkflow(directory, config, worker, client, provider, mode === "rehearsal", interrupts.signal, workerTest, decision);
-      } else if (smoke) {
-        console.log("Subscription verified. Testing one reply through the SSH worker.");
-        await checkVpsReply(client, provider, mode === "rehearsal", interrupts.signal);
+      else if (smoke || workflow) {
+        console.log("Subscription verified. Starting the Docker test.");
+        const isRehearsal = mode === "rehearsal";
+        const hasFixedTest = provider === "claude" && (isRehearsal || quiet("bwrap --ro-bind / / --unshare-user --unshare-net /bin/true") !== 0);
+        const played = isRehearsal ? await runnerAgents(fixture, { play: playVpsTest, hasAccounts: true }) : undefined;
+        const agents = played ?? await liveAgents(config, directory);
+        try {
+          await checkVps(fixture, agents, provider, smoke ? "smoke" : decision ? "decision" : "workflow", { isRehearsal, hasFixedTest, signal: interrupts.signal });
+        } finally {
+          await played?.close();
+        }
       }
     }
     if (mode === "rehearsal") {
@@ -130,7 +138,7 @@ export async function recordAuth(agent: Agent) {
   try {
     await main(agent, interrupts);
   } catch (error) {
-    if (process.argv[2] === "--rehearse" && ["--workflow", "--decision"].includes(process.argv[3] ?? "")) throw error;
+    if (process.argv[2] === "--rehearse" && ["--smoke", "--workflow", "--decision"].includes(process.argv[3] ?? "")) throw error;
     if (interrupts.signal.aborted) console.error("Sign-in cancelled.");
     else console.error("Authentication check stopped. Check local Docker availability and retry. No terminal output is needed.");
     process.exitCode = 1;

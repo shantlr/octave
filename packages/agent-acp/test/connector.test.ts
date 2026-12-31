@@ -6,6 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { methods, RequestError, type SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { ScriptedAgent, type AgentMessage, type AgentRun } from "@octave/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { UnattendedPlace } from "../src/unattended.ts";
 import { AcpConnector, describeHandoff, type SteerableMessage } from "../src/connector.ts";
 import { RoutedConnector } from "../src/routed.ts";
 import { workspaceEdit } from "../src/session-permissions.ts";
@@ -20,11 +21,11 @@ afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 const subscription = { identity: "account" };
 
-function connect(behavior: FakeBehavior, change: Partial<AgentRun> = {}, limits: Partial<Limits> = {}) {
+function connect(behavior: FakeBehavior, change: Partial<AgentRun> = {}, limits: Partial<Limits> = {}, unattended?: UnattendedPlace) {
   const fake = fakeAdapter(behavior);
   const { messages, receive, waitFor } = messageLog<AgentMessage>();
   const stats = vi.fn();
-  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5, limits, onStats: stats });
+  const connector = new AcpConnector({ folder, start: () => fake.adapter, batchTime: 5, limits, onStats: stats, ...(unattended && { unattended }) });
   const connection = connector.connect(run(change), receive);
   const seen = (type: AgentMessage["type"]) => waitFor(1000, type);
   const ended = () => waitFor(3000, "completed", "failed", "cancelled", "disconnected");
@@ -758,6 +759,23 @@ test.each(["claude-code", "codex"] as const)("%s asks about each command in Brai
     expect(messages.some(({ type }) => type === "blocked")).toBe(false);
     await vi.waitFor(() => expect(stats).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ blockedPermissions: 0 })));
   }
+});
+
+test.each(["claude-code", "codex"] as const)("%s on a runner is refused in Brainstorm without a question, because nobody can answer there", async (backendId) => {
+  const outcomes: unknown[] = [];
+  let turns = 0;
+  const { messages, ended } = connect({
+    ...subscription,
+    onPrompt: async ({ client, say }) => {
+      turns++;
+      outcomes.push(await askShell(client, backendId, "pnpm test"));
+      await say("Done");
+    },
+  }, { selection: { backendId, modelId: "small", thinkingId: null }, brainstormFolder: folder }, {}, { kind: "brainstorm", folder, project: folder });
+  expect(await ended()).toMatchObject({ type: "completed" });
+  expect(outcomes).toEqual([chose("no")]);
+  expect(messages.some(({ type }) => type === "permission")).toBe(false);
+  expect(turns).toBe(1);
 });
 
 test("Allow for session in Brainstorm covers one Codex command in one directory of the workspace", async () => {

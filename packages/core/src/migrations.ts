@@ -1,4 +1,4 @@
-import { discussionRunnerMigration, runnerStorageMigration } from "./runners/discussions.ts";
+import { discussionRunnerMigration, runnerStorageMigration, remoteRunMigration } from "./runners/discussions.ts";
 import { historyMigration } from "./session-history.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { cleanupDroppedMigration, cleanupMigration } from "./cleanup/migration.ts";
@@ -477,6 +477,9 @@ export const migrations: readonly string[] = [
    CREATE TRIGGER permission_changed AFTER UPDATE OF status ON permission_requests BEGIN
      INSERT INTO run_events(run_id,kind,detail) VALUES(new.run_id,'permission',json_object('id',new.id,'status',new.status));
    END;`,
+  remoteRunMigration,
+  `ALTER TABLE runs ADD COLUMN runner_setup TEXT;
+   ALTER TABLE steers ADD COLUMN undelivered TEXT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

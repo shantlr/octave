@@ -98,7 +98,8 @@ export class FakeCodex {
         return this.loadsTools ? void this.#listTools().finally(answer) : answer();
       }
       case "thread/read":
-        return reply({ thread: this.#thread("/") });
+        // A new program has not loaded what an earlier one left.
+        return reply({ thread: { ...this.#thread("/"), ...(!this.thread["cwd"] && { status: { type: "notLoaded" } }) } });
       case "account/rateLimits/read":
         return reply({ rateLimits: this.rateLimits, rateLimitsByLimitId: {} });
       case "turn/start": {
@@ -131,8 +132,14 @@ export class FakeCodex {
     return Promise.allSettled(Object.values(servers).flatMap(({ url, http_headers }) => (url ? [requestTools(url, http_headers, "tools/list")] : [])));
   }
 
+  /** Calls a tool that Octave offers, over the connection that it was given when its thread started. */
+  callTool(server: string, name: string, input: unknown) {
+    const { url, http_headers } = (this.thread["config"] as { mcp_servers: Record<string, { url: string; http_headers?: Record<string, string> }> }).mcp_servers[server]!;
+    return requestTools(url, http_headers, "tools/call", { name, arguments: input }, { threadId });
+  }
+
   #thread(cwd: unknown) {
-    return { id: threadId, preview: "", ephemeral: this.thread["ephemeral"] === true, historyMode: "legacy", modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: null, cwd, cliVersion: "0.179.0", source: "appServer", name: null, turns: [] };
+    return { id: threadId, preview: "", ephemeral: this.thread["ephemeral"] === true, historyMode: "legacy", modelProvider: "openai", model, createdAt: 1, updatedAt: 1, status: { type: "idle" }, path: this.thread["ephemeral"] === true ? null : `/nowhere/sessions/${threadId}.jsonl`, cwd, cliVersion: "0.179.0", source: "appServer", name: null, turns: [] };
   }
 
   async started(count: number) {
