@@ -1,10 +1,12 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { designFlows } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { migrations } from "../src/migrations.ts";
+import { setAsideMigration } from "../src/designs/migration.ts";
 import { Store } from "../src/store.ts";
 import { folder, start, type Connection } from "./memory/support.ts";
+import { stepsBefore } from "./support/database.ts";
 
 const open = () => start({ hasFolder: true });
 type App = ReturnType<typeof open>;
@@ -154,9 +156,19 @@ test("files are named by their folder, and an edit keeps the mark", () => {
 
 test("a profile from before has all its mockups in consideration", () => {
   const file = join(folder, "old.db");
-  new Store(file, migrations.slice(0, -1)).close();
+  new Store(file, stepsBefore(setAsideMigration)).close();
+  const database = new DatabaseSync(file);
+  database.exec(`INSERT INTO projects (id, name, color, position) VALUES ('p', 'Project', '#000', 0);
+    INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'Discussion', 'p', 0);
+    INSERT INTO design_directions (id, discussion_id, position) VALUES ('a', 'd', 0), ('b', 'd', 1);
+    INSERT INTO design_revisions (id, direction_id, number, parent_id, title, source_kind, html, created_at) VALUES
+      ('list', 'a', 1, NULL, 'List', 'paste', '<p>List</p>', '2026-01-01'), ('grid', 'b', 1, 'list', 'Grid', 'branch', '<p>Grid</p>', '2026-01-02')`);
+  database.close();
   const store = new Store(file);
-  expect(store.designs.snapshot().revisions).toEqual([]);
+  const { revisions } = store.designs.snapshot();
+  expect(revisions.map(({ id, title, isSetAside = false }) => ({ id, title, isSetAside, html: store.designs.html(id), choice: store.designs.personChoice(id) }))).toEqual([
+    { id: "list", title: "List", isSetAside: false, html: "<p>List</p>", choice: undefined },
+    { id: "grid", title: "Grid", isSetAside: false, html: "<p>Grid</p>", choice: undefined },
+  ]);
   store.close();
-  rmSync(file);
 });

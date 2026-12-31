@@ -12,7 +12,7 @@ import { sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
 import { claim, refsIn, start as startMemory } from "./memory/support.ts";
-import { databasePath } from "./support/database.ts";
+import { databasePath, stepsBefore } from "./support/database.ts";
 
 let folder: string;
 beforeEach(() => {
@@ -132,9 +132,8 @@ test("the memory takes the words of the person, and never the page", () => {
 test.each(["comments", "reply links"])("a profile with only %s keeps its draft and gains both tables", feature => {
   const path = join(folder, "old.db");
   // The migration that adds whichever table is missing.
-  const repair = migrations.findLastIndex((sql) => sql.includes("reply_designs"));
-  const previous = migrations.slice(0, repair);
-  if (feature === "reply links") previous[repair - 1] = migrations[repair]! + " DROP TABLE design_comments;";
+  const previous = stepsBefore("CREATE TABLE IF NOT EXISTS reply_designs");
+  if (feature === "reply links") previous[previous.length - 1] = migrations[previous.length]! + " DROP TABLE design_comments;";
   const old = new Store(path, previous);
   old.addProject({ id: "p", name: "P", color: "#000000", agentOverride: null });
   old.addDiscussion({ id: "d", title: "D", isTitleProvisional: false, homeProjectId: "p", linkedProjectIds: [], closedAt: null, agent: null });

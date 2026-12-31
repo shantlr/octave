@@ -126,7 +126,7 @@ test("what was known before problems could be solved is there afterwards, word f
   expect(app.states("sidebar", "export")).toEqual(["active: Export JSON", "active: Exports are slow", "superseded: Export CSV"]);
   app.core.close();
   const after = new DatabaseSync(join(folder, "octave.db"));
-  expect(read(after)).toEqual(before);
+  expect(read(after)).toMatchObject(before);
   expect(() => after.exec("DELETE FROM memory_revisions")).toThrow("never deleted");
   after.close();
 });

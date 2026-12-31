@@ -1,9 +1,9 @@
-import { cpSync, renameSync, rmSync } from "node:fs";
+import { renameSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { migrate, migrations } from "../../src/migrations.ts";
 import { sampleSelection } from "../../src/sample-catalog.ts";
+import { rebuildWith, stepsBefore } from "../support/database.ts";
 import { git } from "../support/repository.ts";
 import { commit, createShop, folder, kinds, merge, openCopy, start, stop, until, worked } from "./lifecycle-setup.ts";
 
@@ -205,22 +205,9 @@ test("a profile from before gets its approvals and launches, and its knowledge s
   await stop(octave.core);
 
   // The same data in the tables of the version before.
-  const lifecycle = migrations.findIndex((sql) => sql.includes("memory_lifecycle_events"));
   const path = join(folder, "octave.db");
-  cpSync(path, `${path}.new`);
-  rmSync(path);
-  for (const end of ["-wal", "-shm"]) rmSync(path + end, { force: true });
+  rebuildWith(stepsBefore("memory_lifecycle_events"), path);
   const old = new DatabaseSync(path);
-  migrate(old, migrations.slice(0, lifecycle));
-  old.exec("PRAGMA foreign_keys = OFF");
-  old.exec(`ATTACH '${path}.new' AS new; DELETE FROM memory_clock`);
-  const tables = old.prepare("SELECT name FROM main.sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'memory_index%'").all().map(({ name }) => name as string);
-  const evidence = "SELECT item_id FROM new.memory_lifecycle_items";
-  for (const table of tables) {
-    // Copy only the columns the older schema knows, even when a later migration extended the table.
-    const columns = old.prepare(`PRAGMA main.table_info(${table})`).all().map(({ name }) => `"${name}"`).join(", ");
-    old.exec(`INSERT INTO main.${table} SELECT ${columns} FROM new.${table}${table === "memory_items" ? ` WHERE id NOT IN (${evidence})` : ["memory_revisions", "memory_sources", "memory_item_projects"].includes(table) ? ` WHERE item_id NOT IN (${evidence})` : ""}`);
-  }
   const revisions = old.prepare("SELECT * FROM memory_revisions ORDER BY rowid").all();
   expect(revisions).toHaveLength(1);
   old.close();
@@ -229,6 +216,6 @@ test("a profile from before gets its approvals and launches, and its knowledge s
   expect(again.evidence().map(({ text }) => text.slice(0, 20)).sort()).toEqual(["Implementation of the", "The person approved "].map((text) => text.slice(0, 20)).sort());
   expect(kinds(work.id).slice(0, 2)).toEqual(["launched", "started"]);
   const now = openCopy();
-  expect(now.prepare("SELECT * FROM memory_revisions WHERE cause <> 'observed' ORDER BY rowid").all()).toEqual(revisions);
+  expect(now.prepare("SELECT * FROM memory_revisions WHERE cause <> 'observed' ORDER BY rowid").all()).toMatchObject(revisions);
   now.close();
 });

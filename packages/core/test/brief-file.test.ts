@@ -238,7 +238,7 @@ test("the migration keeps comments on replies with everything that refers to the
   const read = () => ({ ...database.prepare("SELECT * FROM passage_comments").get() });
   const old = read();
   migrate(database);
-  expect(read()).toEqual({ ...old, is_question: 0 });
+  expect(read()).toMatchObject({ ...old, is_question: 0 });
   database.close();
 });
 

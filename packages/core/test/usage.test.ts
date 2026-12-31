@@ -177,7 +177,7 @@ test.each([["offline", async () => Promise.reject(new Error("offline"))], ["a br
 test("a damaged copy of the prices falls back to the ones in the build", () => {
   open().core.close();
   const database = new DatabaseSync(path);
-  database.exec(`INSERT INTO rate_cache VALUES (1, '{"observedAt":"2030-01-01T00:00:00Z","models":{"claude-haiku-5-5":')`);
+  database.exec(`INSERT INTO rate_cache (only_row, content) VALUES (1, '{"observedAt":"2030-01-01T00:00:00Z","models":{"claude-haiku-5-5":')`);
   database.close();
   const { core, run, usageOf } = open();
   expect(usageOf(run("s", usage([haiku(1000)]))).models[0]!.apiEquivalent!.ratesObservedAt).toBe(bundledRates.observedAt);

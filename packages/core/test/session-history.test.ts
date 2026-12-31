@@ -109,6 +109,36 @@ test("knowledge dates, sources and replacements are project scoped", () => {
   app.core.close();
 });
 
+test("briefs and mockups are listed without a revision, newest first, and only those of that discussion", () => {
+  const app = start();
+  app.core.close();
+  const db = new DatabaseSync(join(folder, "octave.db"));
+  const brief = db.prepare("INSERT INTO brief_revisions(id,discussion_id,number,title,markdown,evidence,decisions,artifacts,approved_at) VALUES(?,?,?,'Box',?,'[]','[]','[]','2025-01-01')");
+  // More than one page. The names run against the order.
+  const numbers = Array.from({ length: 12 }, (_, index) => index + 1);
+  for (const number of numbers) brief.run(`brief-${99 - number}`, "sidebar", number, `Brief ${number}`);
+  brief.run("other-brief", "redesign", 1, "Other brief");
+  db.exec(`
+    INSERT INTO design_directions(id,discussion_id,position) VALUES('list','sidebar',1),('grid','sidebar',2),('other','redesign',1);
+    INSERT INTO design_revisions(id,direction_id,number,title,html,source_kind,created_at) VALUES
+      ('z','list',1,'List','<p>List 1</p>','paste','2025-01-01'),('y','grid',1,'Grid','<p>Grid 1</p>','paste','2025-01-01'),
+      ('o','other',1,'Other','<p>Other</p>','paste','2025-01-01'),('x','list',2,'List','<p>List 2</p>','paste','2025-01-01');
+  `);
+  const [, read] = historyTools(db, "redesign", () => true);
+  const all = (section: string) => {
+    const contents: string[] = [];
+    for (let next: object | null = {}; next;) {
+      const page: { items: { content: string }[]; next: object | null } = JSON.parse(read!.call({ session: "sidebar", section, ...next }).text).result;
+      contents.push(...page.items.map(({ content }) => content));
+      next = page.next;
+    }
+    return contents;
+  };
+  expect(all("brief")).toEqual(numbers.map((number) => `Brief ${number}`).reverse());
+  expect(all("design")).toEqual(["<p>List 2</p>", "<p>Grid 1</p>", "<p>List 1</p>"]);
+  db.close();
+});
+
 test("implementation history includes revisions, related discussions and distinguishes missing telemetry", () => {
   const app = start();
   const old = app.turn("Build", undefined, { agent: "codex" }).connection.run.runId;

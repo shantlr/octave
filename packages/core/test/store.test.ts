@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { StartupError } from "../src/errors.ts";
 import { migrate, migrations } from "../src/migrations.ts";
 import { Store } from "../src/store.ts";
+import { stepsBefore } from "./support/database.ts";
 
 let folder: string;
 let path: string;
@@ -26,6 +27,11 @@ function createStore() {
   store.saveDraft("d", "kept");
   return store;
 }
+
+/** For older tables, which the store of today cannot write. */
+const sampleRun = `INSERT INTO projects (id, name, color, position) VALUES ('p', 'Project', '#000', 0);
+  INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'Discussion', 'p', 0);
+  INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, last_sequence, origin, agent) VALUES ('r', 'd', 's', 'c', 'completed', 4, 'user', '{"backendId":"codex","modelId":null,"thinkingId":null}')`;
 
 function codeOf(work: () => unknown) {
   try {
@@ -217,15 +223,26 @@ test.each(["main", "investigation", "interrupted", "merged investigation", "thre
   }[version]!;
   const hasEvents = old.includes(events!);
   migrate(db, [...migrations.slice(0, first), ...old]);
-  if (!hasEvents) db.exec("INSERT INTO disabled_agents VALUES ('codex')");
-  else db.exec("INSERT INTO knowledge_dates VALUES ('sample', 1, 123)");
+  const [hasActivity, hasDisabled, hasThreads] = [activity!, disabled!, threads!].map(step => old.includes(step));
+  db.exec(`${sampleRun}; INSERT INTO entries (id, discussion_id, run_id, role, text) VALUES ('e', 'd', 'r', 'user', 'Question')`);
+  if (hasActivity) db.exec("UPDATE runs SET activity_count = 2; INSERT INTO run_activity VALUES (7, 'r', 'z', 'Read', 'completed', 'a.txt'), (8, 'r', 'a', 'Edit', 'failed', 'b.txt')");
+  if (hasDisabled) db.exec("INSERT INTO disabled_agents VALUES ('codex')");
+  if (hasThreads) db.exec(`UPDATE discussions SET focus = '{"mainId":"m"}', question_notes = '[]'`);
+  if (hasEvents) db.exec(`UPDATE runs SET recorded = 1, context_prefix = 'Before'; INSERT INTO knowledge_dates VALUES ('sample', 1, 123);
+    INSERT INTO run_events VALUES ('r', 20, 'tool', '{"id":"z"}'), ('r', 10, 'tool', '{"id":"a"}')`);
   migrate(db);
-  expect(db.prepare("SELECT activity_count,recorded,context_prefix FROM runs").all()).toEqual([]);
-  expect(db.prepare("SELECT * FROM run_activity").all()).toEqual([]);
-  expect(db.prepare("SELECT * FROM run_events").all()).toEqual([]);
-  expect(db.prepare("SELECT backend_id FROM disabled_agents").all()).toEqual(!hasEvents ? [{ backend_id: "codex" }] : []);
-  expect(db.prepare("SELECT at_ms FROM knowledge_dates").all()).toEqual(!hasEvents ? [] : [{ at_ms: 123 }]);
-  expect(db.prepare("SELECT focus,question_notes FROM discussions").all()).toEqual([]);
+  expect(db.prepare("SELECT id,status,last_sequence,activity_count,recorded,context_prefix FROM runs").all())
+    .toEqual([{ id: "r", status: "completed", last_sequence: 4, activity_count: hasActivity ? 2 : null, recorded: hasEvents ? 1 : null, context_prefix: hasEvents ? "Before" : null }]);
+  expect(db.prepare("SELECT id,run_id,role,text FROM entries").all()).toEqual([{ id: "e", run_id: "r", role: "user", text: "Question" }]);
+  expect(db.prepare("SELECT * FROM run_activity ORDER BY id").all()).toMatchObject(!hasActivity ? [] : [
+    { id: 7, run_id: "r", call_id: "z", title: "Read", status: "completed", detail: "a.txt" }, { id: 8, run_id: "r", call_id: "a", title: "Edit", status: "failed", detail: "b.txt" },
+  ]);
+  expect(db.prepare("SELECT * FROM run_events ORDER BY rowid").all()).toMatchObject(!hasEvents ? [] : [
+    { run_id: "r", at_ms: 20, kind: "tool", detail: '{"id":"z"}' }, { run_id: "r", at_ms: 10, kind: "tool", detail: '{"id":"a"}' },
+  ]);
+  expect(db.prepare("SELECT backend_id FROM disabled_agents").all()).toEqual(hasDisabled ? [{ backend_id: "codex" }] : []);
+  expect(db.prepare("SELECT * FROM knowledge_dates").all()).toMatchObject(hasEvents ? [{ item_id: "sample", revision: 1, at_ms: 123 }] : []);
+  expect(db.prepare("SELECT id,focus,question_notes FROM discussions").all()).toEqual([{ id: "d", focus: hasThreads ? '{"mainId":"m"}' : null, question_notes: hasThreads ? "[]" : null }]);
   expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(migrations.length);
   db.close();
 });
@@ -241,6 +258,9 @@ test("the pre-merge thread schema gains the main migrations without losing threa
   old.close();
   const saved = new DatabaseSync(path);
   saved.prepare("UPDATE discussions SET question_notes = ? WHERE id = ?").run(JSON.stringify([{ question: focus.question, text: "Check the menu." }]), discussion.id);
+  saved.exec(`INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, last_sequence, origin, agent) VALUES
+      ('z', 'd', 's1', 'c1', 'completed', 4, 'user', '{"backendId":"codex","modelId":null,"thinkingId":null}'), ('a', 'thread', 's2', 'c2', 'failed', 2, 'user', '{"backendId":"codex","modelId":null,"thinkingId":null}');
+    INSERT INTO entries (id, discussion_id, run_id, role, text) VALUES ('e1', 'd', 'z', 'user', 'Question'), ('e2', 'thread', 'a', 'user', 'Which one?')`);
   saved.close();
 
   const upgraded = new Store(path);
@@ -248,7 +268,11 @@ test("the pre-merge thread schema gains the main migrations without losing threa
   expect(upgraded.findDiscussion(discussion.id)?.questionNotes).toEqual([{ question: focus.question, text: "Check the menu." }]);
   upgraded.close();
   const db = new DatabaseSync(path);
-  expect(db.prepare("SELECT outage, pause, activity_count, recorded, context_prefix FROM runs").all()).toEqual([]);
+  expect(db.prepare("SELECT id, run_id, text FROM entries ORDER BY position").all()).toEqual([{ id: "e1", run_id: "z", text: "Question" }, { id: "e2", run_id: "a", text: "Which one?" }]);
+  const added = { outage: null, pause: null, activity_count: null, recorded: null, context_prefix: null };
+  expect(db.prepare("SELECT id, discussion_id, status, last_sequence, outage, pause, activity_count, recorded, context_prefix FROM runs ORDER BY rowid").all()).toEqual([
+    { id: "z", discussion_id: "d", status: "completed", last_sequence: 4, ...added }, { id: "a", discussion_id: "thread", status: "failed", last_sequence: 2, ...added },
+  ]);
   expect(db.prepare("SELECT * FROM disabled_agents").all()).toEqual([]);
   expect(db.prepare("PRAGMA user_version").get()?.["user_version"]).toBe(migrations.length);
   db.close();
@@ -277,4 +301,40 @@ test("requests keep their order, answers and events when Octave can block them",
     .toEqual([{ id: "a", status: "denied" }, { id: "b", status: "blocked" }, { id: "c", status: "pending" }]);
   expect(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'requests_by_run'").all()).toHaveLength(1);
   db.close();
+});
+
+test("messages to a working agent keep their words, state and order when others can wait in a queue", () => {
+  new Store(path, stepsBefore("CREATE TABLE new_steers")).close();
+  const old = new DatabaseSync(path);
+  // The names run against the order in which they were sent.
+  old.exec(`${sampleRun};
+    INSERT INTO runs (id, discussion_id, submission_id, connection_id, status, origin, agent) VALUES ('r2', 'd', 's2', 'c2', 'completed', 'user', '{"backendId":"codex","modelId":null,"thinkingId":null}');
+    INSERT INTO steers (id, discussion_id, run_id, text, draft, status, reader_run_id, resolution) VALUES
+      ('z', 'd', 'r', '> Noted, unread', 'unread', 'pending', NULL, NULL),
+      ('y', 'd', 'r', 'Back, returned', 'returned', 'returned', NULL, NULL),
+      ('x', 'd', 'r', 'Maybe, uncertain', 'uncertain', 'uncertain', NULL, NULL),
+      ('w', 'd', 'r', 'Seen, read', 'read', 'read', 'r2', NULL),
+      ('v', 'd', 'r', 'Gone, resolved', 'resolved', 'returned', NULL, 'discard'),
+      ('u', 'd', 'r2', 'Last, unread', 'last', 'pending', NULL, NULL);
+    INSERT INTO entries (id, discussion_id, run_id, role, text) VALUES ('e', 'd', 'r', 'agent', 'Noted.');
+    INSERT INTO passage_comments (id, discussion_id, entry_id, start_offset, end_offset, quote, place, places, text, steer_id) VALUES ('c', 'd', 'e', 0, 5, 'Noted', 1, 1, 'unread', 'z')`);
+  old.close();
+
+  const store = new Store(path);
+  const sent = { discussionId: "d", runId: "r" };
+  const open = [
+    { ...sent, id: "z", text: "> Noted, unread", status: "pending" },
+    { ...sent, id: "y", text: "Back, returned", status: "returned" },
+    { ...sent, id: "x", text: "Maybe, uncertain", status: "uncertain" },
+    { ...sent, id: "u", text: "Last, unread", status: "pending", runId: "r2" },
+  ];
+  expect(store.snapshot().steers).toEqual(open);
+  expect(["z", "y", "x", "w", "v", "u"].map((id) => store.findSteer(id)).map((steer) => [steer?.draft, steer?.status, steer?.readerRunId, steer?.resolution, steer?.selection])).toEqual([
+    ["unread", "pending", null, null, null], ["returned", "returned", null, null, null], ["uncertain", "uncertain", null, null, null],
+    ["read", "read", "r2", null, null], ["resolved", "returned", null, "discard", null], ["last", "pending", null, null, null],
+  ]);
+  // The comment stays with its message, and comes back with it.
+  expect(store.snapshot().comments).toEqual([]);
+  expect(store.releaseComments("z")).toMatchObject([{ id: "c", text: "unread" }]);
+  store.close();
 });
