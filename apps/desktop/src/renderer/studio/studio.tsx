@@ -58,8 +58,11 @@ export function Studio({ discussion: { id }, control, coreStopped }: StudioProps
   const wasWide = useRef(isWide);
   useLayoutEffect(() => {
     const hasGrown = isWide && !wasWide.current;
+    // What had the focus outside of it, such as the message, is out of sight now.
+    const isAway = control.wantsFocus.current && !pane.current!.contains(document.activeElement);
+    control.wantsFocus.current = false;
     wasWide.current = isWide;
-    if (hasGrown && document.activeElement === document.body) pane.current!.querySelector<HTMLElement>(":scope > header .talk-button, .map-root:not([hidden]) .talk-button")?.focus();
+    if (isAway || (hasGrown && document.activeElement === document.body)) pane.current!.querySelector<HTMLElement>(":scope > header .talk-button, .map-root:not([hidden]) .talk-button")?.focus();
   }, [isWide]);
   const notices = (
     <>

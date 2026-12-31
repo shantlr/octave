@@ -528,6 +528,150 @@ test("one Escape closes the Studio from any step, and what lies on top goes firs
   });
 });
 
+const expandKeys = "ControlOrMeta+Shift+f";
+const isMac = process.platform === "darwin";
+const expandLabel = isMac ? "⇧⌘F" : "Ctrl+Shift+F";
+const isExpanded = (octave: Instance) => expect.poll(async () => (await octave.page.evaluate<number>("innerWidth")) - ((await studio(octave).boundingBox())?.width ?? 0)).toBe(0);
+/** As from the keyboard. The one of the test driver goes past the main process. */
+const pressExpand = (octave: Instance, times = 1) => octave.app.evaluate(({ BrowserWindow }, { count, mod }) => {
+  const { webContents } = BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!;
+  for (let at = 0; at < count; at += 1) webContents.sendInputEvent({ type: "keyDown", keyCode: "F", modifiers: [mod, "shift", ...(at > 0 ? ["isautorepeat" as const] : [])] });
+  webContents.sendInputEvent({ type: "keyUp", keyCode: "F", modifiers: [mod, "shift"] });
+}, { count: times, mod: isMac ? "meta" as const : "control" as const });
+
+test("one key expands the Studio, brings the conversation back and opens it expanded", async ({ lab }) => {
+  const { octave } = await withChanges(lab, "expand-key");
+  const { keyboard } = octave.page;
+  const talk = inStudio(octave, "Conversation");
+  const isBeside = async () => {
+    await expect(talk).toHaveCount(0);
+    await expect(octave.message).toBeFocused();
+    await expect(octave.message).toHaveValue("Half a thought");
+    const [side, message] = [(await studio(octave).boundingBox())!, (await octave.message.boundingBox())!];
+    expect(message.x + message.width).toBeLessThanOrEqual(side.x);
+  };
+
+  await test.step("from the message on the map and back, with the key on both buttons", async () => {
+    await octave.message.fill("Half a thought");
+    const aria = isMac ? "Meta+Shift+F" : "Control+Shift+F";
+    await expect(inStudio(octave, "Expand Studio")).toHaveAttribute("title", `Give the Studio the whole window (${expandLabel})`);
+    await expect(inStudio(octave, "Expand Studio")).toHaveAttribute("aria-keyshortcuts", aria);
+    await keyboard.press(expandKeys);
+    await isExpanded(octave);
+    await expect(talk).toBeFocused();
+    await expect(talk).toHaveAttribute("title", `Back to the conversation (${expandLabel})`);
+    await expect(talk).toHaveAttribute("aria-keyshortcuts", aria);
+    await octave.screenshot("expand-key-map");
+    await keyboard.press(expandKeys);
+    await isBeside();
+    await octave.screenshot("expand-key-back");
+  });
+
+  await test.step("held down, it counts once", async () => {
+    await keyboard.down("ControlOrMeta");
+    await keyboard.down("Shift");
+    for (let count = 0; count < 4; count += 1) await keyboard.down("f");
+    for (const key of ["f", "Shift", "ControlOrMeta"]) await keyboard.up(key);
+    await isExpanded(octave);
+    await keyboard.press(expandKeys);
+    await isBeside();
+  });
+
+  await test.step("an answer, a note and the place on the map stay", async () => {
+    await inStudio(octave, "Show me what changed · 4 screens").click();
+    await panel(octave).getByRole("button", { name: "Next: Template →" }).click();
+    await panel(octave).getByRole("button", { name: /No, only the template/ }).click();
+    const note = panel(octave).getByRole("textbox", { name: "Note" });
+    await note.fill("Start on Sun");
+    await note.press(expandKeys);
+    await isExpanded(octave);
+    // Writing goes on where it was.
+    await expect(note).toBeFocused();
+    await keyboard.type("day");
+    await expect(send(octave).locator("b")).toHaveText("2");
+    await keyboard.press(expandKeys);
+    await isBeside();
+    await expect(stop(octave)).toHaveText(/^Template/);
+    await expect(note).toHaveValue("Start on Sunday");
+    await expect(octave.page.locator(".composer")).toContainText("1 comment");
+    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await inStudio(octave, "Fit all").click();
+    await node(octave, "Report").getByRole("button", { name: "Report", exact: true }).click();
+    await still(octave);
+    const before = await camera(octave);
+    await keyboard.press(expandKeys);
+    await isExpanded(octave);
+    await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Report");
+    await keyboard.press(expandKeys);
+    await expect(octave.message).toBeFocused();
+    await still(octave);
+    expect(await camera(octave)).toBe(before);
+  });
+
+  await test.step("on a single mockup, also while its page has the keyboard", async () => {
+    await node(octave, "Octies").getByRole("button", { name: "Open Octies in focused mode" }).dispatchEvent("click", { detail: 1 });
+    await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Octies as cards");
+    await octave.message.press(expandKeys);
+    await isExpanded(octave);
+    await keyboard.press(expandKeys);
+    await isBeside();
+    const frame = studio(octave).locator(".preview iframe");
+    const inPage = studio(octave).frameLocator(".preview iframe").getByRole("button").first();
+    await expect(frame).toHaveAttribute("sandbox", /allow-scripts/);
+    const focusPage = () => expect(async () => {
+      await inPage.click();
+      await expect(frame).toBeFocused({ timeout: 200 });
+    }).toPass();
+    await focusPage();
+    await pressExpand(octave, 4);
+    await isExpanded(octave);
+    await still(octave);
+    await isExpanded(octave);
+    await expect(frame).toBeFocused();
+    await octave.screenshot("expand-key-single");
+    await pressExpand(octave);
+    await isBeside();
+    await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Octies as cards");
+    // What lies on top keeps the key for itself.
+    await inStudio(octave, "More actions").click();
+    await keyboard.press(expandKeys);
+    await expect(talk).toHaveCount(0);
+    await keyboard.press("Escape");
+    await inStudio(octave, "← Map").click();
+  });
+
+  await test.step("closed or behind another pane, it opens expanded with what is open", async () => {
+    await octave.message.focus();
+    await leave(octave);
+    await octave.message.press(expandKeys);
+    await isExpanded(octave);
+    await expect(talk).toBeFocused();
+    await expect(panel(octave)).toBeVisible();
+    await octave.screenshot("expand-key-from-closed");
+    await keyboard.press(expandKeys);
+    await isBeside();
+    await keyboard.press("ControlOrMeta+Shift+b");
+    await expect(octave.page.getByRole("complementary", { name: "Brief" })).toBeVisible();
+    await expect(studio(octave)).toHaveCount(0);
+    await octave.message.press(expandKeys);
+    await isExpanded(octave);
+    await expect(panel(octave)).toBeVisible();
+  });
+
+  await test.step("without room for both, it closes the Studio and opens it again", async () => {
+    await resize(octave, 900, 700);
+    await isExpanded(octave);
+    await keyboard.press(expandKeys);
+    await expect(studio(octave)).toHaveCount(0);
+    await expect(octave.message).toBeFocused();
+    await expect(octave.message).toHaveValue("Half a thought");
+    await keyboard.press(expandKeys);
+    await isExpanded(octave);
+    await octave.screenshot("expand-key-narrow");
+    await leave(octave);
+  });
+});
+
 test("the expanded Studio sends what waits by itself, and leads back to the conversation", async ({ lab }) => {
   const { octave } = await withChanges(lab, "wide");
   await octave.message.fill("Half a thought");
@@ -618,7 +762,7 @@ test("the expanded Studio sends what waits by itself, and leads back to the conv
     await octave.screenshot("map-10g-working");
     await octave.finishLatest(4);
     await expect(talk.locator(".news")).toBeVisible();
-    await expect(talk).toHaveAttribute("title", "There is a new reply");
+    await expect(talk).toHaveAttribute("title", `There is a new reply (${expandLabel})`);
     await octave.screenshot("map-10h-new-reply");
   });
 

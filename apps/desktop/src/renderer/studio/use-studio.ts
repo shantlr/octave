@@ -141,6 +141,8 @@ export function useStudio({ panes, active }: StudioOptions) {
   const [heard, setHeard] = useState<Readonly<Record<string, string | undefined>>>({});
   const viewsNow = useRef(views);
   viewsNow.current = views;
+  /** The Studio was expanded with the key, so the focus follows it there. */
+  const wantsFocus = useRef(false);
   const isBusy = useRef(false);
   const isSending = useRef(false);
   const change = (discussionId: string, next: StudioView) => setViews((current) => ({ ...current, [viewId(discussionId)]: { ...current[viewId(discussionId)], notice: undefined, ...next } }));
@@ -182,6 +184,10 @@ export function useStudio({ panes, active }: StudioOptions) {
   const showConversation = (discussionId: string) => {
     if (hasRoomBeside()) update(discussionId, () => ({ isWide: false }));
     else panes.close(discussionId);
+  };
+  const talk = (discussionId: string) => {
+    showConversation(discussionId);
+    focusMessage(discussionId);
   };
   /** `threadId` is where the message goes, because each thread has an agent session of its own. */
   const withRevision = async (revisionId: string, design: SelectedDesign, message: string, backendId: string, threadId: string) => {
@@ -352,10 +358,18 @@ export function useStudio({ panes, active }: StudioOptions) {
     /** The discussion or thread that gets what is said here. */
     threadOf: viewId,
     /** From the button in the expanded Studio. */
-    talk: (discussionId: string) => {
-      showConversation(discussionId);
-      focusMessage(discussionId);
+    talk,
+    /** From the key. It also opens the Studio. */
+    toggleWide: (discussionId: string) => {
+      if (isWide(discussionId)) return talk(discussionId);
+      if (!isOpen(discussionId)) {
+        prepare(discussionId);
+        panes.show(discussionId, { type: "studio" });
+      }
+      wantsFocus.current = true;
+      update(discussionId, () => ({ isWide: true }));
     },
+    wantsFocus,
     heard,
     hear: (threadId: string, runId: string | undefined) => setHeard((current) => (threadId in current && current[threadId] === runId ? current : { ...current, [threadId]: runId })),
     waiting: (designs: Designs, discussionId: string): Waiting => {

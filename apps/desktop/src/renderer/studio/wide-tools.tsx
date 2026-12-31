@@ -8,6 +8,7 @@ import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { DesignCommentChips, StudioLineChips } from "./comment-chips.tsx";
 import type { ScreenProps } from "./studio-parts.tsx";
+import { useExpandKey } from "./use-expand-key.ts";
 import type { StudioControl } from "./use-studio.ts";
 
 /** What someone would miss of the conversation while the expanded Studio hides it. */
@@ -27,9 +28,10 @@ function useSignal(control: StudioControl, discussionId: string) {
 /** Leads back to the conversation. Without the expanded Studio, that is in sight already. */
 export function ConversationButton({ discussionId, control }: Pick<ScreenProps, "discussionId" | "control">) {
   const signal = useSignal(control, discussionId);
+  const { hint, keys } = useExpandKey(discussionId);
   if (!control.isWide(discussionId)) return null;
   return (
-    <button type="button" className="outline talk-button" title={signal?.title ?? "Back to the conversation"} onClick={() => control.talk(discussionId)}>
+    <button type="button" className="outline talk-button" title={`${signal?.title ?? "Back to the conversation"}${hint}`} aria-keyshortcuts={keys} onClick={() => control.talk(discussionId)}>
       Conversation{signal && <span className={signal.mark === "working" ? "working" : "news"} aria-hidden />}
     </button>
   );

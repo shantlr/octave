@@ -17,6 +17,7 @@ const bridge: OctaveBridge = {
   notifications: (settings) => ipcRenderer.invoke(channels.notifications, settings),
   onNotification: (listener) => listen<string>(channels.notificationClicked, listener),
   onPageEscape: (listener) => listen<void>(channels.pageEscape, listener),
+  onPageExpand: (listener) => listen<void>(channels.pageExpand, listener),
   getInstance: () => send({ type: "instance.summary" }),
   storage: () => send({ type: "storage.inspect" }),
   cleanUpStorage: () => send({ type: "storage.cleanup" }),

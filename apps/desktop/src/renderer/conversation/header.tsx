@@ -5,6 +5,7 @@ import { useState, type RefObject } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import { OpenWorktree } from "../editors/open-worktree.tsx";
 import type { DiscussionPanes } from "../panes.ts";
+import { useExpandShortcut } from "../studio/use-expand-key.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
 import { paneKeys } from "../shortcuts.ts";
 import { TerminalButton } from "../terminal/terminal-button.tsx";
@@ -42,6 +43,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
   const workspace = useWorkspaceFields(({ projects }) => ({ projects }));
   const { onRename, onClose, onLinks, onDrop, onQuickFix, onScope } = actions;
   const [title, setTitle] = useState<string>();
+  useExpandShortcut(discussion, studio, !implementation);
   const projectName = (id: string) => workspace.projects.find((project) => project.id === id)?.name;
   const finish = () => {
     if (title?.trim() && title.trim() !== discussion.title) onRename(title);

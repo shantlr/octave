@@ -334,6 +334,12 @@ test("Discussion uses Ctrl+Shift on Windows and has no key for Handoff", async (
   await expect(studio).toHaveAttribute("aria-keyshortcuts", "Control+Shift+S");
   await octave.message.press("Control+Shift+s");
   await expect(pane(octave)).toHaveAccessibleName("Design Studio");
+  await octave.message.press("Control+Shift+f");
+  const talk = button("Conversation")(octave);
+  await expect(talk).toHaveAttribute("title", "Back to the conversation (Ctrl+Shift+F)");
+  await expect(talk).toHaveAttribute("aria-keyshortcuts", "Control+Shift+F");
+  await page.keyboard.press("Control+Shift+f");
+  await expect(octave.message).toBeFocused();
   await octave.message.press("Control+Shift+k");
   await expect(pane(octave)).toHaveAccessibleName("Knowledge");
   await expect(button("Brief")(octave)).toHaveAttribute("aria-pressed", "false");

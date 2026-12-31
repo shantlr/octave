@@ -510,6 +510,8 @@ export interface OctaveBridge {
   onNotification(listener: (discussionId: string) => void): () => void;
   /** Escape in a mockup without scripts. */
   onPageEscape(listener: () => void): () => void;
+  /** The key that expands the Studio, in any mockup. */
+  onPageExpand(listener: () => void): () => void;
   getInstance(): Promise<InstanceSummary>;
   storage(): Promise<StorageUsage>;
   cleanUpStorage(): Promise<CleanupReport>;
@@ -597,6 +599,7 @@ export const channels = {
   notifications: "octave:notifications",
   notificationClicked: "octave:notification-clicked",
   pageEscape: "octave:page-escape",
+  pageExpand: "octave:page-expand",
   command: "octave:command",
   workspaceEvent: "octave:workspace-event",
   coreStopped: "octave:core-stopped",

@@ -437,6 +437,17 @@ test("the transcript expands the system prompt for the current session", async (
   await expect(octave.message).toHaveValue(/^Mockup of \n\nReply with one complete HTML document/);
   await expect(octave.page.getByRole("complementary", { name: "Design Studio" }).getByRole("status")).toHaveText("The agent will reply with HTML. Paste it here to see it.");
   await octave.screenshot("implementation-studio-request");
+
+  // The key that expands the Studio belongs to discussions.
+  const pane = octave.page.getByRole("complementary", { name: "Design Studio" });
+  const talk = pane.getByRole("button", { name: "Conversation", exact: true });
+  await octave.message.press("ControlOrMeta+Shift+f");
+  await expect(talk).toHaveCount(0);
+  await octave.message.press("Escape");
+  await expect(pane).toHaveCount(0);
+  await octave.message.press("ControlOrMeta+Shift+f");
+  await octave.page.waitForTimeout(300);
+  await expect(pane).toHaveCount(0);
 });
 
 test("an approved brief becomes commits in a checkout of its own, and a review leads back to its agent", async ({ lab, agents }) => {

@@ -41,8 +41,18 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
     if (!event.isMainFrame && !mockupPage(event.url)) event.preventDefault();
   });
   // A mockup without scripts cannot report the key itself, and its closed sandbox hides it from the page around it.
-  window.webContents.on("before-input-event", (_event, { type, key, isAutoRepeat, isComposing, shift, control, alt, meta }) => {
-    if (type !== "keyDown" || key !== "Escape" || isAutoRepeat || isComposing || shift || control || alt || meta) return;
+  window.webContents.on("before-input-event", (event, { type, key, isAutoRepeat, isComposing, shift, control, alt, meta }) => {
+    if (type !== "keyDown" || isComposing || alt) return;
+    const [mod, other] = process.platform === "darwin" ? [meta, control] : [control, meta];
+    // Read here for every mockup, so no page can press it or keep it.
+    if (key.toLowerCase() === "f" && shift && mod && !other) {
+      if (!window.webContents.focusedFrame?.parent) return;
+      // It can move the focus to the message. The same press would then arrive there as well, and count twice.
+      event.preventDefault();
+      if (!isAutoRepeat) window.webContents.send(channels.pageExpand);
+      return;
+    }
+    if (key !== "Escape" || isAutoRepeat || shift || control || meta) return;
     const frame = window.webContents.focusedFrame;
     if (frame?.parent && !mockupPage(frame.url)) window.webContents.send(channels.pageEscape);
   });
