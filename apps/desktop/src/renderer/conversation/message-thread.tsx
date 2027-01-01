@@ -192,6 +192,8 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
   // Kept across a lost answer, so a second click cannot start a second run.
   const [submissionId] = useState(() => `submission-${crypto.randomUUID()}`);
   const [problem, setProblem] = useState("");
+  const octie=useWorkspaceStore(state=>state.workspace?.discussions.find(d=>d.id===run.discussionId)?.octie);
+  if (octie && (run.failure==="token-limit" || (octie.submission===run.submissionId && (octie.status==="ended" || run.status==="waiting")))) return null;
   if (run.status === "completed") return null;
   if (run.outage && run.status !== "stopping") return <Outage run={run} outage={run.outage} agentName={agentName} />;
   if (run.status === "streaming") return run.checks?.some(check => !check.ended) ? null : <Working run={run} />;
@@ -224,6 +226,7 @@ const answers = { allowed: "Allowed once", denied: "Denied", expired: "Expired. 
 
 function Permission({ request, disabled, onToggle }: { request: PermissionRequest; disabled: boolean; onToggle: (summary: Element) => void }) {
   const [isSending, setIsSending] = useState(false);
+  const octie=useWorkspaceStore(state=>state.workspace?.discussions.find(d=>d.id===request.discussionId)?.octie);
   const isOutside = request.outsideSandbox === true;
   const canRemember = request.status === "pending" && request.sessionApproval === "available";
   const answer = async (decision: Decision) => {
@@ -239,6 +242,7 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
       <code>{request.detail}</code>
     </>
   );
+  if (octie?.answer?.request===request.id) return <p>Answer saved. Waiting to resume.</p>;
   if (request.status === "blocked") {
     return <p className="blocked-action"><b>Blocked by Octave</b>{request.title}</p>;
   }
@@ -258,6 +262,7 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
 
   return (
     <section className="permission" aria-label="Permission request">
+      {octie && <strong>Waiting for your answer · {octie.skipped} scheduled times skipped</strong>}
       {description}
       {isOutside && <SandboxWarning />}
       {canRemember && (

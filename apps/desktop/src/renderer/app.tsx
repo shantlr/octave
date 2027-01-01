@@ -75,7 +75,7 @@ export function App() {
   const [state, dispatch] = useWorkspace();
   const [instance, setInstance] = useState<InstanceSummary>();
   const [usage, showUsage] = useState(false);
-  const [octies, showOcties] = useState<{ source?: string }>();
+  const [octies, showOcties] = useState<{ source?: string; initialTab?:string; templateId?:string }>();
   const openOcties = (source?: string) => { showUsage(false); showOcties(source ? { source } : {}); };
   const setUsage = (value: boolean) => { showOcties(undefined); showUsage(value); };
   const [opened, setOpened] = useState<OpenedPanel[]>([]);
@@ -189,7 +189,7 @@ export function App() {
     return true;
   };
   const reopen = async (discussionId: string) => {
-    if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
+    if (!workspace?.discussions.find(d=>d.id===discussionId)?.octie && !(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
     if (useWorkspaceStore.getState().workspace?.older[discussionId] === undefined) {
       const result = await window.octave.getHistory(discussionId, null).catch(() => undefined);
       if (result?.status === "loaded") dispatch({ type: "history", discussionId, before: null, page: result.page });
@@ -310,7 +310,7 @@ export function App() {
         onQuickFix={(projectId) => quickFix([projectId], null)}
       />
       {detail && octies ? (
-        <Octies key={octies.source ?? "library"} workspace={detail} {...octies}/>
+        <Octies key={octies.source ?? "library"} onRun={openDiscussion} workspace={detail} {...octies}/>
       ) : detail && usage ? (
         <UsageDashboard workspace={detail} />
       ) : detail && page === "new-project" && newProject.draft ? (
@@ -379,6 +379,14 @@ export function App() {
             onPlanning={openDiscussion}
             onNewIdea={openQuickIdea}
             actions={{
+              onOctieSettings: cap => {
+                if (cap && discussion.octie && !discussion.octie.global) {
+                  setUsage(false);
+                  dispatch({type:"project-opened",place:{projectId:project.id,tab:"Octies",octieId:discussion.octie.templateId}});
+                  close();
+                }
+                else showOcties(cap && discussion.octie ? { initialTab:"Global Octies",templateId:discussion.octie.templateId } : {initialTab:"Settings"});
+              },
               onTemplate: openOcties,
               onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
               onClose: () => {

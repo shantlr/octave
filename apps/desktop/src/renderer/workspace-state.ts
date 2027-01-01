@@ -5,7 +5,7 @@ import { applyBriefChange } from "./handoff/brief-state.ts";
 import { applyDesignsChange } from "./studio/studio-state.ts";
 import { returnToDraft, type Brief, type FilePanePart, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
 
-export type ProjectPlace = { projectId: string; tab: "Octies" | "Settings" | "Knowledge" | "History" | "Git"; /** On the Knowledge tab. Missing for the rules. */ topic?: string };
+export type ProjectPlace = { projectId: string; octieId?:string; tab: "Octies" | "Settings" | "Knowledge" | "History" | "Git"; /** On the Knowledge tab. Missing for the rules. */ topic?: string };
 
 export type WorkspaceData = Omit<WorkspaceSnapshot, "entries" | "runs" | "requests" | "drafts" | "sequence">;
 
@@ -320,13 +320,13 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
 }
 
 function isOpen(workspace: WorkspaceData | undefined, discussionId: string | undefined) {
-  return workspace?.discussions.some(({ id, closedAt }) => id === discussionId && closedAt === null) === true;
+  return workspace?.discussions.some(({ id, closedAt, octie }) => id === discussionId && (closedAt === null || !!octie)) === true;
 }
 
 /** Keeps the selection while it is open. After a close, a neighbour in the same project comes next. */
 function openDiscussion({ discussions }: WorkspaceData, selectedId: string | undefined) {
   const selected = discussions.find(({ id, focus }) => id === selectedId && !focus);
-  if (selected?.closedAt === null) return selectedId;
+  if (selected?.closedAt === null || selected?.octie) return selectedId;
   const open = discussions.filter(({ closedAt, focus }) => !focus && closedAt === null);
   return (open.find(({ homeProjectId }) => homeProjectId === selected?.homeProjectId) ?? open[0])?.id;
 }

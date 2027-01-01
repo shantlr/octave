@@ -1,3 +1,4 @@
+import { OctieStatus } from "../octie-run.tsx";
 import type { WorkspaceState } from "../workspace-state.ts";
 import { unreadableNote } from "../agent-choice.tsx";
 import { useEntryIds } from "./selectors.ts";
@@ -172,6 +173,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
               </>
             )}
           />
+          {discussion.octie && <OctieStatus discussion={discussion} settings={actions.onOctieSettings}/>}
           <UndeliveredMessages
             steers={undelivered}
             live={live}

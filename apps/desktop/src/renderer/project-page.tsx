@@ -58,7 +58,7 @@ export function ProjectPage(props: Props) {
       ) : place.tab === "Knowledge" ? (
         <KnowledgeTab project={project} topic={place.topic} memoryVersion={memoryVersion} toolbar={toolbar} disabled={props.disabled} onTopic={topic => onNavigate({ projectId: place.projectId, tab: "Knowledge", ...(topic !== undefined && { topic }) })} />
       ) : <section className="project-content" ref={content}><article>
-        {(place.tab === "Settings" || place.tab === "Octies") && <ProjectForm edits={edits} workspace={workspace} disabled={props.disabled} />}
+        {(place.tab === "Settings" || place.tab === "Octies") && <ProjectForm octieId={place.octieId} edits={edits} workspace={workspace} disabled={props.disabled} />}
       </article></section>}
     </main>
   );
@@ -69,7 +69,7 @@ function Saved({ at }: { at: number }) {
   return visible ? <output onAnimationEnd={() => setVisible(false)}><Icon name="check" small /> Saved</output> : null;
 }
 
-function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "disabled"> & { edits: ReturnType<Props["changes"]> }) {
+function ProjectForm({ edits, workspace, disabled, octieId }: Pick<Props, "workspace" | "disabled"> & { octieId:string|undefined; edits: ReturnType<Props["changes"]> }) {
   const { project, repositories, failures, save } = edits;
   const [name, setName] = useState<string>();
   const [problem, setProblem] = useState("");
@@ -151,7 +151,7 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
         <h2>Implementation</h2>
         <SetupCommand key={project.id} saved={project.setupCommand} repositories={repositories}
           save={setupCommand => change("setup command", current => ({ ...current, setupCommand }))} />
-        <Octies workspace={workspace} projectId={project.id}/>
+        <Octies key={project.id} workspace={workspace} projectId={project.id} {...(octieId && {templateId:octieId})}/>
         <h2>Cleanup</h2>
         <section className="project-box" aria-label="Cleanup">
           <CleanupOverrideFields override={project.cleanup} timing={workspace.cleanupTiming} onChange={chooseCleanup} />

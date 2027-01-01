@@ -1,3 +1,4 @@
+import { type WorkspaceChange, defaultBudget, type OctieRun, cronExpressions, effectiveRunner, nextOctieTime, octieScopes, type Library } from "@octave/contracts";
 import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
 import { gitHistory } from "./history-git.ts";
@@ -70,7 +71,7 @@ function toRequest({ outsideSandbox, ...row }: RequestRow): PermissionRequest {
 const entryColumns = `id, discussion_id AS discussionId, run_id AS runId, role,
   text || coalesce((SELECT group_concat(chunk.text, '' ORDER BY chunk.position) FROM entry_chunks AS chunk WHERE chunk.entry_id = entries.id), '') AS text`;
 
-const discussionColumns = `id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note, focus AS focusJson, question_notes AS notesJson,
+const discussionColumns = `octie AS octieJson, id, title, title_is_provisional AS isTitleProvisional, home_project_id AS homeProjectId, closed_at AS closedAt, agent, note, focus AS focusJson, question_notes AS notesJson,
   (SELECT runner FROM discussion_runners WHERE discussion=discussions.id) AS runnerId`;
 const decisionColumns = `id, discussion_id AS discussionId, source_entry_id AS sourceEntryId, text, rationale, status`;
 
@@ -280,7 +281,9 @@ export class Store {
   }
 
   discussionResearch(discussion: Discussion) {
-    const paths = (id: string) => this.review.repositories(id).map(({ path }) => path);
+    const worktrees = discussion.octie && !discussion.runnerId ? this.implementations.snapshot() : [];
+    const paths = (id: string) => this.review.repositories(id).flatMap(repo => [repo.path,
+      ...worktrees.flatMap(work=>work.repositoryId===repo.id && !work.isDropped && !this.launches.runnerOf(work.discussionId) ? this.implementations.findByDiscussion(work.discussionId)?.path ?? [] : [])]);
     const home = new Set(paths(discussion.homeProjectId));
     const researchRoots = [...new Set([...home, ...(discussion.researchProjectIds ?? []).flatMap(paths)])];
     return { researchRoots, homeRootCount: home.size };
@@ -818,17 +821,129 @@ export class Store {
     return { pane: null, tree: filePaneWidths.tree.initial, ...Object.fromEntries(rows.map(({ part, width }) => [part, width])) };
   }
 
-  octies(command: Extract<import("@octave/contracts").CoreCommand, { type: "octies.get" | "octies.save" | "octies.assign" }>): import("@octave/contracts").Library {
-    // Each assignment stores only the fields that diverge from the template.
-    if (command.type === "octies.save") {
+  octies(command: Extract<import("@octave/contracts").CoreCommand, { type: "octies.global" | "octies.budget" | "octies.get" | "octies.save" | "octies.assign" }>): import("@octave/contracts").Library {
+    if (command.type === "octies.get") return this.#octieLibrary();
+    return this.transaction(() => {
+      this.#configureOctie(command);
+      const library = this.#octieLibrary();
+      this.#syncOctieSchedules(library, Date.now());
+      return library;
+    });
+  }
+
+  #configureOctie(command: Extract<import("@octave/contracts").CoreCommand, { type: "octies.global" | "octies.budget" | "octies.save" | "octies.assign" }>) {
+    if (command.type === "octies.global") {
+      const config = command.config;
+      for (const project of config.projects) {
+        if (!this.#get("SELECT 1 FROM projects WHERE id = ?", project)) throw new Error("Unknown project");
+      }
+      this.#run("INSERT INTO octie_globals VALUES (?, ?) ON CONFLICT(template) DO UPDATE SET data = excluded.data", config.templateId, toJson(config));
+    } else if (command.type === "octies.budget") {
+      this.#run("INSERT INTO octie_budget VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data", toJson(command.budget));
+    } else if (command.type === "octies.save") {
       this.#run("INSERT INTO octie_templates VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data", command.template.id, toJson(command.template));
     } else if (command.type === "octies.assign") {
       const { projectId, templateId, overrides } = command;
       if (!this.#get("SELECT 1 FROM octie_templates WHERE id = ?", templateId)) throw new Error("Unknown template");
       this.#run("INSERT INTO octie_assignments VALUES (?, ?, ?) ON CONFLICT(project, template) DO UPDATE SET data = excluded.data", projectId, templateId, toJson({ projectId, templateId, overrides }));
     }
+  }
+
+  #octieLibrary(): Library {
     const rows = <T>(sql: string): T[] => (this.#database.prepare(sql).all() as { data: string }[]).map(row => JSON.parse(row.data) as T);
-    return { templates: rows("SELECT data FROM octie_templates"), assignments: rows("SELECT data FROM octie_assignments") };
+    const globals = rows<import("@octave/contracts").GlobalOctie>("SELECT data FROM octie_globals");
+    const [budget] = rows<import("@octave/contracts").OctieBudget>("SELECT data FROM octie_budget");
+    return { ...(budget && { budget }), ...(globals.length && { globals }), templates: rows("SELECT data FROM octie_templates"), assignments: rows("SELECT data FROM octie_assignments") };
+  }
+
+  // A schedule's cursor belongs to the scope. It moves only on a cron change,
+  // disable/re-enable, or acknowledgement of a covered time.
+  #syncOctieSchedules(library: Library, now: number) {
+    const preferences = this.launches.preferences();
+    const scopes = octieScopes(library, id => effectiveRunner(preferences,id,"discussion"));
+    const previous = new Map((this.#all("SELECT * FROM octie_schedule") as { scope:string; cron:string; cursor:number }[])
+      .map(row => [row.scope,row]));
+    const scheduled = scopes.map(scope => {
+      const schedule = scope.template.schedule;
+      const cron = cronExpressions({ ...schedule, days:[...schedule.days].sort() }).join("\n");
+      const row = previous.get(scope.key);
+      previous.delete(scope.key);
+      const cursor = row?.cron === cron ? row.cursor : now;
+      if (row?.cron !== cron) this.#run("INSERT OR REPLACE INTO octie_schedule VALUES (?, ?, ?)", scope.key, cron, cursor);
+      return { ...scope, due:nextOctieTime(schedule,cursor) };
+    });
+    for (const key of previous.keys()) this.#run("DELETE FROM octie_schedule WHERE scope = ?", key);
+    return scheduled;
+  }
+
+  dueOcties(now: number, ready: (runner:string, projects:string[], key:string) => boolean, open: ReadonlySet<string>,
+    activeCatchUps: number, remaining: number) {
+    const library = this.#octieLibrary();
+    const scheduled = this.#syncOctieSchedules(library,now);
+    for (const scope of scheduled) {
+      if (scope.due <= now && open.has(scope.key)) this.coverOctieThrough(scope.key,now);
+    }
+    const available = scheduled.filter(s => remaining > 0 && s.due <= now && !open.has(s.key) && ready(s.runner,s.prepare,s.global ? JSON.stringify(["global",s.template.id]) : s.key));
+    const minute = Math.floor(now / 60000) * 60000;
+    const regular = available.filter(s => s.due >= minute || nextOctieTime(s.template.schedule,minute-1) === minute);
+    const missed = available.filter(s => !regular.includes(s)).sort((a,b) => a.due-b.due);
+    const slots = Math.max(0,(library.budget?.concurrency ?? 3) - activeCatchUps);
+    return [...regular.map(s=>({...s,catchUp:false})),...missed.slice(0,slots).map(s=>({...s,catchUp:true}))];
+  }
+
+  hasOcties() {
+    return !!this.#get("SELECT 1 FROM octie_assignments LIMIT 1") || !!this.#get("SELECT 1 FROM octie_schedule LIMIT 1") || !!this.#get("SELECT 1 FROM discussions WHERE octie IS NOT NULL AND closed_at IS NULL LIMIT 1");
+  }
+
+  openOcties() {
+    return this.#discussions("WHERE octie IS NOT NULL AND closed_at IS NULL") as (Discussion & { octie: OctieRun })[];
+  }
+
+  octieRun(id:string) {
+    const row=this.#get("SELECT octie FROM discussions WHERE id=? AND octie IS NOT NULL",id) as {octie:string}|undefined;
+    return row ? JSON.parse(row.octie) as OctieRun : undefined;
+  }
+
+  saveOctieRun(id: string, run: OctieRun): WorkspaceChange {
+    this.#run("UPDATE discussions SET octie=? WHERE id=?", toJson(run),id);
+    return { type:"discussion.changed", discussion:this.findDiscussion(id)! };
+  }
+
+  newerOctie(id:string, scope:string) {
+    return !!this.#get("SELECT 1 FROM discussions WHERE octie IS NOT NULL AND rowid > (SELECT rowid FROM discussions WHERE id=?) AND json_extract(octie,'$.scope')=?",id,scope);
+  }
+
+  octieBalance(now = Date.now()) {
+    const budget = this.#octieLibrary().budget ?? defaultBudget;
+    const fmt = new Intl.DateTimeFormat("en-GB", { ...(budget.zone !== "local" && { timeZone:budget.zone }),
+      year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23" });
+    const date = Object.fromEntries(fmt.formatToParts(now).map(p=>[p.type,Number(p.value)]));
+    const local = new Date(Date.UTC(date["year"]!,date["month"]!-1,date["day"]!));
+    const [hour,minute] = budget.time.split(":").map(Number);
+    if (date["hour"]!*60 + date["minute"]! < hour!*60+minute!) local.setUTCDate(local.getUTCDate()-1);
+    const resetDay = local.getTime()/86400000 - (local.getUTCDay()-budget.day+7)%7;
+    const week = Math.floor((resetDay-4)/7);
+    const row = this.#get("SELECT week, used FROM octie_meter WHERE id=1") as { week:number; used:number } | undefined;
+    if (!row || row.week < week) this.#run("INSERT OR REPLACE INTO octie_meter VALUES(1,?,0)",week);
+    const used = row && row.week >= week ? row.used : 0;
+    return { used, remaining:budget.tokens-used, budget };
+  }
+
+  chargeOctie(id:string, runId:string, total:number) {
+    const octie = this.octieRun(id);
+    if (!octie || this.findRun(runId)?.submissionId !== octie.submission) return [];
+    const previous = this.#get("SELECT tokens FROM octie_usage WHERE run=?",runId) as { tokens:number } | undefined;
+    const delta = total - (previous?.tokens ?? 0);
+    if (!Number.isSafeInteger(delta) || delta <= 0) return [];
+    this.octieBalance();
+    this.#run("INSERT OR REPLACE INTO octie_usage VALUES(?,?)",runId,total);
+    this.#run("UPDATE octie_meter SET used=used+? WHERE id=1",delta);
+    octie.tokens += delta;
+    return [this.saveOctieRun(id,octie)];
+  }
+
+  coverOctieThrough(key: string, time: number) {
+    this.#run("UPDATE octie_schedule SET cursor = max(cursor, ?) WHERE scope = ?",time,key);
   }
 
   defaultAgent(): AgentDefault {
@@ -1009,11 +1124,11 @@ export class Store {
   #discussions(where = "", ...values: SQLInputValue[]) {
     const rows = this.#all(`SELECT ${discussionColumns} FROM discussions ${where} ORDER BY position, rowid`, ...values) as DiscussionRow[];
     const links = Map.groupBy(this.#all(`SELECT discussion_id AS discussionId, project_id AS projectId, research FROM discussion_links ORDER BY rowid`) as { discussionId: string; projectId: string; research: number }[], ({ discussionId }) => discussionId);
-    return rows.map(({ note, focusJson, notesJson, runnerId, ...row }): Discussion => {
+    return rows.map(({ octieJson, note, focusJson, notesJson, runnerId, ...row }): Discussion => {
       const linked = links.get(row.id) ?? [];
       const researchProjectIds = linked.filter(({ research }) => research).map(({ projectId }) => projectId);
       return {
-        ...row, ...readOr<Pick<Discussion, "questionNotes">>(notesJson, (questionNotes) => ({ questionNotes })), ...readOr<Pick<Discussion, "focus">>(focusJson, (focus) => ({ focus })), isTitleProvisional: Boolean(row.isTitleProvisional), agent: readOr<AgentSelection>(row.agent) ?? null,
+        ...row, ...readOr<Pick<Discussion,"octie">>(octieJson, octie => ({ octie })), ...readOr<Pick<Discussion, "questionNotes">>(notesJson, (questionNotes) => ({ questionNotes })), ...readOr<Pick<Discussion, "focus">>(focusJson, (focus) => ({ focus })), isTitleProvisional: Boolean(row.isTitleProvisional), agent: readOr<AgentSelection>(row.agent) ?? null,
         linkedProjectIds: linked.map(({ projectId }) => projectId),
         ...(runnerId && { runnerId }),
         ...(researchProjectIds.length && { researchProjectIds }),
@@ -1036,7 +1151,7 @@ export class Store {
   }
 }
 
-type DiscussionRow = Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional" | "note"> & { focusJson: string | null; notesJson: string | null; agent: string | null; note: string | null; isTitleProvisional: number };
+type DiscussionRow = { octieJson:string | null } & Omit<Discussion, "agent" | "linkedProjectIds" | "isTitleProvisional" | "note"> & { focusJson: string | null; notesJson: string | null; agent: string | null; note: string | null; isTitleProvisional: number };
 
 /** Undefined for nothing and for something damaged. `isDamaged` tells them apart. */
 function readOr<Value>(text: string | null, wrap: (value: never) => Value = (value) => value): Value | undefined {

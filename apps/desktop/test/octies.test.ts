@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cronExpressions, runSnapshot, validSchedule, type Library } from "@octave/contracts";
+import { nextOctieTime, octieScopes, cronExpressions, runSnapshot, validSchedule, type Library } from "@octave/contracts";
 import { applyReply, decide, start } from "../src/renderer/octie-draft.ts";
 
 const model = { backendId: "sample", modelId: "brief", thinkingId: null };
@@ -38,4 +38,24 @@ test("field scope, conflicting hand edits and undo preserve later work", () => {
   accepted.draft.role += " of notes";
   const undone = decide(accepted,accepted.messages[1]!.changes![0]!,"undo");
   expect(undone.draft).toMatchObject({ role: "Finder of notes", instructions: "Keep this" });
+});
+
+test("schedule changes start strictly in the future", () => {
+  const after = new Date(2026,0,5,9).getTime();
+  const daily = { ...schedule, days:[0,1,2,3,4,5,6], interval:0 as const, start:"08:00" };
+  expect(nextOctieTime(daily,after)).toBe(new Date(2026,0,6,8).getTime());
+  expect(nextOctieTime(schedule,after)).toBe(new Date(2026,0,5,9,15).getTime());
+});
+
+test("global preparation includes every project while independent inputs stay separate", () => {
+  const template = { ...start(model).draft, model, schedule, name: "Scout", instructions: "Review" };
+  const global = { templateId:template.id, projects:["a","b"], runner:"remote", combined:false, overrides:{ instructions:"Across" } };
+  const library = { templates:[template], assignments:[{ projectId:"a", templateId:template.id, overrides:{} }], globals:[global] };
+  const scopes = octieScopes(library, () => "local");
+  expect(new Set(scopes.map(s => s.key)).size).toBe(3);
+  expect(scopes.map(s => [s.runner,s.projects,s.prepare,s.template.instructions])).toEqual([
+    ["local",["a"],["a"],"Review"],["remote",["a"],["a","b"],"Across"],["remote",["b"],["a","b"],"Across"]
+  ]);
+  global.combined = true;
+  expect(octieScopes(library, () => "local").map(s => s.projects)).toEqual([["a"],["a","b"]]);
 });

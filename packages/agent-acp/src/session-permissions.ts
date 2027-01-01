@@ -22,7 +22,7 @@ interface Question extends RunnerQuestion {
 }
 type Policy = { allow: string } | { deny: true } | Question;
 type Emit = (event: Extract<SessionEvent, { type: "permission" | "permission-expired" | "blocked" }>) => void;
-type Options = Pick<SessionOptions, "role" | "runner" | "researchRoots" | "provider" | "cwd" | "approvedCommands">;
+type Options = Pick<SessionOptions, "octie" | "role" | "runner" | "researchRoots" | "provider" | "cwd" | "approvedCommands">;
 
 /** Only the adapter's one-time options are eligible. Remembered approvals live in Octave. */
 export class SessionPermissions {
@@ -51,6 +51,8 @@ export class SessionPermissions {
 
   async policy(request: RequestPermissionRequest, parent: boolean, allowOnce: string | undefined): Promise<Policy> {
     const { role, runner, provider, researchRoots, approvedCommands, cwd } = this.#options;
+    // File reads go through the worker's single-read tool, including symlink resolution.
+    if (this.#options.octie) return {deny:true};
     if (runner) {
       const question = allowOnce === undefined ? undefined : runnerQuestion(request, provider.backendId, cwd, runner.readOnly);
       return question ? { command: undefined, ...question } : { deny: true };

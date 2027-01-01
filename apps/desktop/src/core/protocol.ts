@@ -27,7 +27,7 @@ interface SetupStep {
   result: SetupReply;
   ms: number;
 }
-export type AgentControl = SetupScript | { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "set-next-draft"; steps: Step[] } | { type: "stats" };
+export type AgentControl = { type:"octie-steps"; runId:string; steps:Step[] } | SetupScript | { type: "deliver" | "disconnect" | "replay-last"; runId: string } | { type: "set-available"; backendId: string; isAvailable: boolean } | { type: "set-next-draft"; steps: Step[] } | { type: "stats" };
 export interface AgentStats {
   connections: number;
   answers: number;

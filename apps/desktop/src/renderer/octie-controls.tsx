@@ -1,6 +1,6 @@
 import { Select } from "./select.tsx";
 import { useState, type ReactNode } from "react";
-import { validSchedule, type Schedule, type AgentDefault } from "@octave/contracts";
+import { nextOctieTime, validSchedule, type Schedule, type AgentDefault } from "@octave/contracts";
 import { ModelChoice } from "./model-choice.tsx";
 import type { WorkspaceData } from "./workspace-state.ts";
 
@@ -33,7 +33,8 @@ export function ScheduleFields({ value, change }: { value: Schedule; change: (s:
       <label>{value.interval ? "From" : "At"}<input type="time" value={value.start} onChange={e => update({ start: e.target.value })}/></label>
       {!!value.interval && <label>Until<input type="time" value={value.end} onChange={e => update({ end: e.target.value })}/></label>}
     </div>
-    <small>{validSchedule(value) ? "Local time" : "Choose days and valid times with the end after the start."}</small>
+    <small>{validSchedule(value) ? "Next scheduled time · " + new Date(nextOctieTime(value,Date.now())).toLocaleString(undefined,
+      { weekday:"short", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", timeZoneName:"short" }) : "Choose days and valid times with the end after the start."}</small>
   </div>;
 }
 

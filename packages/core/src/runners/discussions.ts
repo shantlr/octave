@@ -78,9 +78,9 @@ export class DiscussionLaunches {
     this.#db = db;
   }
 
-  bind(discussion: string, runner: string) {
+  bind(discussion: string, runner: string, session: string = randomUUID()) {
     this.#db.prepare(`INSERT INTO discussion_runners(discussion,runner,session,storage)
-      VALUES(?1,?2,?3,(SELECT storage FROM runner_machines WHERE id=?2))`).run(discussion, runner, randomUUID());
+      VALUES(?1,?2,?3,(SELECT storage FROM runner_machines WHERE id=?2))`).run(discussion, runner, session);
   }
 
   bindImplementation(discussion: string, runner: string, path: string, revision: string) {

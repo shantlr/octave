@@ -19,8 +19,55 @@ export interface OctieTemplate extends OctieText {
   model: AgentSelection;
   schedule: Schedule;
 }
-export type Overrides = Partial<Pick<OctieTemplate, "model" | "schedule" | "instructions">>;
+export type Overrides = Partial<Pick<OctieTemplate, "model" | "schedule" | "instructions">> & {
+  paused?: boolean;
+  cap?: number;
+};
+
+export interface GlobalOctie {
+  templateId: string;
+  projects: string[];
+  combined: boolean;
+  runner: string;
+  overrides: Overrides;
+}
+
+export interface OctieBudget {
+  tokens: number;
+  day: number;
+  time: string;
+  zone: string;
+  concurrency: number;
+}
+
+export const defaultBudget: OctieBudget = { tokens: 100000, day: 1, time: "00:00", zone: "local", concurrency: 3 };
+export interface OctieRun {
+  scope: string;
+  templateId: string;
+  projects: string[];
+  combined: boolean;
+  global: boolean;
+  started: number;
+  due: number;
+  catchUp: boolean;
+  role: string;
+  tokens: number;
+  cap?: number;
+  skipped: number;
+  status: "starting" | "running" | "waiting" | "pending" | "paused" | "completed" | "failed" | "ended";
+  submission: string;
+  read?: boolean;
+  continued?: boolean;
+  prompt?: string;
+  checked?: number;
+  remoteRoots?:string[];
+  answer?: { request:string; decision:"allow"|"deny" };
+}
 export interface Library {
+  used?: number;
+  preparation?: Record<string,string>;
+  globals?: GlobalOctie[];
+  budget?: OctieBudget;
   templates: OctieTemplate[];
   assignments: { projectId: string; templateId: string; overrides: Overrides }[];
 }
@@ -57,4 +104,74 @@ export function runSnapshot(library: Library, projectId: string, templateId: str
   if (!assignment || !template) return undefined;
   const settings = { ...template, ...assignment.overrides };
   return structuredClone({ ...settings, projectId, cron: cronExpressions(settings.schedule) });
+}
+
+/** Sunday-based calendar arithmetic in the reset zone, independent of the schedule zone. */
+export function nextOctieReset(budget: OctieBudget, now: number) {
+  if (!Number.isFinite(now) || !Number.isInteger(budget.day) || budget.day < 0 || budget.day > 6 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(budget.time)) throw new Error("Invalid reset");
+  const format = new Intl.DateTimeFormat("en-GB", {
+    ...(budget.zone !== "local" && { timeZone: budget.zone }),
+    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", hourCycle: "h23"
+  });
+  const wallTime = (instant: number) => {
+    const parts = Object.fromEntries(format.formatToParts(instant).map(p => [p.type, Number(p.value)]));
+    return Date.UTC(parts["year"]!, parts["month"]! - 1, parts["day"]!, parts["hour"]!, parts["minute"]!);
+  };
+  const local = new Date(wallTime(now));
+  const day = (budget.day - local.getUTCDay() + 7) % 7;
+  local.setUTCDate(local.getUTCDate() + day);
+  local.setUTCHours(0, minutes(budget.time), 0, 0);
+  // Locate the first occurrence of a repeated hour. In a spring gap use
+  // the first available minute after the missing wall time.
+  for (let week = 0; week < 2; week++) {
+    const target = local.getTime();
+    let time = target - (wallTime(target - 86400000) - (target - 86400000));
+    while (wallTime(time) < target) time += 60000;
+    while (wallTime(time - 60000) >= target) time -= 60000;
+    if (time > now) return time;
+    local.setUTCDate(local.getUTCDate() + 7);
+  }
+  throw new Error("Invalid reset date");
+}
+
+/** First local cron occurrence strictly after the cursor, including the end of a repeat window. */
+export function nextOctieTime(schedule: Schedule, after: number) {
+  if (!validSchedule(schedule) || !Number.isFinite(after)) throw new Error("Invalid schedule cursor");
+  const day = new Date(after);
+  const start = minutes(schedule.start);
+  const last = schedule.interval ? minutes(schedule.end) : start;
+  for (let offset = 0; offset <= 14; offset++) {
+    if (schedule.days.includes(day.getDay())) {
+      for (let at = start; at <= last; at += schedule.interval || 1440) {
+        const date = new Date(day);
+        date.setHours(0,at,0,0);
+        // Do not turn a nonexistent local minute into a different scheduled time.
+        if (date.getTime() > after && date.getHours()*60 + date.getMinutes() === at) return date.getTime();
+      }
+    }
+    day.setDate(day.getDate() + 1);
+  }
+  throw new Error("Unreachable schedule");
+}
+
+export function octieScopes(library: Library, discussionRunner: (project: string) => string) {
+  const scopes = [];
+  for (const assignment of library.assignments) {
+    const { projectId, templateId } = assignment;
+    const template = runSnapshot(library, projectId, templateId);
+    if (!template || template.paused) continue;
+    scopes.push({ global:false, combined:false, key: JSON.stringify(["project",templateId,projectId]), template,
+      projects:[projectId], prepare:[projectId], runner:discussionRunner(projectId) });
+  }
+  for (const config of library.globals ?? []) {
+    const template = library.templates.find(t => t.id === config.templateId);
+    if (!template || config.overrides.paused) continue;
+    const groups = config.combined ? [config.projects] : config.projects.map(id => [id]);
+    for (const projects of groups) {
+      scopes.push({ global:true, combined:config.combined, key: JSON.stringify(["global",template.id,config.combined ? null : projects[0]]),
+        template:structuredClone({ ...template, ...config.overrides }), projects:[...projects],
+        prepare:[...config.projects], runner:config.runner });
+    }
+  }
+  return scopes;
 }

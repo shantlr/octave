@@ -254,6 +254,128 @@ function startManual(connection?: Partial<AgentConnection>) {
   return { ...started, connected, submit, runOf };
 }
 
+function scheduledOctie() {
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(new Date(2026,0,5,8,59));
+  const result = startManual();
+  const {core,workspace}=result;
+  const projectId=workspace().projects[0]!.id;
+  const template={id:"review",name:"Scout",role:"Reader",instructions:"Review",read:"Notes",result:"Report",model:sampleSelection,
+    schedule:{days:[1],start:"09:00",interval:60 as const,end:"17:00"}};
+  core.handle({type:"octies.save",template});
+  const assign=(cap:number)=>core.handle({type:"octies.assign",projectId,templateId:template.id,overrides:{cap}});
+  assign(10);
+  vi.setSystemTime(new Date(2026,0,5,9));
+  core.octieRuns.tick();
+  return {...result,assign,session:()=>workspace().discussions.find(d=>d.octie)!};
+}
+
+const octieUsage = { inputTokens:9,outputTokens:1,totalTokens:10,cachedTokens:null,costUsd:null,models:null,leftOut:null };
+
+test("an unanswered run can be ended without granting a read or reviving on a late answer",()=>{
+  const {core,session,connected}=scheduledOctie();
+  try {
+    const {send,run}=connected[1]!;
+    send({type:"permission",sequence:1,requestId:"outside",title:"Read",detail:"One file",canAllowSession:true});
+    const discussionId=session().id;
+    expect(session().octie?.status).toBe("waiting");
+    const answer={type:"request.answer",requestId:"outside",runId:run.runId} as const;
+    expect(core.handle({...answer,decision:"allow-session"}).status).toBe("rejected");
+    expect(core.handle({type:"discussion.close",discussionId}).status).toBe("accepted");
+    expect(core.handle({...answer,decision:"allow"}).status).toBe("rejected");
+    core.octieRuns.tick();
+    expect(session().octie?.status).toBe("ended");
+    expect(session().closedAt).not.toBeNull();
+  } finally {core.close();}
+});
+
+test("permission answers during a dual limit wait for explicit Continue",()=>{
+  const {core,session,connected,assign}=scheduledOctie();
+  try {
+    const budget={tokens:10,day:1,time:"00:00",zone:"local",concurrency:3};
+    core.handle({type:"octies.budget",budget});
+    const {send,run}=connected[1]!;
+    send({type:"usage",sequence:1,usage:octieUsage});
+    send({type:"permission",sequence:2,requestId:"outside",title:"Read",detail:"One file"});
+    const discussionId=session().id;
+    expect(core.handle({type:"request.answer",runId:run.runId,requestId:"outside",decision:"allow"}).status).toBe("accepted");
+    expect(session().octie?.status).toBe("pending");
+    assign(25);
+    expect(core.handle({type:"octies.continue",discussionId})).toBe(false);
+    core.handle({type:"octies.budget",budget:{...budget,tokens:30}});
+    expect(session().octie?.status).toBe("pending");
+    expect(core.handle({type:"octies.continue",discussionId})).toBe(true);
+    expect(session().octie?.status).toBe("running");
+    expect(connected).toHaveLength(2);
+    send({type:"completed",sequence:3});
+    expect(session().octie?.status).toBe("completed");
+  } finally {core.close();}
+});
+
+test("a failed run keeps its outcome at the cap and blocks the next scheduled time",()=>{
+  const {core,session,connected}=scheduledOctie();
+  try {
+    const {send}=connected[1]!;
+    send({type:"text",sequence:1,text:"Partial result"});
+    send({type:"usage",sequence:2,usage:octieUsage});
+    send({type:"failed",sequence:3,code:"backend-error"});
+    vi.setSystemTime(new Date(2026,0,5,10));
+    core.octieRuns.tick();
+    expect(session().octie).toMatchObject({status:"failed",skipped:1,tokens:10});
+    expect(connected).toHaveLength(2);
+  } finally {core.close();}
+});
+
+test("a completed Octie at its cap remains open and closed follow-ups use regular accounting",async()=>{
+  const {core,connected,session}=scheduledOctie();
+  try {
+    expect(session().octie?.status).toBe("running");
+    const { send }=connected[1]!;
+    send({type:"usage",sequence:1,usage:octieUsage});
+    send({type:"usage",sequence:2,usage:octieUsage});
+    send({type:"completed",sequence:3});
+    expect(session().octie).toMatchObject({tokens:10,status:"completed"});
+    await Promise.resolve();
+    await Promise.resolve();
+    vi.setSystemTime(new Date(2026,0,5,11,15));
+    core.octieRuns.tick();
+    expect(session().octie?.skipped).toBe(2);
+    expect(connected).toHaveLength(2);
+    const discussionId=session().id;
+    expect(core.handle({type:"discussion.close",discussionId})).toMatchObject({status:"accepted"});
+    core.octieRuns.tick();
+    expect(connected).toHaveLength(2);
+    expect(core.handle({type:"message.submit",discussionId,submissionId:"more",text:"Explain",selection:sampleSelection})).toMatchObject({status:"accepted"});
+    connected[2]!.send({type:"usage",sequence:1,usage:octieUsage});
+    connected[2]!.send({type:"completed",sequence:2});
+    expect(core.handle({type:"octies.get"}).used).toBe(10);
+    expect(session().closedAt).not.toBeNull();
+    vi.setSystemTime(new Date(2026,0,5,12));
+    core.octieRuns.tick();
+    expect(connected).toHaveLength(4);
+    core.handle({type:"discussion.reopen",discussionId});
+    expect(core.handle({type:"workspace.get"}).discussions.find(d=>d.id===discussionId)?.closedAt).not.toBeNull();
+  } finally {core.close();}
+});
+
+test("cap recovery requires one explicit continuation of the existing transcript",()=>{
+  const {core,connected,session,assign}=scheduledOctie();
+  try {
+    const { send }=connected[1]!;
+    send({type:"usage",sequence:1,usage:octieUsage});
+    send({type:"failed",sequence:2,code:"token-limit"});
+    const discussionId=session().id;
+    expect(session().octie?.status).toBe("pending");
+    expect(core.handle({type:"message.submit",discussionId,submissionId:"pending-prompt",text:"Include links",selection:sampleSelection})).toMatchObject({status:"accepted",isQueued:true});
+    assign(20);
+    expect(connected).toHaveLength(2);
+    expect(core.handle({type:"octies.continue",discussionId})).toBe(true);
+    expect(core.handle({type:"octies.continue",discussionId})).toBe(false);
+    expect(connected[2]?.run.discussionId).toBe(discussionId);
+    expect(connected[2]?.run.prompt).toContain("Include links");
+  } finally {core.close();}
+});
+
 test("sample data keeps its origin, also when the user has chosen another agent", () => {
   const { core, connected, submit } = startManual();
   submit("s");

@@ -1,3 +1,5 @@
+import { Button } from "./ui/button.tsx";
+import { OctiePicture } from "./octie-picture.tsx";
 import { ClosedRows, useClosedRows } from "./closed-rows.tsx";
 import { TerminalSign } from "./terminal/terminal-sign.tsx";
 import { RunnerSign } from "./runner-sign.tsx";
@@ -85,6 +87,7 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
   const parents = useWorkspaceStore(useShallow(state => sessionStatus(state).parents));
   const open = new Set(discussions.map(item => item.id));
   const byPlan = Map.groupBy(parents, ([, parent]) => parent);
+  const [foldOcties,fold] = useState(false);
   const closed = useClosedRows(workspace?.discussions ?? [], selectedId, onSelect, coreStopped);
   const close = useSessionClose({ stopped: coreStopped, performClose: closed.close, reveal: discussion => {
     // Any row of it will do, as long as its project is unfolded.
@@ -96,6 +99,38 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
   const folders = useFolderOpener();
   const selection = useSessionSelection(discussions, parents, coreStopped, closed);
 
+  const combined = discussions.filter(d=>d.octie?.combined);
+  function indicators(items:Discussion[]) {
+    const running=items.filter(d=>["starting","running"].includes(d.octie!.status)).length;
+    const waiting=items.filter(d=>d.octie!.status==="waiting").length;
+    const paused=items.some(d=>["paused","pending"].includes(d.octie!.status));
+    const unread=items.some(d=>!d.octie!.read && ["completed","failed"].includes(d.octie!.status));
+    return <span className="oct-indicators">
+      {running>0 && <span aria-label={running+" running"}>{running}</span>}
+      {waiting>0 && <span aria-label={waiting+" waiting"}>Permission {waiting}</span>}
+      {paused && <span aria-label="Paused">Ⅱ</span>}
+      {unread && <span className="oct-new">New</span>}
+    </span>;
+  }
+  function octieRow(d:Discussion) {
+    const run=d.octie!;
+    const finished=["completed","failed"].includes(run.status);
+    const paused=["paused","pending"].includes(run.status);
+    if (d.closedAt) return run.status==="ended" ? null : <div key={d.id}>{closed.row(d)}</div>;
+    return <div key={d.id} className="session-row oct-run-row">
+      <button className="quiet oct-run-open" aria-current={selectedId===d.id?"page":undefined} onClick={()=>onSelect(d.id)}>
+        <OctiePicture id={run.templateId} size={19}/>
+        <span>{d.title}</span><small>{run.combined?run.projects.length+" projects":run.role}</small>
+        {paused ? <span aria-label="Paused">Ⅱ</span> : finished && !run.read ? <span className="oct-new">New</span> :
+          run.status==="running" ? <Icon name="working" small/> : run.status!=="waiting" &&
+          <small>{new Date(run.started).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})}</small>}
+      </button>
+      {!run.answer && <QuickAction session={d} stopped={coreStopped}/>}
+      <Menu label={d.title+" run menu"} className="quiet oct-more" icon={<Icon name="more"/>}>
+        <Button disabled={coreStopped} onClick={async()=>{await closed.close(d.id);}}>{finished?"Close run":"End and close"}</Button>
+      </Menu>
+    </div>;
+  }
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
     const linked = discussion.homeProjectId !== projectId;
@@ -135,7 +170,11 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={ariaKeys(newDiscussion)} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <span><Icon name="plus" /> New discussion</span> <small aria-hidden="true">{shortcut}</small>
         </button>
-        <button className="new-discussion oct-shortcut" aria-current={page === "octies" ? "page" : undefined} disabled={coreStopped} onClick={() => onOcties()}><span className="oct-face" aria-hidden="true">••</span> Octies</button>
+        <div className="oct-group">
+          {!!combined.length && <button className="project-toggle" aria-label="Toggle combined runs" aria-expanded={!foldOcties} onClick={()=>fold(!foldOcties)}><Icon name="disclosure" small/></button>}
+          <button className="new-discussion oct-shortcut" aria-current={page === "octies" ? "page" : undefined} disabled={coreStopped} onClick={() => onOcties()}><OctiePicture id="octies" size={21}/> Octies{foldOcties && indicators(combined)}</button>
+        </div>
+        {!foldOcties && <div className="oct-combined">{closed.visible.filter(d=>d.octie?.combined).map(octieRow)}</div>}
         <div className="projects-heading">
           Projects
           <button className="quiet" aria-label="New project" title="New project" aria-current={page === "new-project" ? "page" : undefined} disabled={coreStopped} onClick={onNewProject}>
@@ -157,6 +196,7 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
                   <button className="project-link" aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
                     <Tile {...project} />
                     <span>{project.name}</span>
+                    {collapsedProjects[project.id] && indicators(discussions.filter(d=>d.octie && !d.octie.combined && d.homeProjectId===project.id))}
                   </button>
                   <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={page === "ideas" && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
                     <Icon name="idea" />
@@ -181,6 +221,7 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
                   <FolderProblem problem={folders.problem} opener={folders} onEditor={() => onSettings({ section: "projects" })} onProject={() => onProject(project.id)} />
                 )}
                 <div className="project-fold" inert={!!collapsedProjects[project.id]}>
+                  {closed.visible.filter(d=>d.octie && !d.octie.combined && d.homeProjectId===project.id).map(octieRow)}
                   <DiscussionList
                     actions={discussion => (
                       <>
@@ -199,8 +240,8 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
                     selectedId={selectedId}
                     onSelect={onSelect}
                     discussions={[
-                      ...closed.visible.filter(({ homeProjectId }) => homeProjectId === project.id),
-                      ...closed.visible.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
+                      ...closed.visible.filter(({ homeProjectId,octie }) => !octie && homeProjectId === project.id),
+                      ...closed.visible.filter(({ linkedProjectIds,octie }) => !octie && linkedProjectIds.includes(project.id)),
                     ]}
                   >
                     {(discussion, collapsed) => row(discussion, project.id, collapsed)}

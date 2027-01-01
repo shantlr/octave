@@ -78,6 +78,7 @@ export interface Focus {
 }
 
 export interface Discussion {
+  octie?: import("./octies.ts").OctieRun;
   /** Omitted for discussions that execute on this Mac. */
   runnerId?: string;
   focus?: Focus;
@@ -384,9 +385,13 @@ export type UsageResult = { status: "loaded"; usage: ReplyUsage } | { status: "r
 export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason: "unknown-discussion" };
 
 export * from "./octies.ts";
-import { validSchedule, type Library, type OctieTemplate, type Overrides, type Schedule } from "./octies.ts";
+import { type GlobalOctie, type OctieBudget, validSchedule, type Library, type OctieTemplate, type Overrides, type Schedule } from "./octies.ts";
 
 export type CoreCommand =
+  | { type: "octies.global"; config: GlobalOctie }
+  | { type: "octies.budget"; budget: OctieBudget }
+  | { type: "octies.continue"; discussionId: string }
+  | { type: "octies.read"; discussionId: string }
   | { type: "octies.get" }
   | { type: "octies.save"; template: OctieTemplate }
   | { type: "octies.assign"; projectId: string; templateId: string; overrides: Overrides }
@@ -471,6 +476,10 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "cleanup.save": ChangeResult;
   "cleanup.include-dropped": ChangeResult;
   "workspace.get": WorkspaceSnapshot;
+  "octies.global": Library;
+  "octies.budget": Library;
+  "octies.continue": boolean;
+  "octies.read": boolean;
   "octies.get": Library;
   "octies.save": Library;
   "octies.assign": Library;
@@ -552,6 +561,10 @@ export interface OctaveBridge {
   saveCleanupTiming(kind: CleanupKind, wait: CleanupWait): Promise<CommandResults["cleanup.save"]>;
   includeDropped(isIncluded: boolean): Promise<CommandResults["cleanup.include-dropped"]>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
+  configureGlobal(config: GlobalOctie): Promise<Library>;
+  setOctieBudget(budget: OctieBudget): Promise<Library>;
+  continueOctie(discussionId: string): Promise<boolean>;
+  readOctie(discussionId: string): Promise<boolean>;
   octies(): Promise<Library>;
   saveOctie(template: OctieTemplate): Promise<Library>;
   assignOctie(projectId: string, templateId: string, overrides: Overrides): Promise<Library>;
@@ -846,12 +859,28 @@ export function parseCommand(value: unknown): Command {
     case "octies.get":
       fields();
       return { type: "octies.get" };
+    case "octies.budget": {
+      fields("budget");
+      const b = input["budget"] as OctieBudget;
+      if (!b || !Number.isSafeInteger(b.tokens) || b.tokens <= 0 ||
+          !Number.isSafeInteger(b.concurrency) || b.concurrency <= 0 ||
+          !Number.isInteger(b.day) || b.day < 0 || b.day > 6 ||
+          typeof b.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.time) ||
+          typeof b.zone !== "string" || (b.zone !== "local" && b.zone !== "UTC" && !Intl.supportedValuesOf("timeZone").includes(b.zone)))
+        throw new InvalidCommandError("Invalid budget");
+      const { tokens, concurrency, day, time, zone } = b;
+      return { type: "octies.budget", budget: { tokens, concurrency, day, time, zone } };
+    }
+    case "octies.global":
     case "octies.assign":
     case "octies.save": {
       const saving = input["type"] === "octies.save";
-      if (saving) fields("template");
+      const global = input["type"] === "octies.global";
+      const config = input["config"] as GlobalOctie;
+      if (global) fields("config");
+      else if (saving) fields("template");
       else fields("projectId", "templateId", "overrides");
-      const data = input[saving ? "template" : "overrides"] as Record<string, unknown>;
+      const data = global ? config?.overrides as Record<string, unknown> : input[saving ? "template" : "overrides"] as Record<string, unknown>;
       if (!data || typeof data !== "object") throw new InvalidCommandError("Invalid Octie");
       const schedule = data["schedule"] as Schedule;
       const overrides: Overrides = {};
@@ -864,6 +893,24 @@ export function parseCommand(value: unknown): Command {
       if (saving || data["instructions"] !== undefined) {
         overrides.instructions = parseText(data["instructions"], "instructions");
         if (!overrides.instructions.trim()) throw new InvalidCommandError("Missing instructions");
+      }
+      if (!saving) {
+        const { paused, cap } = data;
+        if (paused !== undefined) {
+          if (typeof paused !== "boolean") throw new InvalidCommandError("Invalid pause");
+          overrides.paused = paused;
+        }
+        if (cap !== undefined) {
+          if (typeof cap !== "number" || !Number.isSafeInteger(cap) || cap <= 0) throw new InvalidCommandError("Invalid run cap");
+          overrides.cap = cap;
+        }
+      }
+      if (global) {
+        const projects = parseIds(config.projects, "projects");
+        if (!projects.length || new Set(projects).size !== projects.length || typeof config.combined !== "boolean")
+          throw new InvalidCommandError("Invalid global configuration");
+        return { type: "octies.global", config: { templateId: parseId(config.templateId, "templateId"),
+          runner: parseId(config.runner, "runner"), combined: config.combined, projects, overrides } };
       }
       if (!saving) return { type: "octies.assign", projectId: id("projectId"), templateId: id("templateId"), overrides };
       const name = parseTitle(data["name"], "name");
@@ -983,6 +1030,8 @@ export function parseCommand(value: unknown): Command {
     case "discussion.close":
       fields("discussionId", "childIds");
       return { type: "discussion.close", discussionId: id("discussionId"), ...("childIds" in input && { childIds: parseIds(input["childIds"], "childIds") }) };
+    case "octies.read":
+    case "octies.continue":
     case "discussion.reopen":
       fields("discussionId");
       return { type: input["type"], discussionId: id("discussionId") };

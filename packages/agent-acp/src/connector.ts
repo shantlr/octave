@@ -230,7 +230,7 @@ export class AcpConnector implements AgentConnector {
       provider,
       // Never a guess: without a checkout from the core, there is only the private folder.
       cwd: place?.folder ?? workspace?.path ?? run.brainstormFolder ?? this.#folderFor(discussionId),
-      limits: place ? { ...this.#options.limits, progress: Number.POSITIVE_INFINITY, backgroundProgress: Number.POSITIVE_INFINITY } : this.#options.limits,
+      limits: place || run.octie ? { ...this.#options.limits, progress: Number.POSITIVE_INFINITY, backgroundProgress: Number.POSITIVE_INFINITY } : this.#options.limits,
       released: this.#closing.get(discussionId),
       onClosing: (closing) => {
         this.#closing.set(discussionId, closing);
@@ -326,15 +326,18 @@ export class AcpConnector implements AgentConnector {
       settleStart("failed");
       throw error;
     }
+    const budget = run.octie && run.historyTools?.find(t=>t.name==="octie_allow_request");
     const session = new Session({
+      ...(budget && { allowOctieRequest: async()=> (await budget.call({})).text==="allow" }),
       keepActivityDetails: true,
+      ...(run.octie && {octie:true}),
       ...(roots && { researchRoots: roots }),
       ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),
       ...(place && { runner: place.kind === "implementation" ? {} : { readOnly: place.project } }),
       // A stand-in shows what its role would have. Drafts and isolated requests are no sessions of a discussion.
       ...(!draft && !provider.isIsolated && !this.#options.unattended && { suppliedSkills: suppliedSkills[kind] }),
-      ...(canRemember && approvals && { approvedCommands: approvals.commands }),
+      ...(!run.octie && canRemember && approvals && { approvedCommands: approvals.commands }),
       provider,
       adapter,
       cwd,
@@ -347,7 +350,7 @@ export class AcpConnector implements AgentConnector {
       ...(limits && { limits }),
       ...(this.#options.reach && !draft && !provider.isIsolated && { reach: () => this.#options.reach!(backendId) }),
       // An isolated request is offered no tool at all.
-      ...(!provider.isIsolated && { tools: [...(run.tool ? [run.tool] : []), ...(run.historyTools ?? []), ...(run.coordinationTool ? [run.coordinationTool] : []), ...(run.studioTool ? [run.studioTool] : [])] }),
+      ...(!provider.isIsolated && { tools: [...(run.tool ? [run.tool] : []), ...(run.historyTools ?? []).filter(tool=>tool!==budget), ...(run.coordinationTool ? [run.coordinationTool] : []), ...(run.studioTool ? [run.studioTool] : [])] }),
       onEvent: (event) => {
         if (event.type === "text" && !event.startsMessage) return batch.add(event.text);
         if (event.type === "ended" && event.end.type === "failed" && event.end.reason === "signed-out") this.#forgetQuota(backendId);

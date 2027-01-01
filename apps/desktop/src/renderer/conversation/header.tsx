@@ -16,6 +16,7 @@ const knowledgeDescription = "What the agent is told besides your message";
 export interface HeaderActions {
   onExperiment: (question: string) => void;
   onRename: (title: string) => void;
+  onOctieSettings?: (cap:boolean)=>void;
   onTemplate: (id: string) => void;
   onClose: () => void;
   onLinks: () => void;

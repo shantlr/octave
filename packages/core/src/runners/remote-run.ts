@@ -257,7 +257,7 @@ export class RemoteRun implements SteerableConnection {
     const { run, isImplementation } = this.#options;
     const workspace = !isImplementation && run.brainstormFolder;
     const prompt = [
-      ...(workspace ? [`Work in this discussion folder only. The project is read-only at ${folders.project}. Never edit it.\nUse Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions.`,
+      ...(run.octie ? ["Read the prepared checkouts only with read_octie_file. Assigned folders "+JSON.stringify(run.octieRemoteRoots??[folders.project])] : workspace ? [`Work in this discussion folder only. The project is read-only at ${folders.project}. Never edit it.\nUse Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions.`,
         "Use brief/brief.md for the discussion brief. Keep the existing brief format. For a Studio mockup create studio/<design>/<version>/index.html and design.json with a title in the same folder."]
         : ["Use Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions."]),
       run.briefEdit, workspace && run.studioNote, run.prompt,
@@ -266,6 +266,7 @@ export class RemoteRun implements SteerableConnection {
     const { runId, discussionId, submissionId, origin, selection, session } = run;
     return {
       connectionId: this.#options.id, runId, discussionId, submissionId, origin, selection, session, handoff: null, prompt: this.#onRunner(prompt),
+      ...(run.octie && {octie:true as const,octieRemoteRoots:run.octieRemoteRoots??[folders.project]}),
       ...(workspace && { brainstormFolder: folders.workspace }),
       ...(isImplementation && { workspace: { path: folders.project, gitFolders: [] } }),
       historyTools: toolsOf(run).map(definition),

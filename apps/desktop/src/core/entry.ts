@@ -156,6 +156,7 @@ function control(action: AgentControl): AgentStats {
   else if (action.type === "disconnect") agent.disconnect(action.runId);
   else if (action.type === "replay-last") agent.replayLast(action.runId);
   else if (action.type === "set-available") agent.setAvailable(action.backendId, action.isAvailable);
+  else if (action.type === "octie-steps") agent.setOctieSteps(action.runId,action.steps);
   else if (action.type === "set-next-draft") agent.setNextDraft(action.steps);
   return { ...agent.stats, ...agents.stats(), lastDraftRun: agent.lastDraftRun ?? null, lastDraftPrompt: agent.lastDraftPrompt ?? null };
 }

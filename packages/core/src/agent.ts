@@ -134,6 +134,9 @@ export interface AgentRun {
   studioTool?: AgentTool;
   /** The most tokens that an isolated request may use, as far as the adapter can estimate them. */
   tokenLimit?: number;
+  /** A scheduled turn uses read-only research and never remembers approvals. */
+  octie?: true;
+  octieRemoteRoots?:string[];
 }
 
 export interface Survivor {
@@ -184,6 +187,7 @@ export interface AgentConnector {
 }
 
 export type Step =
+  | { type:"usage"; usage:RunUsage }
   | { type: "text"; text: string }
   | { type: "permission"; title: string; detail: string; allowed: Step[]; denied: Step[] }
   /** Uses the tool that Octave offered. `input` gets everything the agent has read so far, the prompt first. */
@@ -290,6 +294,12 @@ export class ScriptedAgent implements AgentConnector {
   }
 
   /** Replaces the answer to the next isolated request, to test what an agent can do wrong. */
+  setOctieSteps(runId:string,steps:Step[]) {
+    const script=this.#scripts.get(runId);
+    if (!script?.run.octie || script.sequence || !script.open) throw new Error("Expected an unstarted Octie script");
+    script.steps=steps;
+  }
+
   setNextDraft(steps: Step[]) {
     this.#nextDraft = steps;
   }
@@ -431,6 +441,8 @@ export class ScriptedAgent implements AgentConnector {
       message = { type: "activity", sequence, activityId: `${script.runId}-files-${sequence}`, tool: "Write", title: "Write sample files", status: folder ? "completed" : "failed" };
     } else if (step.type === "text") {
       message = { type: "text", sequence, text: step.text };
+    } else if (step.type==="usage") {
+      message={type:"usage",sequence,usage:step.usage};
     } else if (step.type === "failed") {
       message = { type: "failed", sequence, code: step.code };
     } else {

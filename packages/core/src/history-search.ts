@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 const project = "(SELECT home_project_id FROM discussions WHERE id=:current)";
-export const scope = `d.id<>:current AND d.home_project_id=${project}`;
+export const scope = `d.id<>:current AND (d.home_project_id=${project} OR d.home_project_id IN
+  (SELECT value FROM discussions current, json_each(current.octie,'$.projects') WHERE current.id=:current))`;
 export const metadata = `d.id AS session, d.title, d.closed_at IS NOT NULL AS closed, '#session-' || d.id AS href`;
 export const summary = `r.source,r.id AS runId, r.status, r.failure, r.started_ms AS startedMs, r.finished_ms AS finishedMs,
   r.finished_ms-r.started_ms AS durationMs, json_extract(r.agent,'$.backendId') AS agent,

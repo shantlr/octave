@@ -50,6 +50,8 @@ export const defaultLimits: Limits = { start: 70_000, progress: 10 * 60_000, bac
 export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { type: "failed" };
 
 export interface SessionOptions {
+  octie?: boolean;
+  allowOctieRequest?: ()=>Promise<boolean>;
   role?: SessionRole;
   /** It works on a runner, where `runnerQuestion` says what the person is asked about. `readOnly` is a folder that Octave protects from edits. When it does not start there, it says why, because nobody can look. */
   runner?: { readOnly?: string };
@@ -481,6 +483,7 @@ export class Session {
       if (StateUpdate.isIdle(update) && this.#checks.waiting && !this.#stopRequest && (!update.stopReason || IdleStateUpdate.isEndTurn(update))) {
         // Each idle that ends a Claude answer has its own token counts. List refreshes have none.
         if (IdleStateUpdate.isEndTurn(update) && this.#answers > 0) {
+          if (this.#options.octie) this.#emit({type:"usage",usage:readUsage(update,this.#costUsd,this.#answers,this.#earlierUsage)});
           const usage = readUsage(update, this.#costUsd);
           if (usage.models) {
             this.#earlierUsage.push(...usage.models);
@@ -572,7 +575,22 @@ export class Session {
     if (!this.#turn || !this.#prompt || this.#stopRequest || this.#permissions.pending || !this.#checks.requestReport()) return;
     const { connection, sessionId } = this.#prompt;
     const prompt = promptBlocks("Report the result of the background check that just ended. If the result is unavailable, say so. Do not rerun it.");
-    void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }).catch(() => this.#abort("backend-error"));
+    void this.#nextRequest(()=>connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }));
+  }
+
+  async #nextRequest(send:()=>Promise<unknown>) {
+    try {
+      if (this.#options.octie) {
+        clearTimeout(this.#progressTimer);
+        if (!await this.#options.allowOctieRequest?.()) {
+          this.#finish({type:"failed",reason:"token-limit"});
+          return;
+        }
+        if (this.#isOver || this.#stopRequest) return;
+        this.#sawProgress();
+      }
+      await send();
+    } catch {this.#abort("backend-error");}
   }
 
   #checkTokens() {
@@ -719,6 +737,7 @@ export class Session {
       if (this.#continuations >= maxContinuations[this.#options.runner ? "onRunner" : "here"]) return false;
       this.#continuations += 1;
     }
+    if (this.#options.octie) this.#emit({type:"usage",usage:readUsage(end,this.#costUsd,this.#answers,this.#earlierUsage)});
     const { models } = readUsage(end, null);
     if (models) {
       this.#earlierUsage.push(...models);
@@ -731,8 +750,9 @@ export class Session {
     this.#follow();
     const { connection, sessionId } = this.#prompt;
     const prompt = promptBlocks(isRefused ? afterRefusal(refusals, opened) : afterOpening(opened));
-    void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }).catch(() => this.#abort("backend-error"));
+
     this.#sawProgress();
+    void this.#nextRequest(()=>connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }));
     return true;
   }
 

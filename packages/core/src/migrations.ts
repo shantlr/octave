@@ -501,6 +501,13 @@ export const migrations: readonly string[] = [
      template TEXT NOT NULL REFERENCES octie_templates(id),
      data TEXT NOT NULL, PRIMARY KEY(project, template)
    );`,
+  `CREATE TABLE octie_globals (template TEXT PRIMARY KEY REFERENCES octie_templates(id), data TEXT NOT NULL);
+   CREATE TABLE octie_schedule (scope TEXT PRIMARY KEY, cron TEXT NOT NULL, cursor INTEGER NOT NULL);
+   CREATE TABLE octie_budget (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL);`,
+  `ALTER TABLE discussions ADD COLUMN octie TEXT;
+   CREATE INDEX octie_discussions ON discussions(closed_at) WHERE octie IS NOT NULL;
+   CREATE TABLE octie_meter (id INTEGER PRIMARY KEY CHECK(id=1), week INTEGER NOT NULL, used INTEGER NOT NULL);
+   CREATE TABLE octie_usage (run TEXT PRIMARY KEY, tokens INTEGER NOT NULL);`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

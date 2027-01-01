@@ -5,6 +5,7 @@ import { OwnedProcesses, ScriptedAgent, scenarios, toolsOf, type AgentRun, type 
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { BackendId } from "@octave/agent-acp";
 import { createAgents, reachOf, recordAccountFailure } from "./agents.ts";
+import { OctieFiles } from "./octie-files.ts";
 import { Decisions } from "./decisions.ts";
 import { acquireLease, alive, Journal, leaseHeld, returned, type Output } from "./journal.ts";
 import { JournalWatch } from "./journal-watch.ts";
@@ -209,7 +210,7 @@ async function supervise(path: string, entry: string) {
 }
 
 /** On This Mac, a missing answer means that Octave was closed. On a runner that is normal, and the agent waits. */
-const answerWithin = settings.runner ? Number.POSITIVE_INFINITY : 30_000;
+const answerWithin = settings.runner || run.octie ? Number.POSITIVE_INFINITY : 30_000;
 
 function bind(tool: AgentTool) {
   tool.onOffered = () => { journal.send("output", { type: "offered", name: tool.name }); };
@@ -258,7 +259,7 @@ async function execute() {
   });
   if (approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
   toolsOf(run).forEach(bind);
-  const decisions = settings.runner && new Decisions(run.runId, (message) => forward(message));
+  const decisions = run.octie ? new OctieFiles(settings.runner ? run.octieRemoteRoots ?? [settings.runner.project] : run.researchRoots ?? [],message=>forward(message)) : settings.runner && new Decisions(run.runId, (message) => forward(message));
   if (decisions) run.historyTools = [...run.historyTools ?? [], decisions.tool];
   // Neither provider guarantees idempotent prompt delivery. Never replay beyond this point.
   if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, attempt).changes) return;
@@ -407,6 +408,7 @@ async function execute() {
     await (watch ? watch.changed(provider ? undefined : 40) : wait(40));
   }
   watch?.close();
+  if (run.octie) decisions?.expireAll();
   connection.close();
   await connection.ended;
   if (waiting) flush();

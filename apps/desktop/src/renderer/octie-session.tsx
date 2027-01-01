@@ -1,3 +1,4 @@
+import { OctiePicture } from "./octie-picture.tsx";
 import { Button } from "./ui/button.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { validSchedule, type Library, type OctieTemplate } from "@octave/contracts";
@@ -101,7 +102,7 @@ export function TemplateSession({ workspace, template, source, back, saved }: Pr
         <button className="oct-link" onClick={() => { update({ target: field }); composer.current?.focus(); }}>Ask Octave</button>
       </div>
       {field === "name" || field === "role" ?
-        <input id={"oct-" + field} value={draft[field]} onChange={e => edit(field,e.target.value)}/> :
+        <div className="oct-name">{field==="name" && <OctiePicture id={draft.id}/>}<input id={"oct-" + field} value={draft[field]} onChange={e => edit(field,e.target.value)}/></div> :
         <textarea id={"oct-" + field} rows={field === "instructions" ? 4 : 2} value={draft[field]} onChange={e => edit(field,e.target.value)}/>}
       {field === "name" && <div className="oct-row">{session.names.map(name => <button key={name} className="oct-link" onClick={() => edit("name", name)}>{name}</button>)}</div>}
     </div>)}

@@ -2,9 +2,12 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { StartupError } from "../src/errors.ts";
 import { migrate, migrations } from "../src/migrations.ts";
+import { defaultBudget, nextOctieReset, parseCommand } from "@octave/contracts";
+import { OctieRuns } from "../src/octie-runs.ts";
+import { LocalCommands } from "../src/runners/command.ts";
 import { Store } from "../src/store.ts";
 import { stepsBefore } from "./support/database.ts";
 
@@ -41,14 +44,98 @@ test("pre-Octie workspaces upgrade and keep template identity separate from proj
   expect(store.octies({ type: "octies.save", template }).assignments).toEqual([]);
   const assignment = { projectId: "p", templateId: template.id, overrides: { instructions: "Keep" } };
   store.octies({ type: "octies.assign", ...assignment });
+  const config = { templateId: template.id, projects: ["p"], combined: true, runner: "local", overrides: { paused: true, cap: 500 } };
+  store.octies({ type: "octies.global", config });
+  const budget = { ...defaultBudget, zone: "UTC", concurrency: 4 };
+  store.octies({ type: "octies.budget", budget });
   const renamed = { ...template, name: "Fern" };
   store.octies({ type: "octies.save", template: renamed });
   store.close();
   const reopened = new Store(path);
   try {
-    expect(reopened.octies({ type: "octies.get" })).toEqual({ templates: [renamed], assignments: [assignment] });
+    expect(reopened.octies({ type: "octies.get" })).toEqual({ templates: [renamed], assignments: [assignment], globals: [config], budget });
     expect(reopened.draft("d")).toBe("kept");
   } finally { reopened.close(); }
+});
+
+test("oldest missed times survive reopening, while open, disabled and unprepared scopes stay out", () => {
+  const clock = vi.spyOn(Date,"now").mockReturnValue(new Date(2026,0,5,7).getTime());
+  let store = createStore();
+  try {
+    for (const hour of [12,10,9,11,8]) {
+      const id = String(hour);
+      const schedule = { days:[1,2,3,4,5], start:id.padStart(2,"0")+":00", end:"16:00", interval:0 as const };
+      store.octies({ type:"octies.save", template:{ id, name:id, role:"Reader", read:"Notes", instructions:"Review", result:"Report",
+        schedule, model:{ backendId:"sample", modelId:"brief", thinkingId:null } } });
+      store.octies({ type:"octies.assign", projectId:"p", templateId:id, overrides:{} });
+    }
+    store.close();
+    store = new Store(path);
+    const now = new Date(2026,0,5,13).getTime();
+    clock.mockReturnValue(now);
+    const due = () => store.dueOcties(now,()=>true,new Set(),0,1);
+    expect(due().map(s=>s.template.id)).toEqual(["8","9","10"]);
+    expect(store.dueOcties(now,()=>false,new Set(),0,1)).toEqual([]);
+    expect(store.dueOcties(now,()=>true,new Set(),0,0)).toEqual([]);
+    const first = due()[0]!;
+    expect(store.dueOcties(now,()=>true,new Set([first.key]),2,1).map(s=>s.template.id)).toEqual(["9"]);
+    store.coverOctieThrough(first.key,now);
+    for (const paused of [true,false]) store.octies({ type:"octies.assign", projectId:"p", templateId:"9", overrides:{ paused } });
+    expect(due().map(s=>s.template.id)).toEqual(["10","11","12"]);
+    const next = new Date(2026,0,6,10).getTime();
+    expect(store.dueOcties(next,()=>true,new Set(),3,1).map(s=>s.template.id)).toEqual(["10"]);
+  } finally { clock.mockRestore(); store.close(); }
+});
+
+test("a failed transfer keeps both global scopes eligible and leaves the slot free for other projects",async()=>{
+  const clock=vi.spyOn(Date,"now").mockReturnValue(new Date(2026,0,5,8).getTime());
+  const store=createStore();
+  const sent:string[]=[];
+  const prepare=vi.fn(async()=>{});
+  prepare.mockResolvedValueOnce().mockRejectedValueOnce(new Error("not reachable"));
+  const host=Object.assign(new LocalCommands(folder),{prepareAgent:async(session:string)=>({project:session,workspace:session})});
+  const scheduler=new OctieRuns(store,{prepare,resolve:()=>host},work=>{store.transaction(work);},
+    id=>{sent.push(id);return false;},()=>false,()=>{throw new Error("unexpected scheduler failure");});
+  try {
+    store.addProject({...project,id:"q",name:"Field Notes"});
+    store.launches.add("Lab","lab");
+    const runner=store.launches.machines()[0]!.id;
+    store.launches.enable(runner,true);
+    const template={id:"review",name:"Scout",role:"Reader",instructions:"Review",read:"Notes",result:"Report",
+      model:{backendId:"sample",modelId:"brief",thinkingId:null},schedule:{days:[1],start:"09:00",interval:0 as const,end:"17:00"}};
+    store.octies({type:"octies.save",template});
+    store.octies({type:"octies.budget",budget:{...defaultBudget,concurrency:1}});
+    store.octies({type:"octies.global",config:{templateId:"review",runner,combined:false,projects:["p","q"],overrides:{}}});
+    store.octies({type:"octies.assign",projectId:"p",templateId:"review",overrides:{schedule:{...template.schedule,start:"10:00"}}});
+    clock.mockReturnValue(new Date(2026,0,5,11).getTime());
+    scheduler.tick();
+    await vi.waitFor(()=>expect(scheduler.preparing.size).toBe(0));
+    expect([...scheduler.problems.values()][0]).toContain("Field Notes");
+    expect(store.openOcties().map(d=>d.octie.global)).toEqual([false]);
+    clock.mockReturnValue(new Date(2026,0,5,11,1).getTime());
+    for (let i=0;i<2;i++) {
+      scheduler.tick();
+      await vi.waitFor(()=>expect(scheduler.preparing.size).toBe(0));
+    }
+    const global=store.openOcties().filter(d=>d.octie.global);
+    expect(global).toHaveLength(2);
+    expect(global.every(d=>d.octie.remoteRoots?.length===1 && d.octie.due===new Date(2026,0,5,9).getTime())).toBe(true);
+    expect(sent).toHaveLength(3);
+  } finally {scheduler.close();store.close();clock.mockRestore();}
+});
+
+test("weekly reset uses the pinned clock across daylight saving changes", () => {
+  const budget = { ...defaultBudget, zone: "America/New_York", day: 0, time: "02:30" };
+  expect(nextOctieReset(budget, Date.parse("2026-03-08T06:00Z"))).toBe(Date.parse("2026-03-08T07:00Z"));
+  budget.time = "01:30";
+  expect(nextOctieReset(budget, Date.parse("2026-11-01T05:30Z"))).toBe(Date.parse("2026-11-08T06:30Z"));
+});
+
+test("reject fractional and nonpositive catch-up limits and caps", () => {
+  for (const n of [0, -1, 0.5, Infinity]) {
+    expect(() => parseCommand({ type: "octies.budget", budget: { ...defaultBudget, concurrency: n } })).toThrow();
+    expect(() => parseCommand({ type: "octies.assign", projectId: "p", templateId: "t", overrides: { cap: n } })).toThrow();
+  }
 });
 
 /** For older tables, which the store of today cannot write. */

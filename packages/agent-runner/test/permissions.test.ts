@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { AgentRun } from "@octave/core";
 import { expect, test, vi } from "vitest";
 import { run as sampleRun } from "../../agent-acp/test/support.ts";
-import { aRunner, type Followed, type RunnerPlace } from "./places.ts";
+import { fileURLToPath } from "node:url";
+import { aRunner, thisMac, type Followed, type RunnerPlace } from "./places.ts";
 
 const inside = (kind: "implementation" | "brainstorm", work: (runner: RunnerPlace) => Promise<void>) => async () => {
   const runner = await aRunner({ kind });
@@ -17,6 +18,35 @@ const requestsIn = ({ said }: Followed) => said.flatMap((message) => (message.ty
 const typesIn = ({ said }: Followed) => said.map(({ type }) => type);
 const sequenceOf = ({ said }: Followed) => Math.max(0, ...said.map((message) => (typeof message.sequence === "number" ? message.sequence : 0)));
 const leaves = "cp report.txt /srv/reports";
+
+test.concurrent("an Octie waiting on one file survives detachment and asks again for another read", async () => {
+  const place = await thisMac();
+  try {
+    place.agents.onAgent = agent => { if ("loadsTools" in agent) agent.loadsTools = true; };
+    const run = sampleRun({ octie: true, connectionId: randomUUID(), selection: { backendId: "codex", modelId: null, thinkingId: null } });
+    const first = place.start(run);
+    const agent = await place.agents.codex("Hello");
+    const start = await agent.started(1);
+    agent.records(start);
+    const read = () => agent.callTool("octave", "read_octie_file", { path: fileURLToPath(import.meta.url), required: true });
+    const result = read();
+    await soon(() => expect(requestsIn(first)).toHaveLength(1));
+    const request = requestsIn(first)[0]!;
+    const next = place.restart(run, { sequence: sequenceOf(first), pending: [], restore: () => {} });
+    next.connection.answer(request.requestId, "allow");
+    expect(JSON.stringify(await result)).toContain("const leaves");
+    const again = read();
+    await soon(() => expect(requestsIn(next)).toHaveLength(1));
+    expect(requestsIn(next)[0]!.requestId).not.toBe(request.requestId);
+    next.connection.answer(requestsIn(next)[0]!.requestId, "deny");
+    expect(JSON.stringify(await again)).toContain("File not read");
+    agent.says(start.turnId, "Done.");
+    agent.completes(start.turnId);
+    await soon(() => expect(typesIn(next)).toContain("completed"));
+  } finally {
+    await place.close();
+  }
+});
 
 /** Codex waits for the person, because its command has to leave the sandbox. */
 async function codexAsks(runner: RunnerPlace) {
