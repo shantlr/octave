@@ -9,6 +9,7 @@ import { briefPlugin } from "./brief/marks.ts";
 import { foldPlugin } from "./fold-plugin.ts";
 import { usePassageHighlights } from "./comments.tsx";
 import { Button } from "./ui/button.tsx";
+import { copyBlocks } from "./copy-block.tsx";
 
 export const OpenSession = createContext<((id: string) => void) | null>(null);
 const IsInLink = createContext(false);
@@ -135,20 +136,23 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { ha
 
 interface RenderedProps {
   text: string;
+  reply?: boolean;
   brief?: boolean;
   before?: string | undefined;
   /** Gets everything after the opening paragraph. */
   fold?: ComponentType<{ children?: ReactNode }> | undefined;
 }
 
+const replyComponents = { ...components, ...copyBlocks };
+
 /** Builds elements from the text and never HTML. Tags in the text are shown as they were written. */
-export const Rendered = memo(function Rendered({ text, brief = false, before, fold }: RenderedProps) {
+export const Rendered = memo(function Rendered({ text, reply, brief = false, before, fold }: RenderedProps) {
   const marks = useMemo(() => [...(brief ? [briefPlugin(text, before)] : []), ...(fold ? [foldPlugin] : [])], [text, brief, before, fold]);
   // No text leads to a `div` by itself, because tags are never read as HTML.
   const parts = useMemo(() => (fold ? { ...components, div: ({ children }: { children?: ReactNode }) => createElement(fold, null, children) } : components), [fold]);
   return (
     <PlainOnError text={text}>
-      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} rehypePlugins={marks} components={parts}>
+      <ReactMarkdown urlTransform={(url) => localTarget(url) ? url : defaultUrlTransform(url)} remarkPlugins={plugins} rehypePlugins={marks} components={reply ? replyComponents : parts}>
         {text}
       </ReactMarkdown>
     </PlainOnError>
@@ -233,7 +237,7 @@ export function Markdown({ text, entryId, comments, before }: MarkdownProps) {
         {(source.entryId === null ? [shown] : splitParts(shown)).map((part, index) => (
           <Fragment key={index}>
             {index > 0 && "\n"}
-            <ImageEntry value={source.entryId ?? undefined}><Redrawn value={redrawn}><Rendered text={part} brief={source.entryId === null} before={before} /></Redrawn></ImageEntry>
+            <ImageEntry value={source.entryId ?? undefined}><Redrawn value={redrawn}><Rendered text={part} reply={source.entryId !== null} brief={source.entryId === null} before={before} /></Redrawn></ImageEntry>
           </Fragment>
         ))}
       </div>

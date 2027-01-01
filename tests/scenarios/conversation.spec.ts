@@ -7,6 +7,13 @@ import { expectClear, fadesOf } from "../support/fades.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { addBackgroundCheck, longReplySections } from "../support/markdown.ts";
 import { openReplay } from "../support/replay.ts";
+import { checkCopy, copyReply } from "../support/copy-block.ts";
+
+test("copy quote and individual commands in Discussion", async ({ lab }) => {
+  const octave = await openReplay(lab, "copy", copyReply);
+  await ask(octave, "What should I run?");
+  await checkCopy(octave, "discussion");
+});
 
 const claude: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
 type Window = { octave: OctaveBridge };

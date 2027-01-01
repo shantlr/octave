@@ -471,8 +471,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     if (command.type === "attachment.load") return localImage(join(paths.data, "attachments", command.attachmentId, command.name), maxAttachmentBytes);
     if (command.type === "text.copy") {
-      clipboard.writeText(command.text);
-      return null;
+      return Promise.resolve(clipboard.writeText(command.text)).then(() => null);
     }
     if (command.type === "link.open") {
       return shell.openExternal(command.address).then(

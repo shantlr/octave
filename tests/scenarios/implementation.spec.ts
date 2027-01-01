@@ -16,6 +16,7 @@ import { choose, chooseModel, field } from "../support/select.ts";
 import { drawn } from "../support/studio.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
+import { checkCopy, copyReply } from "../support/copy-block.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -27,6 +28,19 @@ const test = base.extend<{ agents: StandInAgents }>({
       await agents.close();
     }
   },
+});
+
+test("copy quote and individual commands in Implementation", async ({ lab, agents }) => {
+  const octave = await open(lab, agents, "copy", createApp(lab));
+  await openQuickFix(octave, "Check the runner");
+  await start(octave);
+  const claude = await agents.claude("Check the runner");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.says(copyReply);
+  claude.result([first], 100);
+  await checkCopy(octave, "implementation");
 });
 
 const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };
