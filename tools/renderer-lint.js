@@ -20,6 +20,7 @@ export const submitsNothing = {
   "ideas/ideas-view.tsx": ["New idea"],
   "implementation/implementation-view.tsx": ["nameChoice(choice, implementation)"],
   "implementation/process-warning.tsx": ["View {count}"],
+  "linked-session/linked-session.tsx": ["Open discussion"],
   "markdown.tsx": ["Open in browser"],
   "runner-setup.tsx": ["Open in browser"],
   "studio/map/map-header.tsx": ["reviewLabel(items)"],

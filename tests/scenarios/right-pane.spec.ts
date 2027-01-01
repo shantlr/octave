@@ -48,10 +48,10 @@ async function prepare(octave: Instance, agents: StandInAgents, repository: stri
   const message = await claude.message(1);
   claude.takes(message);
   claude.init();
-  claude.says("See [the card](src/components/ApprovalCard.tsx).");
+  claude.says(`See [the card](src/components/ApprovalCard.tsx) from [the bookings](#session-${fixtureIds.bookings}).`);
   claude.result([message], 100);
   claude.idle();
-  await expect(octave.reply.last()).toHaveText("See the card.");
+  await expect(octave.reply.last()).toHaveText("See the card from the bookings.");
   const entryId = await page.evaluate(async (id) => (await (globalThis as unknown as Window).octave.getWorkspace()).entries.findLast((entry) => entry.discussionId === id && entry.role === "agent")!.id, fixtureIds.diagnostics);
   await page.evaluate(([discussionId, projectId, entry]) => (globalThis as unknown as Window).octave.ideas.save("idea-card", projectId, "Smaller cards", { discussionId, entryId: entry, quote: "the card", start: null }), [fixtureIds.diagnostics, fixtureIds.octave, entryId] as const);
 }
@@ -90,6 +90,7 @@ const panes: [name: string, open: (octave: Instance) => Locator, close: string][
   ["Design Studio", button("Studio"), "Close Design Studio"],
   ["Linked ideas", button("Linked idea"), "Close linked ideas"],
   ["File preview", ({ reply }) => reply.last().getByRole("button", { name: "the card" }), "Close file preview"],
+  ["Session preview", ({ reply }) => reply.last().getByRole("link", { name: "the bookings" }), "Close session preview"],
   ["Project knowledge", ({ page }) => page.locator(".reply-sources button").last(), "Close source details"],
 ];
 

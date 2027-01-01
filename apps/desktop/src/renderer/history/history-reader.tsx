@@ -1,17 +1,13 @@
-import { isLive, type Entry, type Run } from "@octave/contracts";
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { explainFailure, explainPause } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
-import { FinishedThreads } from "../conversation/finished-threads.tsx";
 import { Files } from "../file-preview.tsx";
 import { ImageGroup } from "../image-group.tsx";
 import { scopeName } from "../implementation/words.ts";
-import { Markdown, OpenSession, Rendered } from "../markdown.tsx";
+import { OpenSession, Rendered } from "../markdown.tsx";
 import { paint, rangeBetween, readText } from "../passages.ts";
-import { MessageText } from "../review/message-text.tsx";
-import { useWorkspaceStore } from "../workspace.ts";
 import { sessionsOf, type HistorySession, type Work } from "./history-model.ts";
 import { Labels } from "./history-labels.tsx";
+import { SavedTurn } from "./saved-turn.tsx";
 import { useMessages, useScope } from "./use-history.ts";
 import { Button } from "../ui/button.tsx";
 
@@ -129,7 +125,7 @@ function Messages({ session, words, entryId }: Pick<ReaderProps, "session" | "wo
                 <div className="markdown"><Rendered text={scope.text ?? ""} /></div>}
             </div>
           )}
-          {runs.map((run) => <ImageGroup key={run.id}><Turn run={run} entries={byRun.get(run.id) ?? []} /></ImageGroup>)}
+          {runs.map((run) => <ImageGroup key={run.id}><SavedTurn run={run} entries={byRun.get(run.id) ?? []} /></ImageGroup>)}
           {isLoaded && !runs.length && !problem && <p className="history-none">Nothing was written here.</p>}
         </div>
       </Files>
@@ -143,35 +139,4 @@ function placesOf(message: Element, words: readonly string[]) {
   const rendered = readText(message);
   const pattern = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words.join("|")})[\\p{L}\\p{M}\\p{N}]*`, "giu");
   return [...rendered.text.matchAll(pattern)].flatMap((match) => rangeBetween(rendered, match.index, match.index + match[0].length) ?? []);
-}
-
-function Turn({ run, entries }: { run: Run; entries: Entry[] }) {
-  const agentName = useWorkspaceStore((state) => state.workspace?.catalog.backends.find(({ id }) => id === run.agent.backendId)?.name) ?? run.agent.backendId;
-  const end = explainEnd(run, agentName, entries.some(({ role }) => role === "agent"));
-  return (
-    <article>
-      {entries.map((entry, index) => {
-        if (entry.role === "user") {
-          if (run.submissionId.startsWith("finished-") && entry.id === `${run.id}-request`) return <FinishedThreads key={entry.id} run={run} fallback={entry.text} />;
-          return <div key={entry.id} className="request" data-message={entry.id}><MessageText text={entry.text} /></div>;
-        }
-        return (
-          <div key={entry.id} data-message={entry.id}>
-            {entries[index - 1]?.role !== entry.role && <p className="history-by">{entry.role === "peer" ? "Implementation agent" : agentName}</p>}
-            <Markdown text={entry.text} entryId={entry.id} comments={undefined} />
-          </div>
-        );
-      })}
-      {end && <p className="history-end">{end}</p>}
-    </article>
-  );
-}
-
-/** Undefined for a reply that arrived whole. */
-function explainEnd(run: Run, agentName: string, hasWorked: boolean) {
-  if (isLive(run.status)) return "The agent is still working on this.";
-  if (run.status === "failed") return explainFailure(run, agentName, hasWorked);
-  if (run.pause) return explainPause(run.pause, agentName);
-  if (run.status === "cancelled") return "Stopped. What arrived until then is kept.";
-  return run.status === "interrupted" ? "Interrupted before the reply was finished." : undefined;
 }

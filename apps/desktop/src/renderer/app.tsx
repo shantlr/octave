@@ -5,6 +5,7 @@ import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
 import { newIdeaKey, settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
+import { PreviewedSession } from "./session-link.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
 import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
@@ -265,8 +266,8 @@ export function App() {
   const openDiscussion = (discussionId: string) => {
     ideas.clearJump();
     close();
-    if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) void reopen(discussionId);
-    else select(discussionId);
+    if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) return reopen(discussionId);
+    select(discussionId);
   };
 
   return (
@@ -335,7 +336,10 @@ export function App() {
           onOpen={openDiscussion}
         />
       ) : workspace && discussion && project ? (
-        <div key={discussion.id} className="stage">
+        // A link beside a discussion shows its session in the pane first, so that nobody loses their place.
+        <OpenSession key={discussion.id} value={(sessionId) => panes.show(discussion.id, { type: "session", sessionId })}>
+        <PreviewedSession value={panes.sessionOf(discussion.id)}>
+        <div className="stage">
           {content ? <NotLoaded id={shownId!} status={content} what="This discussion" /> : (
             <Conversation
               key={active?.id ?? discussion.id}
@@ -398,6 +402,8 @@ export function App() {
             />
           )}
         </div>
+        </PreviewedSession>
+        </OpenSession>
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={openNewProject} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}

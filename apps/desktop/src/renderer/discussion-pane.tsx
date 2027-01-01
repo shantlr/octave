@@ -11,6 +11,7 @@ import { ScopePane } from "./implementation/scope-pane.tsx";
 import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
 import type { KnowledgeControl } from "./knowledge/use-knowledge.ts";
 import type { DiscussionPanes } from "./panes.ts";
+import { LinkedSession } from "./linked-session/linked-session.tsx";
 import { PaneMotion } from "./right-pane.tsx";
 import { SourcePane } from "./reply-sources/source-pane.tsx";
 import type { KnowledgeByReply } from "./reply-sources/use-reply-knowledge.ts";
@@ -35,7 +36,8 @@ interface Props {
   onKnowledge: (topic?: string) => void;
   replyKnowledge: KnowledgeByReply;
   onOpenIdea: (id: string) => void;
-  onOpenSession: (discussionId: string) => void;
+  /** Leaves this discussion for another one. */
+  onOpenSession: (discussionId: string) => unknown;
 }
 
 export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onKnowledge, replyKnowledge, onOpenIdea, onOpenSession }: Props) {
@@ -56,6 +58,9 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       break;
     case "source":
       content = <SourcePane discussionId={id} source={pane.source} isLeaving={pane.isLeaving === true} knowledge={replyKnowledge.get(pane.source.runId)} panes={panes} />;
+      break;
+    case "session":
+      content = <LinkedSession discussionId={id} sessionId={pane.sessionId} opened={pane !== initial && !pane.isLeaving ? pane : undefined} panes={panes} onOpen={onOpenSession} />;
       break;
     case "scope":
       content = <ScopePane discussionId={id} panes={panes} />;
