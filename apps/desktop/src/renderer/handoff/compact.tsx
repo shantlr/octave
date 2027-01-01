@@ -11,6 +11,7 @@ import { Markdown } from "../markdown.tsx";
 import { DesignChoice } from "./design-choice.tsx";
 import { MockupNotice, useMockupChoice } from "./mockup-notice.tsx";
 import { designsToOffer, summaryOf } from "./mockups.ts";
+import { useSetupOffer } from "../implementation/setup-offer.tsx";
 import { useLaunchRunner } from "../runner-choice.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { lists, parkQuestion } from "./document.ts";
@@ -64,6 +65,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
   const runner = useLaunchRunner(workspace, project?.id ?? discussion.homeProjectId, "implementation", locked, { compact: true });
   /** A draft does not run there, so the runner matters only for an implementation. */
   const canImplement = !busy && !editing && !empty;
+  const setupOffer = useSetupOffer(repository?.id, canImplement && runner.runner !== "local" && base !== undefined && project?.setupCommand === undefined && !base.setupCommand, locked);
   const decisions = includedDecisions({ discussion, decisions: workspace.decisions, brief });
   const { approved } = designs;
   const openQuestions = briefLines(brief.openQuestions).length;
@@ -146,7 +148,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         setStarting(true);
         const result = await window.octave.implementations.launch({
           launchId, source: { type: "brief", revisionId: revision.id }, ...launch, selection, runner: runner.runner,
-          ...(permissions !== undefined && { autoPermissions: permissions }), setupCommand: base?.setupCommand ?? null,
+          ...(permissions !== undefined && { autoPermissions: permissions }), setupCommand: base?.setupCommand || setupOffer.command,
         }).catch(() => undefined);
         if (result?.status === "accepted") return onOpen(result.discussionId);
         setStarting(false);
@@ -197,6 +199,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         if (empty && !busy) drafting.choose(value);
       }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })}>{runner.picker}</Settings></fieldset>}
       {canImplement && (runner.problem || runner.note) && <p id={runnerNoteId} className="runner-note" role={runner.problem ? "alert" : "status"}>{runner.problem || runner.note}</p>}
+      {setupOffer.field}
       {busy ? <><small>Drafting…</small><Button className="quiet" isWorking={latest?.status === "stopping"} disabled={drafting.isStarting} onClick={drafting.stop}>Stop</Button></> : <>
         {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}

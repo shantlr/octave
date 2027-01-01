@@ -11,12 +11,51 @@ const model = String.raw`
 import json, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+def plan_of(text):
+    # Octave can repeat an earlier message around this one, also shortened.
+    for piece in reversed(text.split("PLAN:")[1:]):
+        try:
+            return json.loads(piece.splitlines()[0])
+        except ValueError:
+            pass
+    return []
+
 class Model(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        # Codex tries a WebSocket first.
+        self.send_error(426)
+
+    def codex(self, body):
+        """The same for Codex, which has one tool for commands."""
+        items = body.get("input", [])
+        starts = [index for index, item in enumerate(items) if item.get("role") == "user" and "PLAN:" in json.dumps(item)]
+        item = {"type": "message", "id": "msg", "role": "assistant", "content": [{"type": "output_text", "text": "ok"}]}
+        if starts:
+            text = next(part["text"] for part in items[starts[-1]]["content"] if "PLAN:" in part.get("text", ""))
+            plan = plan_of(text)
+            results = [item["output"] for item in items[starts[-1]:] if item.get("type") == "function_call_output"]
+            if len(results) < len(plan):
+                item = {"type": "function_call", "id": "fc_%d_%d" % (len(starts), len(results)), "call_id": "call_%d_%d" % (len(starts), len(results)),
+                        "name": "exec_command", "arguments": json.dumps({"cmd": plan[len(results)][1]["command"]})}
+            else:
+                item["content"][0]["text"] = json.dumps({"told": [[False, result if isinstance(result, str) else json.dumps(result)] for result in results]})
+        usage = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2, "input_tokens_details": None, "output_tokens_details": None}
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.end_headers()
+        for name, value in [("response.created", {"response": {"id": "r"}}), ("response.output_item.done", {"item": item}), ("response.completed", {"response": {"id": "r", "usage": usage}})]:
+            self.wfile.write(("event: %s\ndata: %s\n\n" % (name, json.dumps(dict(value, type=name)))).encode())
+
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        content = self.rfile.read(int(self.headers.get("content-length", 0)))
+        if self.path.endswith("/responses"):
+            return self.codex(json.loads(content))
+        if not self.path.startswith("/v1/messages"):
+            return self.send_error(404)
+        body = json.loads(content)
         messages = body.get("messages", [])
         parts = [part for message in messages if isinstance(message["content"], list) for part in message["content"]]
         texts = [message["content"] for message in messages if isinstance(message["content"], str)]
@@ -25,7 +64,7 @@ class Model(BaseHTTPRequestHandler):
         block = {"type": "text", "text": "ok"}
         if body.get("tools") and plans:
             number = len(plans)
-            plan = json.loads(plans[-1].split("PLAN:")[1].splitlines()[0])
+            plan = plan_of(plans[-1])
             results = [part for part in parts if part["type"] == "tool_result" and part["tool_use_id"].startswith("toolu_%d_" % number)]
             if len(results) < len(plan):
                 name, value = plan[len(results)]
@@ -75,7 +114,19 @@ function without(text: string, part: string | RegExp, instead: string) {
   return changed;
 }
 
-/** The real Claude Code on the runner of a check, above that model. Only the account checks are left out. No account, no tokens. */
+/** An invented account for the real Codex, and the address of that model. */
+const codexAccount = String.raw`
+import base64, datetime, json, os, pathlib
+folder = pathlib.Path.home() / ".codex"
+folder.mkdir(exist_ok=True)
+part = lambda value: base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
+token = ".".join([part({"alg": "none"}), part({"email": "sample@example.invalid", "exp": 4102444800, "https://api.openai.com/auth": {"chatgpt_plan_type": "plus", "chatgpt_account_id": "sample"}}), "c2FtcGxl"])
+(folder / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "OPENAI_API_KEY": None, "tokens": {"id_token": token, "access_token": token, "refresh_token": "sample", "account_id": "sample"},
+    "last_refresh": datetime.datetime.utcnow().isoformat() + "Z"}))
+(folder / "config.toml").write_text('openai_base_url = "http://127.0.0.1:8123/v1"\nchatgpt_base_url = "http://127.0.0.1:8123/backend-api"\n[features]\nenable_request_compression = false\n')
+`;
+
+/** The real Claude Code and the real Codex on the runner of a check, above that model. Only the account checks are left out. No account, no tokens. */
 export async function scriptedRunner({ config, directory }: Fixture) {
   const built = await builtRuntime(directory);
   const runner = without(without(built.files.runner, /const problem = status \? judge\(status\.value\) : "account-no-status";/, "const problem = null;"), /"ANTHROPIC_API_KEY",\s*"ANTHROPIC_AUTH_TOKEN",\s*"ANTHROPIC_BASE_URL",/, "");
@@ -84,5 +135,6 @@ export async function scriptedRunner({ config, directory }: Fixture) {
     "def setup_agent(agent, install):", 'def setup_agent(agent, install):\n    return "verified"\n\n\ndef real_setup(agent, install):');
   const client = (more: SshOptions = {}) => new SshCommands("fixture", source, { config, runtime, ...more });
   execFileSync("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-T", "fixture", "cat > model.py; nohup python3 model.py >/dev/null 2>&1 & sleep 1"], { input: model });
+  execFileSync("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-T", "fixture", "python3 -"], { input: codexAccount });
   return { runtime, client };
 }

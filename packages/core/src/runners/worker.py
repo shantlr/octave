@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS removals(
  session TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, bare TEXT NOT NULL, head TEXT
 );
 CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY, session TEXT, runtime TEXT, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS session_tools(session TEXT PRIMARY KEY, paths TEXT NOT NULL);
 """
 
 
@@ -95,7 +96,16 @@ def journal(key, text):
     return n
 
 
-def run_environment(folder):
+def run_environment(session, source=None):
+    """For the setup command and the agent of a session. Both find the tools of its project before those of the machine."""
+    env = cache_environment(root / ("session-" + session), os.environ if source is None else source)
+    tools = tool_paths(session)
+    if tools:
+        env["PATH"] = ":".join([*tools, env.get("PATH", "/usr/local/bin:/usr/bin:/bin")])
+    return env
+
+
+def cache_environment(folder, source):
     # Package caches fill a disk as well. Name each one, because all of XDG_CACHE_HOME would also hide
     # what the person has installed there, such as browsers. Octave never empties this folder.
     cache = root / "cache"
@@ -109,7 +119,7 @@ def run_environment(folder):
     if not (Path(folder) / ".yarnrc.yml").exists():
         places["YARN_CACHE_FOLDER"] = "yarn"
     names = {name.lower() for name in places}
-    env = {name: value for name, value in os.environ.items() if name.lower() not in names}
+    env = {name: value for name, value in source.items() if name.lower() not in names}
     return dict(env, **{name: str(cache / place) for name, place in places.items()})
 
 
@@ -156,7 +166,7 @@ def run_process(key, folder, launch):
         shell = "/bin/bash" if launch.get("setup") and Path("/bin/bash").exists() else "/bin/sh"
         child = start_child(key, [shell, "-c", launch["command"]], cwd=folder,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 start_new_session=True, env=run_environment(folder))
+                                 start_new_session=True, env=run_environment(launch["session"]))
         decoder = codecs.getincrementaldecoder("utf8")("replace")
         with selectors.DefaultSelector() as selector:
             selector.register(child.stdout, selectors.EVENT_READ)
@@ -332,7 +342,7 @@ def set_aside(session):
             denied = True
         if free:
             kind, head = db.execute("SELECT kind,head FROM removals WHERE session=?", (session,)).fetchone()
-            for table in ("handoff_files", "implementations", "worktrees"):
+            for table in ("handoff_files", "session_tools", "implementations", "worktrees"):
                 db.execute("DELETE FROM " + table + " WHERE session=?", (session,))
             # A discussion can get its checkout again.
             if kind != "brainstorm":
@@ -1468,26 +1478,31 @@ def staging(name):
         delete_tree(stage)
 
 
-def install_node(wanted, arch, target):
-    import tarfile
+def download(site, address, digest, archive):
+    import http.client
     import urllib.error
     import urllib.request
+    found = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(address, timeout=30) as response, open(archive, "wb") as file:
+            for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                found.update(chunk)
+                file.write(chunk)
+    except urllib.error.URLError as error:
+        raise RuntimeProblem("no-download", site + ": " + str(error.reason)[:200]) from None
+    except (TimeoutError, ConnectionError, http.client.HTTPException) as error:
+        raise RuntimeProblem("no-download", site + ": " + type(error).__name__) from None
+    if found.hexdigest() != digest:
+        raise RuntimeProblem("no-download", site + " sent an incomplete or changed file")
+
+
+def install_node(wanted, arch, target):
+    import tarfile
     name = "node-v" + wanted["version"] + "-linux-" + arch
     with staging("node") as stage:
         archive = stage / "archive"
-        found = hashlib.sha256()
-        try:
-            with urllib.request.urlopen(wanted.get("from", "https://nodejs.org/dist") + "/v" + wanted["version"] + "/" + name + ".tar.gz",
-                                        timeout=30) as response, open(archive, "wb") as file:
-                for chunk in iter(lambda: response.read(1024 * 1024), b""):
-                    found.update(chunk)
-                    file.write(chunk)
-        except urllib.error.URLError as error:
-            raise RuntimeProblem("no-download", "nodejs.org: " + str(error.reason)[:200]) from None
-        except (TimeoutError, ConnectionError) as error:
-            raise RuntimeProblem("no-download", "nodejs.org: " + type(error).__name__) from None
-        if found.hexdigest() != wanted["sha256"][arch]:
-            raise RuntimeProblem("no-download", "nodejs.org sent an incomplete or changed file")
+        download("nodejs.org", wanted.get("from", "https://nodejs.org/dist") + "/v" + wanted["version"] + "/" + name + ".tar.gz",
+                 wanted["sha256"][arch], archive)
         # Only what is needed, and nothing that could lead out of the folder.
         root_name = name + "/"
         with tarfile.open(archive) as tar:
@@ -1543,9 +1558,9 @@ def missing_agents(adapters, node, arch):
     return problems
 
 
-def failure_of(command, folder):
+def failure_of(command, folder, env=None):
     try:
-        result = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+        result = subprocess.run(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
     except subprocess.TimeoutExpired:
         return "no answer within a minute"
     except OSError as error:
@@ -1616,6 +1631,318 @@ def install_adapters(lock, patches, arch, node, target):
             raise RuntimeProblem("incomplete", "; ".join(problems))
         new.rename(target)
         delete_tree(cache)
+
+
+# The Node and the package manager that a repository asks for come from mise, apart from everything that the machine or Octave itself
+# uses. This folder is in the one of the current setting, and Octave only adds to it:
+# mise-<version>   the program itself
+# data, state      what mise installed, and what it knows about that
+# ready            one file for each tool that was installed and ran once
+# cache, downloads what mise looked up, and what it is installing at the moment
+# A package manager comes before Node, because Node brings an npm of its own.
+project_tools = ("pnpm", "yarn", "npm", "bun", "node")
+tool_seconds = 600
+
+
+class ToolProblem(Exception):
+    """Keeps the agent from its tools, until the person tries again or goes on without this one. Only the same thing has the same key."""
+    def __init__(self, name, version, problem, detail, key=None):
+        super().__init__(problem)
+        self.told = {"key": key or name + "@" + version, "name": name, "version": version, "problem": problem, "detail": detail[:300]}
+
+
+def tool_paths(session):
+    row = db.execute("SELECT paths FROM session_tools WHERE session=?", (session,)).fetchone()
+    return json.loads(row[0]) if row else []
+
+
+def prepare_tools(data):
+    """
+    Installs what is missing of the tools that the checkout asks for, and keeps them for the setup command and the agent. `without`
+    has the keys of those that the person goes on without. Changes nothing for the session when one of the others is not there.
+    """
+    session = identifier(data["session"])
+    folder = root / ("session-" + session)
+    if not folder.is_dir() or not db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone():
+        raise ValueError("Missing implementation")
+    try:
+        if not available(programs):
+            raise RuntimeProblem("not-mounted", str(programs))
+        arch = machine()
+    except RuntimeProblem as error:
+        # No agent can start here either.
+        return {"problem": error.problem, "detail": error.detail}
+    without = set(data.get("without", []))
+    wanted = data["runtime"]["mise"]
+    tools, skipped, failed, paths, entries = [], [], [], {}, {}
+
+    @contextmanager
+    def noted():
+        try:
+            yield
+        except ToolProblem as error:
+            (skipped if error.told["key"] in without else failed).append(error.told)
+
+    if may_name_versions(folder):
+        with noted():
+            if "mise" in without:
+                raise ToolProblem("mise", wanted["version"], "skipped", "", "mise")
+            mise = ensure_mise(wanted, arch)
+            entries, problems = read_versions(mise, folder)
+            for problem in problems:
+                with noted():
+                    raise problem
+    # Node first, because npm and Yarn need it to run.
+    for name in reversed(project_tools):
+        if name in ("npm", "yarn") and any(one["name"] == "node" for one in failed):
+            continue
+        for entry in entries.get(name, []):
+            with noted():
+                asked = entry["requested_version"]
+                if name + "@" + asked in without:
+                    raise ToolProblem(name, asked, "skipped", "")
+                paths.setdefault(name, []).extend(ensure_tool(mise, name, entry, paths.get("node", [])))
+                tools.append({"name": name, "version": entry["version"], "source": source_name(folder, entry)})
+    if failed:
+        return {"failed": failed}
+    with db:
+        db.execute("INSERT OR REPLACE INTO session_tools VALUES(?,?)", (session, json.dumps([path for name in project_tools for path in paths.get(name, [])])))
+    return {"tools": tools, "skipped": [{"name": one["name"], "version": one["version"]} for one in skipped], "machineNode": machine_node()}
+
+
+def machine_node():
+    try:
+        result = subprocess.run(["node", "--version"], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
+        return result.stdout.decode(errors="replace").strip().lstrip("v")[:40] or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def may_name_versions(folder):
+    """Without one of these, mise has nothing to read, and does not have to be downloaded for that. It decides about everything else."""
+    for entry in folder.iterdir():
+        if "mise" in entry.name or re.fullmatch(r"\.(.+-versions?|config|nvmrc|yvmrc)", entry.name):
+            return True
+    try:
+        return any(word in (folder / "package.json").read_bytes() for word in (b"packageManager", b"devEngines"))
+    except OSError:
+        return False
+
+
+def source_name(folder, entry):
+    source = entry.get("source") or {}
+    path = Path(source.get("path", ""))
+    return str(path.relative_to(folder)) if folder in path.parents else str(source.get("type", "mise"))
+
+
+@contextmanager
+def tools_lock():
+    # Whoever needs the same tool waits here, and then finds it complete.
+    with open(home / "tools-lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def explained(name, version, key=None):
+    """Turns what keeps something from being installed into words for the person."""
+    import errno
+    try:
+        yield
+    except RuntimeProblem as error:
+        raise ToolProblem(name, version, error.problem, error.detail, key) from None
+    except subprocess.TimeoutExpired:
+        raise ToolProblem(name, version, "no-download", "It was not done after " + str(tool_seconds // 60) + " minutes", key) from None
+    except OSError as error:
+        is_full = error.errno in (errno.ENOSPC, errno.EDQUOT)
+        is_closed = error.errno in (errno.EACCES, errno.EPERM, errno.EROFS)
+        raise ToolProblem(name, version, "full" if is_full else "not-writable" if is_closed else "failed",
+                          room() if is_full else error.strerror or type(error).__name__, key) from None
+    except subprocess.SubprocessError as error:
+        raise ToolProblem(name, version, "failed", type(error).__name__, key) from None
+
+
+def ensure_mise(wanted, arch):
+    import tarfile
+    version = wanted["version"]
+    if not re.fullmatch(r"[0-9.]{1,40}", version):
+        raise ValueError("Invalid version")
+    place = programs / "tools"
+    target = place / ("mise-" + version)
+    if target.exists():
+        return target
+    with explained("mise", version, "mise"), tools_lock():
+        if target.exists():
+            return target
+        remember_programs()
+        if free_space(programs) < wanted.get("space", 0):
+            raise RuntimeProblem("full", room(wanted["space"]))
+        place.mkdir(exist_ok=True)
+        with staging("mise") as stage:
+            name = "mise-v" + version + "-linux-" + arch + ".tar.gz"
+            download("github.com", wanted.get("from", "https://github.com/jdx/mise/releases/download") + "/v" + version + "/" + name, wanted["sha256"][arch], stage / "archive")
+            # One program is all that is needed of it.
+            with tarfile.open(stage / "archive") as tar, tar.extractfile("mise/bin/mise") as source, open(stage / "mise", "wb") as file:
+                shutil.copyfileobj(source, file)
+            (stage / "mise").chmod(0o700)
+            problem = failure_of([str(stage / "mise"), "--version"], stage, mise_environment())
+            if problem:
+                raise RuntimeProblem("failed", problem)
+            (stage / "mise").rename(target)
+        for old in place.glob("mise-*"):
+            if old != target:
+                old.unlink()
+    return target
+
+
+def mise_environment(cache="cache"):
+    """Settings of the person for their own mise do not count here, and nothing of it changes. Nor does it run anything of a project."""
+    place = programs / "tools"
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(("MISE_", "__MISE_"))}
+    settings = {
+        "SAFE": "1", "DATA_DIR": place / "data", "STATE_DIR": place / "state", "CACHE_DIR": place / cache, "CONFIG_DIR": place / "config",
+        "SYSTEM_CONFIG_DIR": place / "config", "IDIOMATIC_VERSION_FILE_ENABLE_TOOLS": ",".join(project_tools),
+        # Only the checkout counts, and nothing around it.
+        "CEILING_PATHS": root,
+        # Compiling takes an hour, and needs what most machines do not have.
+        "NODE_COMPILE": "0", "ALL_COMPILE": "0",
+    }
+    # Parts of it only know these.
+    folders = {"XDG_CACHE_HOME": place / cache, "XDG_STATE_HOME": place / "state", "XDG_DATA_HOME": place / "data", "XDG_CONFIG_HOME": place / "config",
+               "npm_config_cache": place / cache / "npm"}
+    return dict(env, NO_COLOR="1", **{name: str(value) for name, value in folders.items()}, **{"MISE_" + name: str(value) for name, value in settings.items()})
+
+
+def read_versions(mise, folder):
+    """What the checkout asks for, by tool, and the problems with single tools."""
+    def unreadable(text):
+        # Another content is another question.
+        return ToolProblem("", "", "unreadable", text, "files-" + hashlib.sha256(text.encode()).hexdigest())
+    try:
+        result = subprocess.run([str(mise), "ls", "--current", "--json"], cwd=folder, env=mise_environment(), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise unreadable("mise gave no answer within two minutes") from None
+    lines = [plain(line, folder) for line in result.stderr.decode(errors="replace").splitlines()]
+    if result.returncode:
+        said = [re.sub(r"^(mise )?(ERROR|error(\[.*?\])?:?)\s*", "", line) for line in lines if line and not re.search("Run with --verbose|^(mise ERROR )?Version: ", line)]
+        raise unreadable(". ".join(said[:2]) or "mise ended with exit code " + str(result.returncode))
+    # It leaves out a range that it cannot look up, and still reports success.
+    problems = []
+    for line in lines:
+        if "Failed to resolve" in line:
+            match = re.search(r"list for (\S+): \[.*?\] \S+?@(\S+?): (.*)", line)
+            if match and match[1] not in project_tools:
+                continue
+            problems.append(ToolProblem(match[1], match[2], "no-download", match[3]) if match else unreadable(line))
+    return json.loads(result.stdout), problems
+
+
+def plain(line, folder):
+    for path in (folder, programs, Path.home()):
+        for form in (str(path), "~/" + str(path.relative_to(Path.home())) if Path.home() in path.parents else None):
+            line = line.replace(form + "/", "") if form else line
+    return line.strip()
+
+
+def ensure_tool(mise, name, entry, node):
+    """Returns the folders with its programs. An installation that was interrupted never counts."""
+    version = entry["version"]
+    if not re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z.+_-]{0,80}", version):
+        raise ToolProblem(name, entry["requested_version"], "failed", "Octave only installs published versions")
+    place = programs / "tools"
+    note = place / "ready" / (name + "-" + version)
+    paths = ready_paths(note)
+    if paths:
+        return paths
+    with explained(name, entry["requested_version"]), tools_lock():
+        paths = ready_paths(note)
+        if paths:
+            return paths
+        for folder in (note.parent, place / "empty"):
+            folder.mkdir(exist_ok=True)
+        try:
+            paths = install_tool(mise, name, name + "@" + version, node)
+        except RuntimeProblem as error:
+            # The one that brings its own Node needs a library that small machines do not have, and not each version has it.
+            if name != "pnpm" or error.problem not in ("failed", "unknown-version"):
+                raise
+            try:
+                paths = install_tool(mise, name, "npm:pnpm@" + version, node)
+            except RuntimeProblem:
+                raise error from None
+        write_file(note, json.dumps(paths).encode())
+        return paths
+
+
+def install_tool(mise, name, tool, node):
+    # In an empty folder, so that nothing of a repository takes part. `--force` takes the place of what is there and not ready.
+    place = programs / "tools"
+    env = mise_environment("downloads")
+    env["PATH"] = ":".join([*node, env.get("PATH", "/usr/local/bin:/usr/bin:/bin")])
+    try:
+        result = subprocess.run([str(mise), "install", "--force", tool], cwd=place / "empty", env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=tool_seconds)
+        if result.returncode:
+            raise install_problem(result.stderr.decode(errors="replace"))
+        paths = subprocess.run([str(mise), "bin-paths", tool], cwd=place / "empty", env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, check=True).stdout.decode().splitlines()
+    finally:
+        # What was downloaded is as large as what was installed.
+        delete_tree(place / "downloads")
+    program = next((Path(path) / name for path in paths if (Path(path) / name).exists()), None)
+    if not program:
+        raise RuntimeProblem("failed", "Its program is missing")
+    problem = failure_of([str(program), "--version"], place / "empty", dict(env, PATH=":".join([*paths, env["PATH"]])))
+    if problem:
+        library = re.search(r"loading shared libraries: (\S+):", problem)
+        raise RuntimeProblem("failed", "This machine has no " + library[1] if library else "It does not run here: " + problem)
+    return paths
+
+
+def ready_paths(note):
+    try:
+        paths = json.loads(note.read_text())
+        return paths if all(Path(path).is_dir() for path in paths) else []
+    except (OSError, ValueError):
+        return []
+
+
+def install_problem(text):
+    lines = [match[1].strip() for match in re.finditer(r"^mise ERROR (.*)$", text, re.M) if not re.match("Version: |Run with ", match[1])]
+    said = plain(re.sub(r"^Failed to install \S+: ", "", lines[0]), root) if lines else "mise gave no reason"
+    if re.search(r"os error (28|122)\b|No space left|quota exceeded", text, re.I):
+        return RuntimeProblem("full", room())
+    if re.search(r"\b404\b|not found", said, re.I):
+        return RuntimeProblem("unknown-version", said)
+    if re.search(r"sending request|connect|timed out|dns|HTTP status|\b(403|429|5\d\d)\b", said, re.I):
+        return RuntimeProblem("no-download", said)
+    return RuntimeProblem("failed", said)
+
+
+def login_environment():
+    """
+    What the profile of the person sets. Codex reads it before each command and would put the tools of the machine first again, so
+    with tools of a project it does not, and gets this instead.
+    """
+    shell = pwd.getpwuid(os.getuid()).pw_shell
+    shell = shell if Path(shell).name in ("bash", "zsh", "sh", "dash") else "/bin/sh"
+    try:
+        output = subprocess.run([shell, "-lc", "printf '\\0octave\\0'; env -0"], cwd=Path.home(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=10, start_new_session=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return os.environ
+    _, mark, listed = output.partition(b"\0octave\0")
+    found = dict(entry.split("=", 1) for entry in listed.decode(errors="surrogateescape").split("\0") if "=" in entry)
+    if not mark or not found.get("PATH"):
+        return os.environ
+    # These belong to that shell, or would change the program of Octave and the agent themselves.
+    own = re.compile("_|SHLVL|PWD|OLDPWD|NODE_OPTIONS|(CODEX|CLAUDE|OCTAVE)_.*")
+    return {**os.environ, **{name: value for name, value in found.items() if not own.fullmatch(name)}}
+
+
+def agent_environment(session, record):
+    return run_environment(session, login_environment() if record.get("login") else None)
 
 
 def used_runtimes():
@@ -1743,7 +2070,9 @@ def start_agent(data):
                 paths = installed_runtime(data["runtime"])
                 if not paths:
                     raise ValueError("The programs changed. Prepare again.")
-            record = json.dumps(dict(data["runtime"], paths={part: str(path) for part, path in paths.items()}))
+            has_tools = bool(writing and tool_paths(session))
+            details = dict(data["runtime"], paths={part: str(path) for part, path in paths.items()}, login=has_tools and data["run"]["selection"]["backendId"] == "codex")
+            record = json.dumps(details)
             if not state:
                 if writing and not inactive(session):
                     raise ValueError("Implementation busy")
@@ -1767,12 +2096,12 @@ def start_agent(data):
         uses = home / "uses"
         uses.mkdir(exist_ok=True)
         write_file(uses / key, json.dumps({"storage": str(root), "programs": str(paths["node"].parent), "runtime": [path.name for path in paths.values()]}).encode())
-        launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"])}}
+        launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"]), **({"hasTools": True} if has_tools else {})}}
         if "agents" in data:
             launch["agents"] = data["agents"]
         try:
             subprocess.run([str(paths["node"] / "bin/node"), str(paths["runner"]), "create", str(journal_file)], input=json.dumps(launch).encode(),
-                           cwd=journal_file.parent, env=run_environment(folder), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+                           cwd=journal_file.parent, env=agent_environment(session, details), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         except (subprocess.SubprocessError, OSError):
             # With a journal, an agent can have started. The next request finds out.
             if not journal_file.exists():
@@ -1818,8 +2147,9 @@ def serve_agent():
         (home / "uses" / key).unlink(missing_ok=True)
         print(json.dumps({"type": "removed"}))
         return
-    paths = recorded_paths(json.loads(row[1]))
-    env = run_environment(root / ("session-" + row[0]))
+    record = json.loads(row[1])
+    paths = recorded_paths(record)
+    env = agent_environment(row[0], record)
     db.close()
     os.chdir(journal_file.parent)
     node = str(paths["node"] / "bin/node")
@@ -1829,6 +2159,8 @@ def serve_agent():
 def request(data):
     if data["action"] == "prepare-agent":
         return prepare_agent(data)
+    if data["action"] == "prepare-tools":
+        return prepare_tools(data)
     if data["action"] == "tidy":
         return tidy(data)
     if data["action"] == "start-agent":

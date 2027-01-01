@@ -14,6 +14,7 @@ import "./implementation.css";
 import { Permissions } from "./permissions.tsx";
 import { LaunchRepositoryFields, useLaunchRepository } from "./launch-repository.tsx";
 import { plannedBranch } from "./launch-branches.ts";
+import { useSetupOffer } from "./setup-offer.tsx";
 import { StartedFrom } from "./started-from.tsx";
 import { explainLaunch } from "./words.ts";
 
@@ -63,6 +64,7 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
   const goalField = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments(goalField, place, goal, maxGoalLength, draft.edit, disabled || isStarting);
   const runner = useLaunchRunner(workspace, project?.id ?? intent.projectIds[0]!, "implementation", disabled || isStarting, { initial: initialRunner });
+  const offer = useSetupOffer(repository?.id, runner.runner !== "local" && base !== undefined && project?.setupCommand === undefined && !setup.visible, disabled || isStarting);
   const canStart = !runner.problem && (!planned || planned.isShared || (branch?.ref === planned.ref && target?.ref === planned.ref)) && !attachments.saving && !disabled && !isStarting && launch !== undefined && selection !== null && !agentProblem && (intent.type === "brief" || goal.trim() !== "");
   const earlier = intent.type === "brief" ? workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === intent.revision.id) : [];
 
@@ -70,7 +72,7 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
     if (!canStart) return;
     setSubmitted(goal);
     const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), ...(experiment && { experiment: true as const }), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, runner: runner.runner, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" && runner.runner === "local" ? base?.setupCommand ?? null : setup.value.trim() || null }, intent.type === "goal" && !experiment ? { place, text: goal } : undefined).catch(() => undefined);
+    const result = await window.octave.implementations.launch({ launchId, runner: runner.runner, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" && runner.runner === "local" ? base?.setupCommand ?? null : setup.value.trim() || offer.command }, intent.type === "goal" && !experiment ? { place, text: goal } : undefined).catch(() => undefined);
     if (result?.status === "accepted") {
       if (intent.type === "goal" && !experiment) clearSubmitted(place, goal);
       return onLaunched(result.discussionId);
@@ -147,6 +149,7 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
               <Icon name="plus" /> Setup command <small>optional</small>
             </button>
           ))}
+          {offer.field}
         </div>
         <footer>
           <span role="alert">{runner.problem || missing()}</span>

@@ -37,3 +37,14 @@ export const implementationsMigration = `
   -- What the original side of a comment belongs to, when that is not HEAD.
   ALTER TABLE code_comments ADD COLUMN base TEXT;
 `;
+
+export const projectToolsMigration = `
+  -- JSON. What the checkout on a runner works with, and the keys of what the person goes on without.
+  ALTER TABLE implementations ADD COLUMN tools TEXT;
+  ALTER TABLE implementations ADD COLUMN without_tools TEXT NOT NULL DEFAULT '[]';
+  -- The person can change the setup command of a checkout on a runner. The launch keeps the first one.
+  DROP TRIGGER implementation_scope_stays;
+  CREATE TRIGGER implementation_scope_stays
+    BEFORE UPDATE OF id, launch_id, request, discussion_id, planning_discussion_id, repository_id, revision_id, scope, base_ref, agent, created_at ON implementations
+    BEGIN SELECT RAISE(ABORT, 'What was launched never changes'); END;
+`;

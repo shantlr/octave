@@ -1,16 +1,18 @@
 import { setupSuggestions } from "./setup-suggestions.ts";
 import { MissingSource, type DiscussionRunners } from "../runners/discussions.ts";
-import { RunnerAccountError, RunnerSetupError, type RunnerPlace } from "../runners/command.ts";
+import { ProjectToolsError, RunnerAccountError, RunnerSetupError, type CommandRunner, type RunnerPlace } from "../runners/command.ts";
 import { isAncestor } from "../completion/merge-git.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   blocksPrompt, destinationOf, mainRef, outcomeId, planRows,
   branchNameOf,
+  canSetUp,
   choicesFor,
   findSelectionProblem,
   effectiveRunner,
   isPreparing,
+  nameOfTool,
   resolveAgent,
   type AgentCatalog,
   type AgentSelection,
@@ -25,6 +27,7 @@ import {
   type LaunchResult,
   type ProjectRepository,
   type SubmitResult,
+  type ToolProblem,
   type WorkspaceChange,
 } from "@octave/contracts";
 import type { AgentConnection } from "../agent.ts";
@@ -54,6 +57,8 @@ type LaunchCommand = Extract<ImplementationCommand, { type: "implementation.laun
 interface Host {
   remote?: DiscussionRunners | undefined;
   runner?: (discussionId: string) => Promise<void> | undefined;
+  /** An agent works there, also on a runner. */
+  isRunning: (discussionId: string) => boolean;
   store: Store;
   record: RecordDiagnostic;
   catalog: () => AgentCatalog;
@@ -143,7 +148,8 @@ export class Implementations {
     await this.#looks.get(id);
   }
 
-  handle(command: Exclude<ImplementationCommand, { type: "implementation.drop" | "implementation.experiment" }>): ImplementationResults["implementation.launch" | "implementation.decide"] {
+  handle(command: Exclude<ImplementationCommand, { type: "implementation.drop" | "implementation.experiment" }>): ImplementationResults["implementation.launch" | "implementation.decide" | "implementation.setup"] {
+    if (command.type === "implementation.setup") return this.#setUpAgain(command.implementationId, command.command);
     return command.type === "implementation.launch" ? this.#launch(command) : this.#decide(command.implementationId, command.choice);
   }
 
@@ -405,6 +411,10 @@ export class Implementations {
         this.#save(id, { setupState: "skipped" });
         this.#work(id);
         break;
+      case "skip-tools":
+        this.#save(id, { withoutTools: [...new Set([...implementation.withoutTools, ...implementation.issue!.tools!.map(({ key }) => key)])] });
+        this.#work(id);
+        break;
       case "accept-base":
         this.#save(id, { base: implementation.issue!.base! },
           () => this.#host.store.launches.updateRevision(implementation.discussionId, implementation.issue!.base!));
@@ -417,6 +427,51 @@ export class Implementations {
         this.#work(id, resolutions[choice]);
     }
     return { status: "accepted" };
+  }
+
+  /** In a checkout that is there already, with everything that the agent changed. */
+  #setUpAgain(id: string, setupCommand: string): ImplementationResults["implementation.setup"] {
+    const { store } = this.#host;
+    const implementation = store.implementations.find(id);
+    if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
+    const { discussionId } = implementation;
+    if (!store.launches.implementation(discussionId) || !canSetUp(implementation) || this.#jobs.has(id) || store.findDiscussion(discussionId)?.closedAt) return { status: "rejected", reason: "not-applicable" };
+    if (this.#host.isRunning(discussionId)) return { status: "rejected", reason: "run-active" };
+    // It is also another try for the tools that were left out.
+    this.#save(id, { status: "preparing", issue: null, tools: null, withoutTools: [], setupCommand, setupState: "waiting", setupExitCode: null, setupOutput: "" },
+      () => store.launches.retrySetup(discussionId));
+    this.#work(id);
+    return { status: "accepted" };
+  }
+
+  /**
+   * Before the setup command and before each run, because the checkout can name another version by now. A tool that is missing then
+   * keeps the agent from starting until the person has decided.
+   */
+  async prepareTools(discussionId: string, host: CommandRunner, session: string) {
+    const { id, withoutTools, tools } = this.find(discussionId)!;
+    if (!host.prepareTools) return;
+    const answer = await host.prepareTools(session, withoutTools);
+    this.#requireOpen();
+    if ("failed" in answer) {
+      this.#host.record("implementation.tools-missing", { implementationId: id, reason: answer.failed[0]!.problem });
+      this.#setIssue(id, missingTools(answer.failed));
+      throw new ProjectToolsError();
+    }
+    if (JSON.stringify(answer) !== JSON.stringify(tools)) this.#save(id, { tools: answer });
+  }
+
+  /** The agent of this one has started before, and waits only for its tools. */
+  async #retryTools(id: string, remote: RunnerPlace) {
+    const { discussionId, issue } = this.#find(id);
+    if (issue?.code !== toolsMissing) return;
+    try {
+      await this.prepareTools(discussionId, await this.#host.remote!.resolve(remote), remote.session);
+    } catch (error) {
+      if (error instanceof Closed || error instanceof ProjectToolsError) return;
+      return this.#setIssue(id, { ...issue, message: error instanceof RunnerSetupError ? error.message : "The runner could not be reached. Check its connection and try again." });
+    }
+    this.#setIssue(id, null);
   }
 
   /** Goes on from wherever this implementation is. One at a time for each. */
@@ -461,7 +516,7 @@ export class Implementations {
     const item = this.#find(id);
     const { discussionId, repositoryPath, base, baseRef, setupCommand, setup } = item;
     if (!runners) throw new Blocked({ code: "runner-unavailable", message: "Reconnect the original runner." });
-    if (item.status === "started") return;
+    if (item.status === "started") return this.#retryTools(id, remote);
     if (setup.state !== "running") this.#save(id, { status: "preparing", issue: null });
     if (!item.branch) {
       await this.#checkPrerequisites(item);
@@ -470,6 +525,7 @@ export class Implementations {
     }
     const { session, attempt } = remote;
     let prepared = setup.state === "running";
+    let hasTools = prepared;
     let cursor = 0;
     let output = "";
     while (true) {
@@ -481,6 +537,10 @@ export class Implementations {
           prepared = true;
         }
         const host = await runners.resolve(remote);
+        if (!hasTools) {
+          await this.prepareTools(discussionId, host, session);
+          hasTools = true;
+        }
         if (!setupCommand || this.#find(id).setup.state === "done" || setup.state === "skipped") {
           const mockups = approvedMockup(store, item.scope);
           if (mockups) {
@@ -527,6 +587,7 @@ export class Implementations {
         }
       } catch (error) {
         this.#requireOpen();
+        if (error instanceof ProjectToolsError) return this.#save(id, { status: "blocked" });
         if (error instanceof RunnerSetupError && !store.launches.implementation(discussionId)?.confirmed) {
           throw new Blocked({ code: "remote-setup", message: error.message });
         }
@@ -819,6 +880,7 @@ export class Implementations {
 
 /** The person gave it up, and the cleanup deleted what there was. */
 export const discardedIssue: ImplementationIssue = { code: "discarded", message: "This work was dropped, and its worktree and branch were deleted after the discussion was closed. Start a new implementation to go on." };
+const toolsMissing = "tools-missing";
 const noStorage: ImplementationIssue = { code: "storage-unavailable", message: "This Octave has no place for checkouts." };
 const finished: ImplementationIssue = { code: "finished", message: "This work was merged. Start a new implementation to go on." };
 const unexpected: ImplementationIssue = { code: "unexpected", message: "Something went wrong that Octave does not know. Nothing was sent. Try again." };
@@ -841,6 +903,22 @@ function problemOf({ state, issue, writer, binding, processes }: WorktreeInspect
     return { code, processes, message: "These programs may still be using the checkout." };
   }
   return undefined;
+}
+
+const toolReasons: Record<ToolProblem["problem"], string> = {
+  "no-download": "it could not be downloaded",
+  "unknown-version": "this version was not found",
+  full: "the disk is full",
+  "not-writable": "Octave cannot write to its folder",
+  unreadable: "",
+  failed: "the installation failed",
+};
+
+function missingTools(tools: ToolProblem[]): ImplementationIssue {
+  const message = tools.map(({ name, version, problem, detail }) => problem === "unreadable"
+    ? `Octave could not read which versions the repository asks for: ${detail}`
+    : `${nameOfTool(name)} ${version}: ${toolReasons[problem]}${detail && ` (${detail})`}.`).join("\n");
+  return { code: toolsMissing, message, tools };
 }
 
 function movedBase(baseRef: string, base: string, current: string): ImplementationIssue {

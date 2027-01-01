@@ -135,7 +135,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
         <MessageColumn discussionId={id} open={(target, image) => panes.show(id, { type: "file", target, image })}>
           {older === null ? (
             implementation ? (
-              experiment ? <h1>{experiment.started ? "Implementation" : "Experiment"} · {implementation.scope.title}</h1> : <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
+              experiment ? <h1>{experiment.started ? "Implementation" : "Experiment"} · {implementation.scope.title}</h1> : <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isWorking={live !== undefined || isSettling} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
             ) : <h1>{discussion.focus?.question ?? discussion.title}</h1>
           ) : (
             <Button className="quiet earlier" onClick={() => thread.loadOlder()}>

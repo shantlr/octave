@@ -10,7 +10,7 @@ import { designsMigration, phoneSizesMigration, questionPaneMigration, setAsideM
 import { StartupError } from "./errors.ts";
 import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
-import { implementationsMigration } from "./implementations/migration.ts";
+import { implementationsMigration, projectToolsMigration } from "./implementations/migration.ts";
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
 import { memoryMigration } from "./memory/capture/migration.ts";
 import { memorySettingsMigration } from "./memory/capture/settings-migration.ts";
@@ -483,6 +483,7 @@ export const migrations: readonly string[] = [
   questionPaneMigration,
   `-- JSON. Why an agent on a runner did not start, without account details and keys.
    ALTER TABLE runs ADD COLUMN start_error TEXT;`,
+  projectToolsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

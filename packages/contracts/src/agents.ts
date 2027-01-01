@@ -111,6 +111,7 @@ export const runFailures = [
   "connection-lost",
   "attachment-undelivered",
   "runner-setup",
+  "tools-missing",
 ] as const;
 /** Fixed codes, so provider messages stay out of the database and the diagnostics. */
 export type RunFailure = (typeof runFailures)[number];

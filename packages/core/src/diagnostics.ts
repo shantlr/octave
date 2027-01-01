@@ -129,6 +129,7 @@ export type DiagnosticName =
   | "implementation.changed"
   | "implementation.save-failed"
   | "implementation.setup-ended"
+  | "implementation.tools-missing"
   | "implementation.processes-left"
   | "completion.started"
   | "completion.settled"

@@ -1,4 +1,4 @@
-import { blocksPrompt, branchNameOf, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
+import { blocksPrompt, branchNameOf, nameOfTool, type AgentCatalog, type Implementation, type ImplementationChoice, type ImplementationStatus, type LaunchResult } from "@octave/contracts";
 import { describeAgent, problems } from "../agent-choice.tsx";
 
 /** For the row in the list. After the start, the runs of the discussion say more. */
@@ -47,6 +47,7 @@ const titles: Record<string, string> = {
   "repository-replaced": "The repository is not the one it was",
   "writer-unconfirmed": "Check the checkout before starting",
   "storage-unavailable": "There is no place for checkouts",
+  "tools-missing": "A tool of the project is missing",
   removed: "The checkout was cleaned up",
   discarded: "The worktree and branch were deleted",
 };
@@ -85,7 +86,7 @@ export function explain({ status, issue, setup, completion }: Implementation): {
 export function nameChoice(choice: ImplementationChoice, { status, issue }: Implementation) {
   switch (choice) {
     case "continue":
-      return status === "interrupted" ? "Continue" : status === "agent-refused" ? "Try again" : "Check again";
+      return status === "interrupted" ? "Continue" : status === "agent-refused" || issue?.code === "tools-missing" ? "Try again" : "Check again";
     case "stop-setup":
       return "Stop setup";
     case "retry-setup":
@@ -102,6 +103,10 @@ export function nameChoice(choice: ImplementationChoice, { status, issue }: Impl
       return "Use it as it is";
     case "accept-repository":
       return "It is the same repository";
+    case "skip-tools": {
+      const names = [...new Set(issue?.tools?.map(({ name }) => nameOfTool(name)).filter(Boolean))];
+      return names.length > 0 ? `Go on without ${names.join(" and ")}` : "Go on without them";
+    }
     case "writer-stopped":
       return "I confirmed no agent is working here";
   }
@@ -109,6 +114,7 @@ export function nameChoice(choice: ImplementationChoice, { status, issue }: Impl
 
 /** What a choice cannot undo, where the explanation does not say so already. */
 export const choiceHints: Partial<Record<ImplementationChoice, string>> = {
+  "skip-tools": "The setup command and the agent then use what the machine has.",
   "writer-stopped": "Confirmation clears this warning without stopping any programs.",
 };
 

@@ -1,5 +1,6 @@
 import { ProcessWarning } from "./process-warning.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
+import { describeTools, ProjectTools, SetUpAgain } from "./project-tools.tsx";
 import { branchNameOf, choicesFor, isPreparing, type Completion, type Implementation, type ImplementationChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Outcome } from "../completion/outcome.tsx";
@@ -13,6 +14,8 @@ import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommi
 interface IntroductionProps {
   implementation: Implementation;
   disabled: boolean;
+  /** An agent is in the checkout. */
+  isWorking: boolean;
   /** Something was sent already, so the end of the discussion shows the preparation. */
   isUnderway: boolean;
   panes: DiscussionPanes;
@@ -22,9 +25,10 @@ interface IntroductionProps {
 }
 
 /** Stands at the beginning of the discussion: what is done, where, and how far the preparation is. */
-export function ImplementationIntroduction({ implementation, disabled, isUnderway, panes, onFold, onScope, onPlanning }: IntroductionProps) {
+export function ImplementationIntroduction({ implementation, disabled, isWorking, isUnderway, panes, onFold, onScope, onPlanning }: IntroductionProps) {
   const workspace = useWorkspaceFields(({ discussions, catalog }) => ({ discussions, catalog }));
   const { scope, planningDiscussionId, repositoryName, branch, baseRef, base, targetRef, status, setup } = implementation;
+  const isRemote = useIsRemote(implementation);
   const planning = workspace.discussions.find(({ id }) => id === planningDiscussionId);
   return (
     <section className="implementation" aria-label="Implementation">
@@ -43,6 +47,7 @@ export function ImplementationIntroduction({ implementation, disabled, isUnderwa
         · from {branchNameOf(baseRef)} <code>{shortCommit(base)}</code>
         {targetRef && ` · goes to ${branchNameOf(targetRef)}`}
       </p>
+      {status === "started" && implementation.tools && <ProjectTools tools={implementation.tools} />}
       {scope.type === "brief" ? (
         <ApprovedBrief discussionId={implementation.discussionId} scope={scope} planning={planning} panes={panes} onFold={onFold} onPlanning={onPlanning} />
       ) : (
@@ -73,8 +78,14 @@ export function ImplementationIntroduction({ implementation, disabled, isUnderwa
           {setup.output && <pre>{setup.output}</pre>}
         </details>
       )}
+      {status === "started" && isRemote && <SetUpAgain key={implementation.id} implementation={implementation} disabled={disabled} isWorking={isWorking} />}
     </section>
   );
+}
+
+/** On a runner, and not on this Mac. */
+function useIsRemote({ discussionId }: Implementation) {
+  return useWorkspaceFields(({ discussions }) => ({ isRemote: discussions.some(({ id, runnerId }) => id === discussionId && !!runnerId) })).isRemote;
 }
 
 type StepState = "done" | "current" | "waiting" | "problem";
@@ -100,14 +111,18 @@ function Completed({ implementation, completion, disabled, onContinue }: { imple
 }
 
 function Preparation({ implementation, disabled }: { implementation: Implementation; disabled: boolean }) {
-  const { status, branch, setup, setupCommand } = implementation;
+  const { status, branch, setup, setupCommand, tools } = implementation;
+  const isRemote = useIsRemote(implementation);
+  // One from before Octave installed tools can have its setup behind it.
+  const hasTools = !isRemote || tools !== undefined || setup.state === "running";
   const isWorking = isPreparing(implementation);
   const step = (isDone: boolean, isCurrent: boolean): StepState => (isDone ? "done" : !isCurrent ? "waiting" : isWorking ? "current" : "problem");
   const isSetupOver = setup.state === "done" || setup.state === "skipped" || setup.state === "none";
   const steps: { name: string; detail?: string; state: StepState }[] = [
     { name: "Checkout", ...(branch && { detail: branch }), state: step(branch !== null, true) },
-    ...(setupCommand === null ? [] : [{ name: setup.state === "skipped" ? "Setup left out" : "Setup", detail: setupCommand, state: step(isSetupOver, branch !== null) }]),
-    { name: "Agent", state: step(false, branch !== null && isSetupOver) },
+    ...(isRemote ? [{ name: "Tools", ...(tools && { detail: describeTools(tools) }), state: step(hasTools, branch !== null) }] : []),
+    ...(setupCommand === null ? [] : [{ name: setup.state === "skipped" ? "Setup left out" : "Setup", detail: setupCommand, state: step(isSetupOver, branch !== null && hasTools) }]),
+    { name: "Agent", state: step(false, branch !== null && hasTools && isSetupOver) },
   ];
   return (
     <div className="preparation">
@@ -122,7 +137,8 @@ function Preparation({ implementation, disabled }: { implementation: Implementat
       </ol>
       {setup.output && !(isSetupOver && isWorking) && <SetupOutput text={setup.output} />}
       <ImplementationIssue implementation={implementation} disabled={disabled} />
-      {status === "preparing" && <p className="status">Making a checkout of its own…</p>}
+      {isRemote && <SetUpAgain key={implementation.id} implementation={implementation} disabled={disabled} isWorking={false} />}
+      {status === "preparing" && <p className="status">{branch !== null && !hasTools ? "Installing the tools of the project…" : "Making a checkout of its own…"}</p>}
     </div>
   );
 }
@@ -178,7 +194,7 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
       {explanation && (
         <>
           <strong>{explanation.title}</strong>
-          {explanation.text && <p>{explanation.text}</p>}
+          {explanation.text && <p className="explanation">{explanation.text}</p>}
           {implementation.issue?.processes && <CheckoutProcesses processes={implementation.issue.processes} />}
         </>
       )}

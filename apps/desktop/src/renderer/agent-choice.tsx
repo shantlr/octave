@@ -78,6 +78,7 @@ export const failures: Record<RunFailure, string> = {
   "connection-lost": "The agent lost its connection.",
   "attachment-undelivered": "An attachment could not be delivered, so nothing was sent.",
   "runner-setup": "The runner could not be set up for agents, so nothing was sent.",
+  "tools-missing": "A tool that the repository asks for could not be installed on the runner, so nothing was sent.",
 };
 
 const setupProblems: Record<RunnerSetupIssue["problem"], string> = {

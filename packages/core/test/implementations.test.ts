@@ -45,6 +45,15 @@ test("setup suggestions read scripts as data and tolerate missing or malformed m
     { command: "yarn run test:ui", script: "test:ui" },
   ]);
   expect(existsSync(join(root, "unexpected"))).toBe(false);
+  // mise prefers this one as well.
+  writeFileSync(join(root, "package.json"), JSON.stringify({ packageManager: "yarn@4", devEngines: { packageManager: { name: "pnpm", version: "^11" } } }));
+  expect(await read()).toEqual([{ command: "pnpm install", script: null }]);
+  writeFileSync(join(root, "package.json"), "{}");
+  expect(await read()).toEqual([{ command: "npm install", script: null, isGuess: true }]);
+  writeFileSync(join(root, "bun.lock"), "");
+  expect(await read()).toEqual([{ command: "bun install", script: null }]);
+  writeFileSync(join(root, "yarn.lock"), "");
+  expect(await read()).toEqual([{ command: "npm install", script: null, isGuess: true }]);
 });
 
 test("shows what a launch starts from, and that edits stay out", async () => {

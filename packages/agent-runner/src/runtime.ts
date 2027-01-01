@@ -15,6 +15,19 @@ export const runnerNode = {
   },
 };
 
+/**
+ * Installs the Node and the package manager that a repository asks for. The checksums are from
+ * https://github.com/jdx/mise/releases/download/v2026.12.22/SHASUMS256.txt. After a change, run `tools/check-runner-tools.ts`.
+ */
+export const runnerMise = {
+  version: "2026.12.22",
+  sha256: {
+    x64: "e810b35ce0d97bb8c8d06c4f2eff8561c3106086d95dc910f9da4f1c4c85a991",
+    arm64: "095acb0362c8f4170fb629baf2526bcb27fe3d26d330fbd6f1d903722ff704c8",
+  },
+  space: 350e6,
+};
+
 /** What the installed parts take at least, so that a full disk is noticed before a download. `check-runner-agents.ts install` compares it. */
 const space = { node: 120e6, adapters: 750e6 };
 
@@ -37,5 +50,5 @@ export async function readRuntime(program: string, lock: string, patches: string
   const files = { runner: await readFile(program, "utf8"), lock: await readFile(lock, "utf8"), patches: "" };
   files.patches = await readPatches(patches, files.lock);
   // A runner never changes installed adapters, so everything that goes into them has to be part of their name.
-  return { manifest: { node: runnerNode, adapters: digestOf(`${files.lock}\0${files.patches}`), runner: digestOf(files.runner), space }, files };
+  return { manifest: { node: runnerNode, mise: runnerMise, adapters: digestOf(`${files.lock}\0${files.patches}`), runner: digestOf(files.runner), space }, files };
 }

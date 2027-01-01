@@ -197,7 +197,7 @@ export class DiscussionLaunches {
   }
 
   connect(request: AgentRun, runners: DiscussionRunners | undefined, receive: (message: SteerableMessage) => void,
-    contact: (connected: boolean) => void, onLeft: () => void): AgentConnection | undefined {
+    contact: (connected: boolean) => void, onLeft: () => void, prepareTools?: (host: CommandRunner, session: string) => Promise<void>): AgentConnection | undefined {
     const id = request.connectionId;
     if (!id) return;
     const row = this.#db.prepare(`SELECT runner,session,storage,confirmed,kind,path,revision FROM discussion_launches
@@ -221,6 +221,7 @@ export class DiscussionLaunches {
     const run = new RemoteRun({
       ...options,
       source: row["path"] ? { path: String(row["path"]), revision: String(row["revision"]), implementation: isImplementation } : undefined,
+      prepareTools: isImplementation ? prepareTools : undefined,
       mayBeNew: () => this.#checkout(session) !== null,
       onLeft: () => {
         this.#runs.delete(run);

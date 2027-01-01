@@ -32,6 +32,9 @@ test("Codex keeps its sandbox, and only the person lets a command out of it", ()
   expect(unattended(providers.codex, { ...place, kind: "implementation" }).mode).toBe("workspace-write");
   expect(unattended(providers.codex, { ...place, kind: "discussion" }).mode).toBe("read-only");
   expect(JSON.parse(unattended(providers.codex, { ...place, kind: "implementation" }).env["CODEX_CONFIG"]!)).toMatchObject({ approval_policy: "on-request", approvals_reviewer: "user" });
+  // The profile of the person would put other versions first again.
+  const config = (more: object) => JSON.parse(unattended(providers.codex, { ...place, ...more, kind: "implementation" }).env["CODEX_CONFIG"]!) as Record<string, unknown>;
+  expect([config({})["allow_login_shell"], config({ hasTools: true })["allow_login_shell"]]).toEqual([undefined, false]);
   const request = { id: 1, method: "thread/start", params: { approvalPolicy: "on-request", config: { mcp_servers: { octave: { url: "http://127.0.0.1" }, other: {} } } } };
   expect(JSON.parse(unattendedRequest(JSON.stringify(request)))).toEqual({ ...request, params: { ...request.params, config: { mcp_servers: { octave: { url: "http://127.0.0.1", tool_timeout_sec: 2_147_483 }, other: {} } } } });
   for (const line of ['{"id":1,"result":{}}', '{"id":2,"method":"turn/start","params":{"approvalPolicy":"on-request"}}']) expect(unattendedRequest(line)).toBe(line);

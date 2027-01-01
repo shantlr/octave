@@ -2,6 +2,7 @@ import { claudeScenarios } from "../../tools/claude-scenarios.ts";
 import { codexScenarios } from "../../tools/codex-scenarios.ts";
 import type { SetupScript } from "../../apps/desktop/src/core/protocol.ts";
 import { DatabaseSync } from "node:sqlite";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
@@ -984,4 +985,102 @@ test("New Discussion stays usable in the smallest window and when zoomed in", as
     }
     await shoot(page, "roomy-double");
   });
+});
+
+test("an implementation shows the tools of its project, names a missing one, and takes another setup command", async ({ lab }) => {
+  let { instance, page, ids: [runner] } = await openProject(lab, "project-tools", ["build-vps"]);
+  let octave = instance;
+  await page.evaluate(async (projectId) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    const { repositories, catalog } = await bridge.getWorkspace();
+    const repositoryId = repositories.find((one) => one.projectId === projectId)!.id;
+    const look = await bridge.implementations.look(repositoryId);
+    if (look.status !== "found") throw new Error(look.reason);
+    const { ref, commit } = look.base.branches[0]!;
+    const backendId = catalog.backends.find(({ availability }) => availability.status === "available")!.id;
+    const result = await bridge.implementations.launch({ launchId: "tools", repositoryId, baseRef: ref, base: commit, selection: { backendId, modelId: null, thinkingId: null }, setupCommand: null, source: { type: "goal", goal: "Sort the search results", discussionId: null } });
+    if (result.status !== "accepted") throw new Error(JSON.stringify(result));
+  }, fixtureIds.octave);
+  await expect.poll(() => page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).implementations[0]?.status)).toBe("started");
+  /** As on a runner, with what it would have said. The machine is not there. */
+  const change = async (values: { status: string; tools?: object; issue?: object; setup?: string }) => {
+    await octave.quit();
+    const database = new DatabaseSync(join(octave.launch.profile.root, "data", "octave.db"));
+    database.exec("UPDATE runs SET status = 'completed'");
+    database.prepare("INSERT OR IGNORE INTO discussion_runners(discussion, runner, session) SELECT discussion_id, ?, 'sample' FROM implementations").run(runner!);
+    database.exec("INSERT OR IGNORE INTO remote_setup(discussion, attempt) SELECT discussion_id, 'sample' FROM implementations");
+    database.prepare("UPDATE implementations SET branch = 'octave/sort-results', status = ?, tools = ?, issue = ?, setup_command = ?, setup_state = ?")
+      .run(values.status, values.tools ? JSON.stringify(values.tools) : null, values.issue ? JSON.stringify(values.issue) : null, values.setup ?? null, values.setup ? "waiting" : "none");
+    database.close();
+    octave = await lab.open("project-tools");
+    page = octave.page;
+    await octave.openRow("Octave", "Sort the search results");
+  };
+
+  const pnpm = { name: "pnpm", version: "11.25.0", source: "package.json" };
+  await change({ status: "blocked", setup: "pnpm install", issue: { code: "tools-missing", message: "Node 22.23.2: it could not be downloaded (error sending request).", tools: [{ key: "node@22.23.2", name: "node", version: "22.23.2", problem: "no-download", detail: "error sending request" }] } });
+  await expect(page.getByText("A tool of the project is missing")).toBeVisible();
+  await expect(page.getByText("Node 22.23.2: it could not be downloaded (error sending request).")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Go on without Node" })).toBeEnabled();
+  await shoot(page, "project-tools-missing");
+
+  await change({ status: "started", tools: { tools: [], skipped: [], machineNode: "18.20.4" } });
+  const line = () => page.getByLabel("Tools of the project");
+  await expect(line()).toHaveText("The repository names no version · Node 18.20.4 of the machine");
+  await shoot(page, "project-tools-none");
+  await change({ status: "started", tools: { tools: [pnpm], skipped: [{ name: "node", version: "99.0.0" }], machineNode: "18.20.4" } });
+  await expect(line()).toHaveText("pnpm 11.25.0 from package.json · without Node 99.0.0 · Node 18.20.4 of the machine");
+
+  await change({ status: "started", tools: { tools: [{ name: "node", version: "22.23.2", source: ".node-version" }, pnpm], skipped: [], machineNode: "18.20.4" } });
+  await expect(line()).toHaveText("Node 22.23.2 from .node-version · pnpm 11.25.0 from package.json");
+  await page.getByRole("button", { name: "Add a setup command…" }).click();
+  const command = page.getByRole("textbox", { name: "Setup command" });
+  await expect(command).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Add a setup command…" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await command.fill("pnpm install --frozen-lockfile");
+  await shoot(page, "project-tools-setup");
+  await page.keyboard.press("Enter");
+  await expect(command).toHaveCount(0);
+  // Octave does not reach a runner here, and says so instead of running anything.
+  await expect(page.getByText("Reconnect the original runner.")).toBeVisible();
+  await expect(page.getByText("pnpm install --frozen-lockfile")).toBeVisible();
+});
+
+test("a launch on a runner offers the install command of the repository, and only takes it when asked", async ({ lab }) => {
+  const { instance, page, ids } = await openProject(lab, "setup-offer", ["build-vps"]);
+  writeFileSync(join(lab.root, "sample", "package.json"), JSON.stringify({ packageManager: "pnpm@11.25.0" }));
+  const handoff = await openReadyHandoff(instance);
+  const offer = handoff.getByRole("checkbox", { name: "Run pnpm install before the agent starts" });
+  await expect(handoff.getByRole("button", { name: "Approve & start" })).toBeEnabled();
+  await expect(offer).toHaveCount(0);
+  await choose(page, "Runner", "build-vps");
+  await expect(offer).not.toBeChecked();
+  await shoot(handoff, "setup-offer-handoff");
+  await offer.check();
+  const launches = await holdLaunches(instance);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(launches.sent).toEqual([ids[0]]);
+  expect(await instance.app.evaluate(() => (globalThis as unknown as { launches: { setupCommand: string | null }[] }).launches[0]!.setupCommand)).toBe("pnpm install");
+});
+
+test("Implement now offers the install command until the person writes one", async ({ lab }) => {
+  const { instance, page } = await openProject(lab, "setup-offer-dialog", ["build-vps"]);
+  writeFileSync(join(lab.root, "sample", "package.json"), JSON.stringify({ packageManager: "pnpm@11.25.0" }));
+  await instance.row("Octave", "Agent diagnostics").click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Discussion menu").click();
+  await button("Decisions & brief history").click();
+  await button("Edit brief").click();
+  await page.getByRole("textbox", { name: "Goal" }).fill("Improve search results");
+  await button("Approve & implement").click();
+  const launch = page.getByRole("dialog", { name: "Implement now" });
+  await choose(page, "Runner", "build-vps");
+  const offer = launch.getByRole("checkbox", { name: "Run pnpm install before the agent starts" });
+  await offer.check();
+  await shoot(launch, "setup-offer-dialog");
+  await launch.getByRole("button", { name: /Setup command/ }).click();
+  await expect(offer).toHaveCount(0);
 });

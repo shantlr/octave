@@ -154,6 +154,7 @@ const bridge: OctaveBridge = {
     look: (repositoryId) => send({ type: "implementation.look", repositoryId }),
     launch: (request, prompt) => send({ type: "implementation.launch", ...request, ...(prompt && { prompt }) }),
     decide: (implementationId, choice) => send({ type: "implementation.decide", implementationId, choice }),
+    setUp: (implementationId, command) => send({ type: "implementation.setup", implementationId, command }),
     drop: (implementationId, isDropped) => send({ type: "implementation.drop", implementationId, isDropped }),
   },
   completion: {

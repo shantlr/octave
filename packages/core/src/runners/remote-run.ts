@@ -6,7 +6,7 @@ import { callTool, OutputReader, toolsOf, type FromRun, type ToolReply, type ToR
 import type { SteerableConnection, SteerableMessage } from "../steering.ts";
 import { AttachmentError, deliverAttachments, undeliveredBy } from "./attachments.ts";
 import { syncBrainstorm } from "./brainstorm.ts";
-import { RunnerAccountError, RunnerRuntimeError, RunnerSetupError, type AgentRunner, type CommandRunner, type RunnerPlace, type RunStream } from "./command.ts";
+import { ProjectToolsError, RunnerAccountError, RunnerRuntimeError, RunnerSetupError, type AgentRunner, type CommandRunner, type RunnerPlace, type RunStream } from "./command.ts";
 import { MissingSource, type DiscussionRunners, type DiscussionSource } from "./discussions.ts";
 
 type AgentHost = CommandRunner & AgentRunner;
@@ -33,6 +33,8 @@ export interface RemoteRunOptions {
   /** The runner has said that it began. */
   isConfirmed: boolean;
   isImplementation: boolean;
+  /** For an implementation: installs what its checkout asks for. Throws `ProjectToolsError` when something is missing. */
+  prepareTools?: ((host: CommandRunner, session: string) => Promise<void>) | undefined;
   /** The checkout can have been removed since the last run. */
   mayBeNew: () => boolean;
   confirm: () => void;
@@ -243,6 +245,8 @@ export class RemoteRun implements SteerableConnection {
     db.prepare("UPDATE discussion_runners SET checkout='unsure' WHERE session=? AND checkout='removed'").run(session);
     await runners!.prepare(this.#options.place, run.selection, source);
     if (!isWanted()) return undefined;
+    await this.#options.prepareTools?.(host, session);
+    if (!isWanted()) return undefined;
     const { project, workspace: folder } = await host.prepareAgent(session);
     this.#folders = { project, workspace: folder, mac: { ...(source && { project: source.path }), ...(workspace && { workspace }) } };
     db.prepare("UPDATE discussion_launches SET folders=? WHERE connection=?").run(JSON.stringify(this.#folders), id);
@@ -287,6 +291,7 @@ export class RemoteRun implements SteerableConnection {
     const undelivered = undeliveredBy(error, this.#options.run.attachments);
     if (undelivered) this.#fail({ code: "attachment-undelivered", undelivered });
     else if (error instanceof RunnerRuntimeError) this.#fail({ code: "runner-setup", runnerSetup: error.issue });
+    else if (error instanceof ProjectToolsError) this.#fail({ code: "tools-missing" });
     else if (error instanceof RunnerAccountError) this.#fail({ code: error.problem === "account-signed-out" ? "signed-out" : "billing-unclear", accountProblem: error.problem });
     else if (error instanceof MissingSource || error instanceof RunnerSetupError) this.#fail({ code: "start-failed" });
     else return false;

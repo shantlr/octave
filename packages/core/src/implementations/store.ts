@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { CompletionStore } from "../completion/store.ts";
-import type { Experiment, AgentSelection, Implementation, ImplementationIssue, ImplementationScope, ImplementationStatus, LaunchRequest, SetupState } from "@octave/contracts";
+import type { Experiment, AgentSelection, Implementation, ImplementationIssue, ImplementationScope, ImplementationStatus, LaunchRequest, ProjectTools, SetupState } from "@octave/contracts";
 
 /** What a window does not get. */
 export interface StoredImplementation extends Implementation {
@@ -11,6 +11,8 @@ export interface StoredImplementation extends Implementation {
   worktreeRepositoryId: string | null;
   path: string | null;
   mockupExported: number | null;
+  /** The keys of the tools that the person goes on without. */
+  withoutTools: string[];
 }
 
 /** Everything that may change after the launch. */
@@ -21,6 +23,9 @@ export interface Progress {
   path: string;
   mockupExported: 0 | 1;
   status: ImplementationStatus;
+  tools: ProjectTools | null;
+  withoutTools: string[];
+  setupCommand: string;
   setupState: SetupState;
   setupExitCode: number | null;
   setupOutput: string;
@@ -35,6 +40,9 @@ const columnOf: Record<keyof Progress, string> = {
   path: "path",
   mockupExported: "mockup_exported",
   status: "status",
+  tools: "tools",
+  withoutTools: "without_tools",
+  setupCommand: "setup_command",
   setupState: "setup_state",
   setupExitCode: "setup_exit_code",
   setupOutput: "setup_output",
@@ -48,11 +56,11 @@ const select = `
       ELSE json_set(i.scope, '$.experiment', json(i.experiment), '$.markdown',
         CASE WHEN json_extract(i.experiment, '$.started') THEN json_extract(i.experiment, '$.requirements') ELSE json_extract(i.scope, '$.markdown') END)
     END AS scope, i.mockup_exported AS mockupExported, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
-    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.target_ref AS targetRef,
+    i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.tools, i.without_tools AS withoutTools, i.target_ref AS targetRef,
     (SELECT kind FROM memory_lifecycle_events WHERE implementation_id = i.id AND kind IN ('dropped', 'resumed') ORDER BY id DESC LIMIT 1) IS 'dropped' AS isDropped
   FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;
 
-interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "issue" | "repositoryName" | "isDropped" | "completion"> {
+interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "tools" | "withoutTools" | "issue" | "repositoryName" | "isDropped" | "completion"> {
   request: string;
   scope: string;
   agent: string;
@@ -60,6 +68,8 @@ interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" |
   setupExitCode: number | null;
   setupOutput: string;
   issue: string | null;
+  tools: string | null;
+  withoutTools: string;
   isDropped: number;
 }
 
@@ -107,7 +117,7 @@ export class ImplementationStore {
   }
 
   update(id: string, changes: Partial<Progress>) {
-    const entries = Object.entries(changes) as [keyof Progress, SQLInputValue | ImplementationIssue][];
+    const entries = Object.entries(changes) as [keyof Progress, SQLInputValue | ImplementationIssue | ProjectTools | string[]][];
     if (entries.length === 0) return;
     const values = entries.map(([, value]) => (typeof value === "object" && value !== null ? JSON.stringify(value) : (value as SQLInputValue)));
     this.#database.prepare(`UPDATE implementations SET ${entries.map(([name]) => `${columnOf[name]} = ?`).join(", ")} WHERE id = ?`).run(...values, id);
@@ -160,7 +170,7 @@ export class ImplementationStore {
   }
 
   #read(sql: string, ...values: SQLInputValue[]): StoredImplementation[] {
-    return (this.#database.prepare(sql).all(...values) as unknown as Row[]).map(({ request, scope, agent, setupState, setupExitCode, setupOutput, issue, isDropped, ...row }) => ({
+    return (this.#database.prepare(sql).all(...values) as unknown as Row[]).map(({ request, scope, agent, setupState, setupExitCode, setupOutput, issue, tools, withoutTools, isDropped, ...row }) => ({
       ...row,
       repositoryName: basename(row.repositoryPath) || row.repositoryPath,
       request: JSON.parse(request) as LaunchRequest,
@@ -168,6 +178,8 @@ export class ImplementationStore {
       agent: JSON.parse(agent) as AgentSelection,
       setup: { state: setupState, exitCode: setupExitCode, output: setupOutput },
       issue: issue === null ? null : (JSON.parse(issue) as ImplementationIssue),
+      ...(tools !== null && { tools: JSON.parse(tools) as ProjectTools }),
+      withoutTools: JSON.parse(withoutTools) as string[],
       isDropped: isDropped === 1,
       completion: this.#completions.view(row.id),
     }));
@@ -175,6 +187,6 @@ export class ImplementationStore {
 }
 
 /** Picked one by one, because a window gets no path of a checkout that it could send back. */
-export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, isDropped, targetRef, completion }: StoredImplementation): Implementation {
-  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, status, issue, isDropped, targetRef, completion };
+export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, tools, status, issue, isDropped, targetRef, completion }: StoredImplementation): Implementation {
+  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, ...(tools && { tools }), status, issue, isDropped, targetRef, completion };
 }

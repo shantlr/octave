@@ -369,6 +369,7 @@ export class Core {
       record: options.record,
       catalog: () => this.#catalog,
       runner: id => this.#links.runner(id),
+      isRunning: (discussionId) => this.#isBusy(discussionId),
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user" }),
       countEdits: (path) => this.review.countChanges(path),
@@ -781,6 +782,7 @@ export class Core {
         return this.#experiment(command);
       case "implementation.launch":
       case "implementation.decide":
+      case "implementation.setup":
         return this.#implementations.handle(command);
       case "implementation.drop":
         return this.#lifecycle.drop(command.implementationId, command.isDropped);
@@ -1539,7 +1541,7 @@ export class Core {
         this.#store.setOutage(run.id, connected ? null : { state: "lost", since: new Date().toISOString() });
         return [this.#runChanged(run.id)];
       });
-    }, () => this.#endedRuns?.soon());
+    }, () => this.#endedRuns?.soon(), (host, session) => this.#implementations.prepareTools(request.discussionId, host, session));
     if (remote) {
       // Reuse the core's proof-of-delivery rule. An older worker keeps the actual provider ID.
       if (remote.queuesMessages) this.#unprovenSessions.set(request.runId, "remote:" + request.session.id);

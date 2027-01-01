@@ -13,6 +13,8 @@ export interface UnattendedPlace {
   folder: string;
   /** The checkout. A brainstorm only reads it. */
   project: string;
+  /** The person's profile puts other versions first, and the PATH of this process has the ones of the project. */
+  hasTools?: true;
 }
 
 /** What Octave itself waits for has no limit, because the Mac can be closed. These are the most that the agents accept. */
@@ -25,11 +27,11 @@ const everythingIn = (folder: string) => `/${folder.replace(/[\\*?[\]]/g, "\\$&"
  * The settings of an agent on a runner. It works in its sandbox without a question, and `SessionPermissions` decides about the rest.
  * Settings of the person on that machine count, except for the servers of a repository.
  */
-export function unattended(provider: Provider, { kind, folder, project }: UnattendedPlace): Provider {
+export function unattended(provider: Provider, { kind, folder, project, hasTools }: UnattendedPlace): Provider {
   const isWriting = kind !== "discussion";
   if (provider.backendId === "codex") {
     // Only the person may let a command out of the sandbox, whatever the settings on that machine say.
-    const config = { forced_login_method: "chatgpt", model_provider: "openai", approval_policy: "on-request", approvals_reviewer: "user", projects: { [folder]: { trust_level: "untrusted" } } };
+    const config = { forced_login_method: "chatgpt", model_provider: "openai", approval_policy: "on-request", approvals_reviewer: "user", projects: { [folder]: { trust_level: "untrusted" } }, ...(hasTools && { allow_login_shell: false }) };
     return { ...provider, mode: isWriting ? "workspace-write" : "read-only", env: { CODEX_CONFIG: JSON.stringify(config) } };
   }
   const permissions = {

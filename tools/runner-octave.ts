@@ -69,9 +69,9 @@ export async function octave(fixture: Fixture, agents: Pick<Agents, "client" | "
       assert.equal(result.status, "accepted", JSON.stringify(result));
       return result.runId;
     },
-    implement(goal: string, backendId: "claude-code" | "codex") {
+    implement(goal: string, backendId: "claude-code" | "codex", setupCommand: string | null = null) {
       const launched = core.handle({ type: "implementation.launch", launchId: randomUUID(), runner, repositoryId, baseRef: git("symbolic-ref", "HEAD"), base: git("rev-parse", "HEAD"),
-        selection: selections[backendId], setupCommand: null, source: { type: "goal", goal, discussionId: null } });
+        selection: selections[backendId], setupCommand, source: { type: "goal", goal, discussionId: null } });
       assert.equal(launched.status, "accepted", JSON.stringify(launched));
       return launched.discussionId;
     },

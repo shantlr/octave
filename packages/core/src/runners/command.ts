@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { AccountProblem, RunnerSetupIssue, RunnerSetupState } from "@octave/contracts";
+import type { AccountProblem, ProjectTools, RunnerSetupIssue, RunnerSetupState, ToolProblem } from "@octave/contracts";
 import type { AgentRun } from "../agent.ts";
 import type { FromRun, ToRun } from "../run-output.ts";
 
@@ -16,6 +16,13 @@ export class RunnerRuntimeError extends RunnerSetupError {
   constructor(issue: RunnerSetupIssue, message = "The runner could not be set up: " + issue.problem) {
     super(message);
     this.issue = issue;
+  }
+}
+
+/** What the repository asks for could not be installed. The person decides whether to go on without it. */
+export class ProjectToolsError extends RunnerSetupError {
+  constructor() {
+    super("A tool of the project is missing");
   }
 }
 
@@ -109,6 +116,8 @@ export type AttachmentAnswer = { received: number; complete: boolean } | { probl
 export interface RunnerRuntime {
   manifest: {
     node: { version: string; sha256: Record<"x64" | "arm64", string>; /** Only for tests: another place than nodejs.org. */ from?: string };
+    /** `space` as below. */
+    mise: { version: string; sha256: Record<"x64" | "arm64", string>; space?: number; /** Only for tests: another place than github.com. */ from?: string };
     adapters: string;
     runner: string;
     /** Bytes that each part takes at least. With less, the runner does not even begin to download. */
@@ -147,6 +156,8 @@ export interface AgentRunner {
 }
 
 export interface CommandRunner extends Partial<AgentRunner> {
+  /** Installs what the checkout asks for, for its setup command and its agents. `without` has the keys of what the person goes on without. */
+  prepareTools?(session: string, without: string[]): Promise<ProjectTools | { failed: ToolProblem[] }>;
   attach?(session: string, part: AttachmentPart): Promise<AttachmentAnswer>;
   discard?(session: string, request: DiscardRequest): Promise<DiscardAnswer>;
   handoff?(session: string, pages: string[]): Promise<boolean>;

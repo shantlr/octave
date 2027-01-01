@@ -1,5 +1,5 @@
 import { claudePackages, machinePackages } from "@octave/contracts";
-import type { RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem } from "@octave/contracts";
+import type { RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
@@ -236,6 +236,12 @@ export class SshCommands implements CommandRunner, AgentRunner {
     if ("wanted" in answer) answer = await ask(Object.fromEntries(answer.wanted.map((name) => [name, files[name]])));
     if ("problem" in answer) throw new RunnerRuntimeError(answer);
     if ("wanted" in answer) throw new Error("The runner did not take the program");
+    return answer;
+  }
+
+  async prepareTools(session: string, without: string[]) {
+    const answer = await this.#request<ProjectTools | { failed: ToolProblem[] } | RunnerSetupIssue>({ action: "prepare-tools", session, without, runtime: this.#needRuntime().manifest }, { timeout: installTimeout });
+    if ("problem" in answer) throw answer.problem === "not-mounted" ? this.#notMounted(this.#programs) : new RunnerRuntimeError(answer);
     return answer;
   }
 
