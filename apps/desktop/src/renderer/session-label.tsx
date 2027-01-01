@@ -40,6 +40,7 @@ export function SessionLabel({ discussion, project, home, linked = false, ring =
   below?: readonly Discussion[];
 }) {
   const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
+  const isExperiment = useWorkspaceStore(state => sessionStatus(state).experiments.has(discussion.id));
   const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
   const check = useWorkspaceStore(state => status === "Working" && sessionStatus(state).checks.get(discussion.id));
   const ownAttention = status === "Question" || status === "New" || status === "Failed";
@@ -58,7 +59,7 @@ export function SessionLabel({ discussion, project, home, linked = false, ring =
   return (
     <>
       {ring && <ActivityRing status={status} selected={selected} />}
-      {implementation && <Icon name="implementation" small />}
+      {implementation && <Icon name={isExperiment ? "experimentSession" : "implementation"} small label={isExperiment ? "Experiment session" : "Implementation"} />}
       {/* In a project, an arrow takes its place. */}
       {!implementation && (collapsed === undefined || project !== undefined) && <span className="discussion-marker"><Icon name="discussion" small /></span>}
       {project === undefined

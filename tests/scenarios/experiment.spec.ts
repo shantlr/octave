@@ -369,6 +369,155 @@ test("a finished experiment stands out from running, unshared and merged briefs"
   });
 });
 
+test("the sidebar tells experiments from other briefs and implementations", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const octave = await prepare(lab, agents, "experiment-sidebar");
+  const { page } = octave;
+  const id = fixtureIds.diagnostics;
+  const brief = (id: string, title: string) => ({ id, title, document: `Build ${id}.`, requires: [], mockups: [] });
+  const trial = (id: string, title: string) => ({ ...brief(id, title), type: "experiment" as const, document: `## Question\nWhat about ${id}?\n\n## Objective\nWrite faster.\n\n## Judging criteria\n- Seconds saved` });
+  const [short, long, noisy] = [trial("short", "Voice input with short phrases"), trial("long", "Voice input with long phrases"), trial("noisy", "Voice input in noisy rooms")];
+  const [messages, search] = [brief("messages", "Voice input for messages"), brief("search", "Voice input for search")];
+  const outcomes = [short, long, noisy, messages, search];
+  await page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief),
+    [id, { ...((await workspace(octave)).briefs[id] ?? emptyBrief), plan: { branch: "main", outcomes } }] as const);
+  await resize(octave, 1360, 900);
+
+  const sidebar = page.locator(".sidebar");
+  const session = (title: string, list = ".sessions") => page.locator(`${list} .discussion`).filter({ hasText: title });
+  const draft = (title: string) => page.locator(".draft-brief").filter({ hasText: title });
+  const sign = (row: Locator, name: string) => row.locator(`> svg[data-icon="${name}"]`);
+  const picture = (name: string) => sidebar.screenshot({ path: `test-reports/screenshots/experiment-sidebar-${name}.png`, animations: "disabled", scale: "device" });
+  const review = async ({ title }: { title: string }) => {
+    await octave.openRow("Octave", "Agent diagnostics");
+    if (!await page.locator(".brief-plan").isVisible()) await button(octave, "Brief").click();
+    await page.getByLabel("Dependency lanes", { exact: true }).getByRole("button", { name: title }).click();
+    await button(octave, "Review handoff").click();
+    const dialog = page.getByRole("dialog");
+    const start = dialog.getByRole("button", { name: /^Start/ });
+    await expect(start).toBeEnabled();
+    return { dialog, start };
+  };
+  /** Its agent, once it has the brief. */
+  const agent = async (words: string) => {
+    const claude = await agents.claude(text => text.includes(words));
+    const message = await claude.message(1);
+    claude.takes(message);
+    claude.init();
+    return { claude, message };
+  };
+  const launch = async (item: typeof short | typeof messages) => {
+    const { dialog, start } = await review(item);
+    await start.click();
+    await expect(dialog).toHaveCount(0);
+    return agent(`“${item.title}”`);
+  };
+
+  // Briefs that need nothing else are in the sidebar once the first one has a session.
+  await launch(messages);
+  await test.step("a Handoff that fails before there is a session leaves the outline", async () => {
+    const { dialog, start } = await review(short);
+    const launches = await holdLaunches(octave);
+    await start.click();
+    await expect.poll(() => launches.asked()).toBe(1);
+    await launches.fail();
+    await expect(dialog.getByRole("alert")).toHaveText("Nothing was started. Try again.");
+    await launches.release();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(sign(draft(short.title), "experiment")).toBeVisible();
+    await expect(sign(draft(search.title), "brief")).toBeVisible();
+    await expect(page.locator('.sidebar [data-icon="experimentSession"]')).toHaveCount(0);
+    await picture("before-handoff");
+  });
+
+  const asking = await launch(short);
+  const failing = await launch(long);
+  const push = { name: "Bash", input: { command: "git push" } };
+  asking.claude.usesTool("push", push);
+  void asking.claude.asks("push", push);
+  await expect(session(short.title)).toContainText("Question");
+  failing.claude.result([failing.message], 100, { is_error: true, result: "API Error: 500", terminal_reason: "api_error" });
+  failing.claude.idle();
+  await expect(session(long.title)).toContainText("Failed");
+
+  await test.step("all four kinds of rows differ in sign and name, and keep their height", async () => {
+    await expect(session(short.title)).toHaveAccessibleName(`Experiment session ${short.title} Question`);
+    await expect(session(long.title)).toHaveAccessibleName(`Experiment session ${long.title} Failed`);
+    await expect(session(messages.title)).toHaveAccessibleName(`Implementation ${messages.title} Working Claude Code`);
+    await expect(draft(noisy.title)).toHaveAccessibleName(`Experiment brief: ${noisy.title}, Not started`);
+    await expect(draft(search.title)).toHaveAccessibleName(`Brief: ${search.title}, Not started`);
+    const rows = [[session(short.title), "experimentSession"], [session(long.title), "experimentSession"], [session(messages.title), "implementation"], [draft(noisy.title), "experiment"], [draft(search.title), "brief"]] as const;
+    const left = (await sign(...rows[0]).boundingBox())!.x;
+    for (const [row, name] of rows) {
+      await expect(row.locator("> svg")).toHaveCount(1);
+      expect((await sign(row, name).boundingBox())!.x).toBe(left);
+      expect((await row.boundingBox())!.height).toBe(35);
+    }
+    await page.mouse.move(1200, 700);
+    await picture("all-kinds");
+  });
+
+  await test.step("the flask stays filled in both lists while selected", async () => {
+    for (const { title } of [short, long]) {
+      await expect(sign(session(title, ".recent-list"), "experimentSession")).toBeVisible();
+      await session(title).locator(".title").click();
+      for (const list of [".sessions", ".recent-list"]) {
+        await expect(session(title, list)).toHaveAttribute("aria-current", "true");
+        await expect(sign(session(title, list), "experimentSession")).toBeVisible();
+      }
+      await page.mouse.move(1200, 700);
+      await picture(title === short.title ? "question-selected" : "failed-selected");
+    }
+  });
+
+  await test.step("signs, states and the keyboard work in a narrow sidebar", async () => {
+    const usual: string = await sidebar.evaluate((node: any) => node.style.width);
+    // As wide as the mockup, to compare them.
+    await sidebar.evaluate((node: any) => { node.style.width = "310px"; });
+    await picture("wide");
+    await sidebar.evaluate((node: any) => { node.style.width = "200px"; });
+    // In the project, the question is a button of its own beside the row.
+    const ask = page.locator(".sessions .session-row").filter({ hasText: short.title }).locator(".quick-badge");
+    const rows = [session(short.title), session(long.title), draft(noisy.title), draft(search.title), session(short.title, ".recent-list"), session(long.title, ".recent-list")];
+    for (const [row, state] of rows.map((row, index) => [row, index ? row.locator("> small") : ask] as const)) {
+      await row.scrollIntoViewIfNeeded();
+      await expect(row.locator("> svg")).toBeInViewport({ ratio: 1 });
+      await expect(state).toBeInViewport({ ratio: 1 });
+      expect(await state.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+    const recent = page.locator(".recent-list .discussion");
+    await recent.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(recent.nth(1)).toBeFocused();
+    await draft(noisy.title).focus();
+    await page.keyboard.press("Enter");
+    await expect(draft(noisy.title)).toHaveAttribute("aria-pressed", "true");
+    await picture("narrow");
+    await session(long.title).focus();
+    await page.keyboard.press("Enter");
+    await expect(session(long.title)).toHaveAttribute("aria-current", "true");
+    await sidebar.evaluate((node: any, width) => { node.style.width = width; }, usual);
+  });
+
+  await test.step("another try, its end and a reload keep it filled", async () => {
+    await octave.message.fill("Try it once more.");
+    await octave.message.press("ControlOrMeta+Enter");
+    const { claude, message } = await agent("Try it once more.");
+    await expect(session(long.title)).toContainText("Working");
+    await expect(sign(session(long.title), "experimentSession")).toBeVisible();
+    await page.mouse.move(1200, 700);
+    await picture("retry");
+    claude.says("Long phrases save four seconds.");
+    claude.result([message], 100);
+    claude.idle();
+    await expect(session(long.title)).not.toContainText("Working");
+    await page.reload();
+    await expect(sign(session(long.title), "experimentSession")).toBeVisible();
+    await expect(sign(session(messages.title), "implementation")).toBeVisible();
+  });
+});
+
 async function start(lab: Lab, agents: StandInAgents, profile: string, brief = { question, criteria }) {
   const octave = await prepare(lab, agents, profile);
   await openLegacyExperiment(octave, claudeCode, brief);

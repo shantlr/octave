@@ -10,7 +10,7 @@ const run = (discussionId: string, backendId: string, status: RunStatus = "strea
   id: `r${++count}`, discussionId, submissionId: `s${count}`, status, failure: null, agent: { backendId, modelId: null, thinkingId: null }, effectiveAgent: null, usage: null,
 });
 const work = (discussionId: string, more: Partial<Implementation> = {}) =>
-  ({ discussionId, planningDiscussionId: "plan", status: "started", issue: null, isDropped: false, completion: null, ...more }) as Implementation;
+  ({ discussionId, planningDiscussionId: "plan", status: "started", scope: {}, issue: null, isDropped: false, completion: null, ...more }) as Implementation;
 
 function look(runs: Run[], implementations = [work("one"), work("two")], requests: PermissionRequest[] = []) {
   const discussions = ["plan", "one", "two"].map((id) => discussion(id));
@@ -43,6 +43,13 @@ test.each([
 test("dropped work does not count for the group", () => {
   const { groupAgents } = look([run("one", "codex"), run("two", "claude-code")], [work("one"), work("two", { isDropped: true })]);
   expect(groupAgents.get("plan")).toBe("codex");
+});
+
+test("an experiment stays one in every state of its session", () => {
+  const scope = { type: "brief", experiment: { started: false } } as Implementation["scope"];
+  for (const state of [{ status: "preparing" }, { status: "setup-failed" }, { isDropped: true }, merged, { scope: { ...scope, experiment: { started: true } } }] as Partial<Implementation>[]) {
+    expect([...look([], [work("one", { scope, ...state }), work("two", { scope: { type: "brief" } as Implementation["scope"] })]).experiments]).toEqual(["one"]);
+  }
 });
 
 const merged = { completion: { status: "merged", cleanup: { state: "done" } } } as unknown as Partial<Implementation>;

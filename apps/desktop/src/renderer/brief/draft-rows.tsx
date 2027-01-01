@@ -38,6 +38,7 @@ export function BriefRows({ parent, sessions, shown, onOpen, render }: Props) {
     const extra = (brief?.requires?.length ?? 0) - 1;
     const badge = extra > 0 && <b className="more-required" aria-label={`${extra} more prerequisite${extra === 1 ? "" : "s"}`}>+{extra}</b>;
     const title = brief?.title;
+    const isExperiment = brief?.type === "experiment";
     return (
       <li key={session?.id ?? `draft-${id}`} inert={!session && closed} className={session && "session-row"}
         data-straight={straight || undefined} data-deep={depth > 1 || undefined}
@@ -46,8 +47,8 @@ export function BriefRows({ parent, sessions, shown, onOpen, render }: Props) {
         onFocus={event => setFocused(event.target.matches(".discussion:focus-visible, .draft-brief:focus-visible") ? id : undefined)}
         onBlur={() => setFocused(undefined)}>
         {session ? render(session, badge, description) : (
-          <button type="button" className="draft-brief" aria-description={description} aria-label={`Brief: ${title}, Not started`} aria-pressed={shown?.discussionId === discussionId && (id === undefined || shown.briefId === id)} title={`Open brief: ${title}${description ? " — " + description : ""}`} onClick={() => onOpen({ discussionId, briefId: id })}>
-            <Icon name={brief?.type === "experiment" ? "experiment" : "brief"} small />
+          <button type="button" className="draft-brief" aria-description={description} aria-label={`${isExperiment ? "Experiment brief" : "Brief"}: ${title}, Not started`} aria-pressed={shown?.discussionId === discussionId && (id === undefined || shown.briefId === id)} title={`Open ${isExperiment ? "experiment brief" : "brief"}: ${title}${description ? " — " + description : ""}`} onClick={() => onOpen({ discussionId, briefId: id })}>
+            <Icon name={isExperiment ? "experiment" : "brief"} small />
             <span className="title">{title}</span>
             {badge}
             <small>Not started</small>

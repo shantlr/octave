@@ -716,7 +716,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await review.getByRole("button", { name: "Close review" }).click();
     await expect(octave.page.getByRole("button", { name: "Open comment on price.ts, line 1: Keep the old price." })).toBeVisible();
     await octave.row("Octave", "Agent diagnostics").first().click();
-    await octave.page.getByRole("button", { name: /^Agent diagnostics/ }).last().click();
+    await octave.page.getByRole("button", { name: /^Implementation Agent diagnostics/ }).last().click();
     await octave.message.fill("One thing.");
     await octave.message.press("ControlOrMeta+Enter");
     const next = await agents.claude("One thing.");
@@ -928,7 +928,7 @@ test("two agents implement in one repository at the same time, and a double clic
     await sidebar("both");
     const sources = new Set<string | null>();
     for (const [title, agent] of [["Add a currency", "Claude Code"], ["Remove what is old", "Codex"]] as const) {
-      const session = page.locator(".sessions").getByRole("button", { name: `${title} Working ${agent}`, exact: true });
+      const session = page.locator(".sessions").getByRole("button", { name: `Implementation ${title} Working ${agent}`, exact: true });
       const logo = session.getByRole("img", { name: agent, exact: true });
       const name = session.locator(".agent-name");
       await expect(session.locator('[data-status="Working"] > svg')).toBeVisible();

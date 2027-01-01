@@ -1,3 +1,4 @@
+import { experimentOf } from "@octave/contracts";
 import type { WorkspaceData, WorkspaceState } from "./workspace-state.ts";
 import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
 import { briefProgress, hasDependencies, type BriefProgress } from "./brief/progress.ts";
@@ -8,6 +9,7 @@ function derive(state: WorkspaceState) {
   const implementations = workspace?.implementations ?? [];
   const parents = new Map(implementations.map(work => [work.discussionId, work.planningDiscussionId]));
   const active = new Set(implementations.filter(isActiveImplementation).map(work => work.discussionId));
+  const experiments = new Set(implementations.filter(experimentOf).map(work => work.discussionId));
   const open = workspace?.discussions.filter(item => item.closedAt === null) ?? [];
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
@@ -33,7 +35,7 @@ function derive(state: WorkspaceState) {
   // A folded group stands for its brainstorm and all active work in it.
   const groupAgents = new Map(Array.from(groups, ([id, work]) => [id, sharedAgent([id, ...work.filter(isActiveImplementation).map(item => item.discussionId)], agents)]));
   const checks = new Map(runs.map(run => [run.discussionId, run.checks?.find(item => !item.ended)]));
-  return { workspace, runs, requests, unread, parents, active, statuses, summaries, agents, groupAgents, briefCounts, briefTrees, briefDrafts, checks, busy: busySessions(state) };
+  return { workspace, runs, requests, unread, parents, experiments, active, statuses, summaries, agents, groupAgents, briefCounts, briefTrees, briefDrafts, checks, busy: busySessions(state) };
 }
 
 let cached: ReturnType<typeof derive> | undefined;
