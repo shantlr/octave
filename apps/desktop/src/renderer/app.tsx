@@ -286,6 +286,7 @@ export function App() {
         selectedId={page ? undefined : selectedId}
         projectId={shownProjectId}
         coreStopped={coreStopped}
+        covered={!page && selectedId !== undefined && studio.isWide(selectedId)}
         onSelect={(discussionId) => {
           ideas.clearJump();
           select(discussionId);

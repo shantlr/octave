@@ -839,10 +839,17 @@ button.download:hover { color: var(--accent); background: var(--selected); }
   box-shadow: 0 4px 14px #23165030, 0 1px 3px #24155830;
   white-space: nowrap;
 }
-.close-selected { height: 32px; border-radius: 18px; padding: 0 15px; }
+.close-selected { display: flex; align-items: center; gap: 8px; height: 32px; border-radius: 18px; padding: 0 15px; }
 .close-selected:hover:enabled { background: #483698; }
 .clear-selection { width: 30px; height: 30px; margin-left: 3px; display: grid; place-items: center; border-radius: 50%; }
 .clear-selection:hover { background: #ffffff24; }
+/* The container is the sidebar. */
+@container (max-width: 221px) {
+  .selection-actions { padding: 2px; }
+  .close-selected { gap: 5px; padding: 0 6px 0 9px; font-size: 12px; }
+  .close-selected kbd { padding-inline: 4px; }
+  .clear-selection { width: 24px; margin-left: 1px; }
+}
 .session-row:has(> .closed-row) { background: transparent; }
 .closed-row { height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 34px; font-size: 13px; color: #8a8da3; white-space: nowrap; }
 .sessions .closed-row { padding-left: 52px; }

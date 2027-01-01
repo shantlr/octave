@@ -158,6 +158,14 @@ test("shells open, close and go on while their terminal is hidden", async ({ lab
     // The keys of the terminal reach the shell, except for those of Octave.
     await page.keyboard.type("echo typed\n");
     await view.expectText("$ echo typed typed");
+    // Also C, while it would close selected sessions anywhere else.
+    for (const title of ["Agent diagnostics", "Passenger types"]) await octave.row("Octave", title).click({ modifiers: ["ControlOrMeta"] });
+    await expect(page.locator(".close-selected")).toBeVisible();
+    await view.type("echo ccc");
+    await view.expectText("$ echo ccc ccc");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear selection" }).click();
+    await view.pane.locator(".terminal-screen").click();
     await page.keyboard.press("Meta+Shift+t");
     await expect(view.pane).toHaveCount(0);
   });

@@ -649,6 +649,28 @@ test("one key expands the Studio, brings the conversation back and opens it expa
     await inStudio(octave, "← Map").click();
   });
 
+  await test.step("C comments in the expanded Studio, although sessions are selected behind it", async () => {
+    for (const title of ["Agent diagnostics", "Passenger types"]) await octave.row("Octave", title).click({ modifiers: ["ControlOrMeta"] });
+    const question = octave.page.getByRole("dialog", { name: "Close selected sessions" });
+    await keyboard.press(expandKeys);
+    await isExpanded(octave);
+    const comment = inStudio(octave, "Comment");
+    await expect(comment).toHaveAttribute("aria-pressed", "false");
+    await keyboard.press("c");
+    await expect(comment).toHaveAttribute("aria-pressed", "true");
+    await keyboard.press("c");
+    await expect(comment).toHaveAttribute("aria-pressed", "false");
+    await expect(question).toHaveCount(0);
+    await keyboard.press(expandKeys);
+    await isBeside();
+    await octave.row("Octave", "Passenger types").focus();
+    await keyboard.press("c");
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toHaveCount(0);
+    await octave.page.getByRole("button", { name: "Clear selection" }).click();
+  });
+
   await test.step("closed or behind another pane, it opens expanded with what is open", async () => {
     await octave.message.focus();
     await leave(octave);

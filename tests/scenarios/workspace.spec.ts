@@ -1392,7 +1392,7 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
   const close = page.locator(".close-selected");
   await created.click({ modifiers: ["ControlOrMeta"] });
   await linked.click({ modifiers: ["Shift"] });
-  await expect(close).toHaveText("Close 3 sessions");
+  await expect(close).toHaveAccessibleName("Close 3 sessions");
   await expect(diagnostics).toHaveAttribute("aria-pressed", "true");
   await expect(octave.row("OES", "Passenger types")).toHaveAttribute("aria-pressed", "true");
   // The selection outline must fit even when the row also shows a status and menu.
@@ -1406,7 +1406,7 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
   await octave.screenshot("bulk-cleared");
   for (const row of [created, diagnostics, linked, linked]) await row.click({ modifiers: ["ControlOrMeta"] });
   await expect(linked).toHaveAttribute("aria-pressed", "false");
-  await expect(close).toHaveText("Close 2 sessions");
+  await expect(close).toHaveAccessibleName("Close 2 sessions");
   await octave.screenshot("bulk-adjusted");
   await close.click();
   const confirmation = page.getByRole("dialog", { name: "Close selected sessions" });
@@ -1714,7 +1714,7 @@ test("bulk close floats over the list and clears without closing sessions", asyn
   await toggle(28);
   await expect(pill).toHaveCount(0);
   await row("Topic 1").click({ modifiers: ["Shift"] });
-  await expect(pill.locator(".close-selected")).toHaveText("Close 28 sessions");
+  await expect(pill.locator(".close-selected")).toHaveAccessibleName("Close 28 sessions");
   const position = (await pill.boundingBox())!;
   expect(position.x).toBeGreaterThanOrEqual(list.x);
   expect(position.x + position.width).toBeLessThanOrEqual(list.x + list.width);
@@ -2045,6 +2045,147 @@ test("N and C in the menu of a session act on that session, only while the menu 
   await octave.quit();
 });
 
+test("C asks to close the selected sessions, and only the confirmation closes them", async ({ lab }) => {
+  const { octave, page, row, confirmation, openTitles } = await openFamilies(lab, [
+    { title: "Plan the search", children: [{ title: "Build the index" }, { title: "Rank the results", running: true }] },
+    { title: "Compare the exports", children: [] },
+    { title: "Rename the settings", children: [] },
+  ]);
+  const close = page.locator(".close-selected");
+  const clear = page.getByRole("button", { name: "Clear selection" });
+  const pressed = page.locator('.discussion[aria-pressed="true"]');
+  const shown = octave.row("Octave", "Agent diagnostics");
+  const toggle = (title: string) => row(title).click({ modifiers: ["ControlOrMeta"] });
+  const shot = (name: string) => page.screenshot({ path: `test-reports/screenshots/close-key-${name}.png`, animations: "disabled" });
+  const hold = async () => {
+    for (let count = 0; count < 4; count += 1) await page.keyboard.down("c");
+    await page.keyboard.up("c");
+  };
+  const before = await openTitles();
+  await shown.click();
+
+  await test.step("one selected session has no group action", async () => {
+    await toggle("Compare the exports");
+    await page.keyboard.press("c");
+    await expect(close).toHaveCount(0);
+    await expect(page.locator("dialog")).toHaveCount(0);
+  });
+
+  await test.step("the button shows the key, also in the narrowest sidebar", async () => {
+    await toggle("Rename the settings");
+    await expect(close).toHaveAccessibleName("Close 2 sessions");
+    await expect(close).toHaveAttribute("aria-keyshortcuts", "C");
+    await expect(close.locator("kbd")).toHaveText("C");
+    await page.mouse.move(700, 300);
+    await shot("button");
+    await toggle("Plan the search");
+    await expect(close).toHaveAccessibleName("Close 5 sessions");
+    const divider = page.getByRole("separator", { name: "Resize sidebar" });
+    for (let count = 0; count < 3; count += 1) await divider.press("ArrowLeft");
+    await expect(divider).toHaveAttribute("aria-valuenow", "200");
+    const list = (await page.locator(".project-list").boundingBox())!;
+    // Three digits are the widest that a person is likely to select.
+    await close.locator("span").first().evaluate(node => { node.childNodes[1]!.nodeValue = "150"; });
+    for (const part of [close.locator("span").first(), close.locator("kbd"), clear]) {
+      const box = (await part.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(list.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width);
+    }
+    await shot("narrow-150");
+    await close.locator("span").first().evaluate(node => { node.childNodes[1]!.nodeValue = "5"; });
+    await shot("narrow");
+    for (let count = 0; count < 3; count += 1) await divider.press("ArrowRight");
+    await toggle("Plan the search");
+    await expect(close).toHaveAccessibleName("Close 2 sessions");
+  });
+
+  await test.step("typing, copying and the menu of a session keep their C", async () => {
+    await octave.message.fill("");
+    await page.keyboard.type("cc");
+    await expect(octave.message).toHaveValue("cc");
+    await octave.message.fill("");
+    await row("Compare the exports").focus();
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("Shift+c");
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await row("Plan the search").hover();
+    await row("Plan the search").locator("..").locator(":scope > .session-more").click();
+    await page.keyboard.press("c");
+    const single = page.getByRole("dialog", { name: "Close discussion" });
+    await expect(single).toContainText("Plan the search");
+    await expect(confirmation).toHaveCount(0);
+    await single.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect(close).toHaveAccessibleName("Close 2 sessions");
+  });
+
+  await test.step("held or pressed again, it asks once, and Cancel keeps the selection", async () => {
+    await row("Compare the exports").focus();
+    await hold();
+    await expect(confirmation.getByRole("heading")).toHaveText("Close 2 selected sessions?");
+    await hold();
+    await expect(page.locator("dialog")).toHaveCount(1);
+    await expect(confirmation.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await shot("confirmation");
+    expect(await openTitles()).toEqual(before);
+    await expect(shown).toHaveAttribute("aria-current", "true");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await expect(pressed).toHaveCount(2);
+    await expect(close).toHaveAccessibleName("Close 2 sessions");
+    expect(await openTitles()).toEqual(before);
+  });
+
+  await test.step("pressed while the sessions close, it starts nothing, and running work stays open", async () => {
+    await toggle("Plan the search");
+    const handle = await octave.app.evaluateHandle(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get("octave:command");
+      const held = { asked: [] as string[], release: () => {} };
+      const released = new Promise<void>(resolve => { held.release = resolve; });
+      handlers.set("octave:command", async (event: unknown, input: { type: string; discussionId: string }) => {
+        if (input.type === "discussion.close") {
+          held.asked.push(input.discussionId);
+          await released;
+        }
+        return original(event, input);
+      });
+      return held;
+    });
+    await page.keyboard.press("c");
+    await expect(confirmation).toContainText("1 running child session will stay open.");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(close).toBeDisabled();
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await hold();
+    await expect(page.locator("dialog")).toHaveCount(0);
+    await shot("closing");
+    await handle.evaluate(held => held.release());
+    await expect(page.locator(".close-notice")).toContainText("Still running and left open: Rank the results");
+    await expect(close).toHaveCount(0);
+    await expect.poll(openTitles).toEqual(["Agent diagnostics", "Passenger types", "Rank the results"]);
+    const asked = await handle.evaluate(held => held.asked);
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(asked).toHaveLength(4);
+  });
+  await octave.quit();
+});
+
+test("C does nothing while the close button is disabled", async ({ lab }) => {
+  const octave = await lab.open("close-key-stopped");
+  const { page } = octave;
+  for (const title of ["Agent diagnostics", "Passenger types"]) await octave.row("Octave", title).click({ modifiers: ["ControlOrMeta"] });
+  const close = page.locator(".close-selected");
+  await expect(close).toBeEnabled();
+  await octave.app.evaluate(({ app }) => void process.kill(app.getAppMetrics().find(({ name }) => name === "Octave Core")!.pid, "SIGKILL"));
+  await expect(close).toBeDisabled();
+  await octave.row("Octave", "Agent diagnostics").focus();
+  await page.keyboard.press("c");
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await page.screenshot({ path: "test-reports/screenshots/close-key-disabled.png", animations: "disabled" });
+  await octave.quit();
+});
+
 test("bulk close counts 95 idle children, reviews them and leaves 5 running", async ({ lab }) => {
   const families = Array.from({ length: 50 }, (_, index) => ({
     title: `Topic ${index + 1}`,
@@ -2116,7 +2257,7 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   expectNear(closing, open);
   await expect(page.locator("dialog")).toHaveCount(0);
   expect(await openTitles()).toEqual(before);
-  await expect(page.locator(".close-selected")).toHaveText("Close 150 sessions");
+  await expect(page.locator(".close-selected")).toHaveAccessibleName("Close 150 sessions");
 
   await page.locator(".close-selected").click();
   await expect(total).toHaveText(/^Close 145 sessions/);
@@ -2183,10 +2324,10 @@ test("a brainstorm is selected, counted and deselected with its implementation s
 
   await toggle("Search");
   for (const title of search) await expect(row(title)).toHaveAttribute("aria-pressed", "true");
-  await expect(close).toHaveText("Close 3 sessions");
+  await expect(close).toHaveAccessibleName("Close 3 sessions");
   await octave.screenshot("family-selected");
   await row("Search").locator("..").locator(".session-toggle").click();
-  await expect(close).toHaveText("Close 3 sessions");
+  await expect(close).toHaveAccessibleName("Close 3 sessions");
   await octave.screenshot("family-selected-collapsed");
   await row("Search").locator("..").locator(".session-toggle").click();
 
@@ -2200,7 +2341,7 @@ test("a brainstorm is selected, counted and deselected with its implementation s
   await toggle("Search one");
   await expect(pressed).toHaveCount(1);
   await toggle("Search");
-  await expect(close).toHaveText("Close 3 sessions");
+  await expect(close).toHaveAccessibleName("Close 3 sessions");
   await close.click();
   await expect(confirmation.getByRole("heading")).toHaveText("Close 3 selected sessions?");
   await expect(confirmation.getByRole("checkbox", { name: "Include 2 child sessions" })).toBeChecked();
@@ -2344,7 +2485,7 @@ test("selected sessions move together", async ({ lab }) => {
 
   for (const title of ["Bravo", "Delta", "Foxtrot", "Echo one"]) await toggle(title);
   await octave.row("OES", "Other one").click({ modifiers: ["ControlOrMeta"] });
-  await expect(close).toHaveText("Close 7 sessions");
+  await expect(close).toHaveAccessibleName("Close 7 sessions");
   const opened = page.locator('.discussion[aria-current="true"]');
   const openedTitles = await opened.allTextContents();
 
@@ -2367,7 +2508,7 @@ test("selected sessions move together", async ({ lab }) => {
     await page.mouse.up();
     await expect(roots).toHaveText([...without(group), ...group]);
     expect(await pressedTitles()).toEqual(selection);
-    await expect(close).toHaveText("Close 7 sessions");
+    await expect(close).toHaveAccessibleName("Close 7 sessions");
     await expect(item("Bravo").locator(".sessions .title")).toHaveCount(2);
     await expect(item("Echo").locator(".sessions .title")).toHaveText(["Echo one"]);
     await expect(rows(octave, "OES")).toHaveText(other);

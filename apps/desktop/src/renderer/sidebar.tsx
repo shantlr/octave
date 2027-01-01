@@ -36,6 +36,8 @@ interface SidebarProps {
   /** The project on screen, when it is not the one of the selected discussion. */
   projectId: string | undefined;
   coreStopped: boolean;
+  /** The expanded Studio lies over it. */
+  covered: boolean;
   onSelect: (discussionId: string) => void;
   shownBrief: ShownBrief | undefined;
   onBrief: (brief: ShownBrief) => void;
@@ -50,7 +52,7 @@ interface SidebarProps {
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, covered, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
     const { projects, discussions, repositories, sidebarOrders, catalog, quotas } = workspace;
@@ -93,7 +95,7 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
   } });
   const notes = useSessionNotes(coreStopped);
   const folders = useFolderOpener();
-  const selection = useSessionSelection(discussions, parents, coreStopped, closed);
+  const selection = useSessionSelection(discussions, parents, coreStopped, covered, closed);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
