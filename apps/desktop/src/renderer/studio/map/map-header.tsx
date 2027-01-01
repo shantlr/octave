@@ -16,6 +16,7 @@ interface MapHeaderProps extends Omit<ScreenProps, "base"> {
   /** Why nothing can be decided about it now. */
   blocked: string;
   items: ReviewItem[];
+  questions: React.ReactNode;
   isReviewing: boolean;
   /** Whether Cmd+Enter belongs to the button here. */
   hasSendKey: boolean;
@@ -30,7 +31,7 @@ interface MapHeaderProps extends Omit<ScreenProps, "base"> {
 const distances: [Level, string][] = [["far", "Feature"], ["mid", "Screens"], ["near", "Detail"]];
 
 /** It is about the focused screen, and about the whole feature without one. */
-export function MapHeader({ discussionId, designs, control, waiting, disabled, screen, version, blocked, items, isReviewing, hasSendKey, store, onReview, onApprove, onAside, onDistance, onHandoff }: MapHeaderProps) {
+export function MapHeader({ discussionId, designs, control, waiting, disabled, screen, version, blocked, items, questions, isReviewing, hasSendKey, store, onReview, onApprove, onAside, onDistance, onHandoff }: MapHeaderProps) {
   const tip = useId();
   const isCommenting = control.comments.isOn(discussionId) && !disabled;
   const isApproved = version !== undefined && designs.approvedIds.has(version.id);
@@ -55,13 +56,14 @@ export function MapHeader({ discussionId, designs, control, waiting, disabled, s
       </button>
       <div className="comment-tip" role="tooltip" id={tip}>Click an element. Click again to deselect. Drag to draw freehand. Click empty space to say what’s missing there. <kbd>Esc</kbd> Cancel or exit.</div>
       {!screen && <Distance store={store} onDistance={onDistance} />}
-      <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} shortcut={hasSendKey} />
+      {!isReviewing && <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} shortcut={hasSendKey} />}
       <ExpandButton discussionId={discussionId} control={control} />
       <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
         <Button type="button" disabled={disabled} onClick={() => control.ask(discussionId, { type: "directions" })}>Ask for three directions</Button>
         <button type="button" disabled={disabled} onClick={() => control.startPaste(discussionId)}>Paste HTML…</button>
         <button type="button" onClick={onHandoff}>Handoff preview · {designs.approved.length} of {designs.screens.length}</button>
       </Menu>
+      {questions}
       <CloseButton discussionId={discussionId} control={control} />
     </header>
   );

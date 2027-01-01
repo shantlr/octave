@@ -14,6 +14,8 @@ import { pastedHtml } from "./fenced-html.ts";
 import { Preview } from "./preview.tsx";
 import { CloseButton, ExpandButton, type ScreenProps } from "./studio-parts.tsx";
 import { ConversationButton, SendWaiting } from "./wide-tools.tsx";
+import { useQuestions, changeCount } from "./questions.tsx";
+import { reviewItems } from "./map/review-items.ts";
 import { mapOf } from "./map/map-model.ts";
 import { MapView } from "./map/map-view.tsx";
 import { designsOf, hasMap, lookAt } from "./studio-state.ts";
@@ -78,7 +80,14 @@ export function Studio({ discussion: { id }, control, coreStopped }: StudioProps
   );
 
   return (
-    <RightPane ref={pane} className="studio" data-wide={view.isWide || undefined} label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDown={ignoreHeldEnter}>
+    <RightPane ref={pane} className="studio" data-wide={view.isWide || undefined} label="Design Studio" resizeLabel="Resize Design Studio" initialWidth={control.paneWidth ?? workspace.designs.paneWidth} limits={studioWidths} onWidth={control.savePaneWidth} onClose={() => control.close(id)} onKeyDownCapture={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || control.comments.isOn(id) || pane.current?.querySelector(":popover-open")) return;
+      const button = pane.current?.querySelector<HTMLButtonElement>(".questions[aria-expanded=true]:not([hidden] *)");
+      if (!button) return;
+      event.stopPropagation();
+      event.preventDefault();
+      button.click();
+    }} onKeyDown={ignoreHeldEnter}>
       {(screen === "map" || (hadMap.current && base)) && <MapView {...shared} comments={workspace.designComments} isHidden={screen !== "map"} wantsFocus={mapWantsFocus} onSend={sendDraft}>{screen === "map" && notices}</MapView>}
       {screen === "paste" ? <Paste {...shared} pasted={view.pasted ?? ""} /> : screen === "map" ? null : !base ? <Start {...shared} /> : <Revision {...shared} revision={base} comments={workspace.designComments} onMap={hadMap.current || !isAlone ? backToMap : undefined} onSend={sendDraft} />}
       {screen !== "map" && notices}
@@ -93,14 +102,17 @@ function ignoreHeldEnter(event: KeyboardEvent) {
 
 function Start(props: ScreenProps) {
   const { discussionId, control, disabled } = props;
+  const questions = useQuestions(discussionId, control, disabled);
   return (
     <>
       <header>
         <ConversationButton discussionId={discussionId} control={control} />
         <h2>Design Studio</h2>
-        <SendWaiting {...props} />
+        {!questions.open && <SendWaiting {...props} />}
+        {questions.trigger()}
         <CloseButton discussionId={discussionId} control={control} />
       </header>
+      <div className="question-area">
       <div className="studio-start">
         <p>Ask the agent of this discussion for a mockup, or paste HTML that you have. No repository is needed.</p>
         <Button type="button" className="primary" disabled={disabled} onClick={() => control.ask(discussionId, { type: "mockup" })}>
@@ -113,6 +125,8 @@ function Start(props: ScreenProps) {
           Paste HTML
         </button>
         <small>A request goes into your message, and you send it. Workspace designs appear here automatically.</small>
+      </div>
+      {questions.panel()}
       </div>
     </>
   );
@@ -129,6 +143,10 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
   const isApproved = designs.approvedIds.has(revision.id);
   const group = designs.screens.find(s => s.options.includes(revision))!;
   const replaces = group.approved;
+  const questions = useQuestions(discussionId, control, disabled);
+  const view = control.view(discussionId);
+  const items = reviewItems(mapOf(designs, view), designs, view);
+  const item = items.find(each => each.screenId === group.id);
   const onAside = (isSetAside: boolean) => isSetAside && onMap && control.showAside(revision, group.id);
   // The number before it is what everyone expects, so only another parent is worth a word.
   const isUnusual = parent && (parent.directionId !== revision.directionId || parent.number !== revision.number - 1);
@@ -146,7 +164,7 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
           <Icon name="comment" /> <span>Comment</span>
         </button>
         <div className="comment-tip" role="tooltip" id={commentTip}>Click an element. Click again to deselect. Drag to draw freehand. <kbd>↑</kbd> <kbd>↓</kbd> Select parent or child. <kbd>Esc</kbd> Cancel or exit.</div>
-        <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} />
+        {!questions.open && <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} />}
         <ExpandButton discussionId={discussionId} control={control} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <Button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && control.branch(revision)}>Branch {label}</Button>
@@ -189,8 +207,11 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
           {/* The button names what it does, so this says what is. Always there, so that screen readers notice a change. */}
           <span role="status" id={approvalState}>{label} is {isApproved ? "approved" : "not approved"}</span>
         </div>
+        {questions.trigger(changeCount(items), item ? () => control.reviewScreen(discussionId, group.id) : undefined)}
         <CloseButton discussionId={discussionId} control={control} />
       </header>
+      <div className="question-area">
+      <div className="question-preview">
       <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport={control.viewport} phone={control.phone} isReadable={isCommenting} layer={(view) => (
         <>
           <CommentLayer key={`comments ${revision.id}`} {...view} revision={revision} comments={comments} control={control.comments} disabled={disabled} onSend={onSend} />
@@ -216,6 +237,9 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
         }}
       </Preview>
       <VersionTabs designs={designs} revision={revision} control={control} />
+      </div>
+      {questions.panel({ discussionId, screenId: group.id, revision })}
+      </div>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { isWholeScreen, marksOf, questionPaneSizes, targetName, wholeScreen, type DesignComment, type DesignRevision, type MapSpot, type OutlineBox } from "@octave/contracts";
+import { isWholeScreen, marksOf, targetName, wholeScreen, type DesignComment, type DesignRevision, type MapSpot, type OutlineBox } from "@octave/contracts";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useShortcuts } from "../../ui/keys.ts";
 import { CommentLayer, NoteEditor, type FrameView } from "../comment-layer.tsx";
@@ -16,7 +16,8 @@ import { mapOf, versionsOf, type MapModel, type MapScreen } from "./map-model.ts
 import { usePicture } from "./pictures.ts";
 import { QuestionDividers } from "./question-dividers.tsx";
 import { ReviewPanel } from "./review-panel.tsx";
-import { pageOf, wordsOf } from "./review-items.ts";
+import { useQuestions, changeCount } from "../questions.tsx";
+import { firstQuestion, pageOf, wordsOf } from "./review-items.ts";
 import { FlowName, ScreenNode, type MapActions, type NodePin, type NodeTour } from "./screen-node.tsx";
 import { useReview } from "./use-review.ts";
 import type { NotePlace } from "./use-stop-notes.ts";
@@ -429,6 +430,16 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
 
   const isWide = control.isWide(discussionId);
   const isPaneOpen = tour !== undefined && !tour.isFolded;
+  const questions = useQuestions(discussionId, control, disabled, isPaneOpen, isHidden);
+  const target = firstQuestion(items, new Set(view.skipped)) ?? items[0];
+  const openReview = () => {
+    if (tour && (focusedScreen || !target)) return review.fold(false);
+    review.start(focusedScreen?.id ?? target?.screenId);
+  };
+  const fold = () => {
+    review.fold(true);
+    questions.close();
+  };
   const questionPane = { ...designs.questionPane, ...control.questionPane };
   const tourNode = (screen: MapScreen): NodeTour | undefined => {
     if (!isAtStop || !tour || stopScreen !== screen) return undefined;
@@ -454,8 +465,9 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
       <MapHeader
         discussionId={discussionId} designs={designs} control={control} waiting={unsent} disabled={disabled}
         hasSendKey={!isHidden && !isPaneOpen}
-        screen={focusedScreen} version={current} blocked={blocked} items={items} isReviewing={tour !== undefined} store={store}
-        onReview={() => review.start(focusedScreen?.id)}
+        screen={focusedScreen} version={current} blocked={blocked} items={items} isReviewing={questions.open}
+        questions={questions.trigger(review.points ? review.points.told.length + review.points.untold.length + review.points.more : changeCount(items), tour || target ? openReview : undefined, fold)} store={store}
+        onReview={() => { questions.close(); review.start(focusedScreen?.id); }}
         onApprove={(revision) => {
           const isApproved = designs.approvedIds.has(revision.id);
           if (isApproved) return control.organize(revision, "remove");
@@ -473,7 +485,7 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
         onHandoff={() => setIsPreviewing(true)}
       />
       {view.after && <p className="review-end" role="status">{view.after}</p>}
-      <div ref={area} className="map-area" data-folded={tour?.isFolded || undefined} style={{ "--question-width": `${questionPane.width ?? questionPaneSizes.width.initial}px`, ...(questionPane.height !== undefined && { "--question-height": `${questionPane.height}px` }) } as CSSProperties}>
+      <div ref={area} className="map-area" style={{ "--question-width": `${questionPane.width ?? 326}px` } as CSSProperties}>
         <div ref={pane} className="map" role="region" aria-label="Map of the feature" tabIndex={-1} data-panning={isPanning || undefined} {...panProps} onFocus={revealFocused}>
           <div ref={world} className="world" data-touring={isAtStop || undefined} style={size ? undefined : { visibility: "hidden" }}>
             <svg width="1" height="1" aria-hidden>
@@ -525,13 +537,14 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
           <ZoomControls store={store} onFit={() => showFlow(undefined)} onZoom={zoom} />
           {children}
         </div>
-        {isPaneOpen && size && <QuestionDividers area={area} saved={questionPane} onSize={control.saveQuestionPane} />}
-        {tour && review.item && stopScreen && (
-          <ReviewPanel
+        {questions.open && size && <QuestionDividers area={area} saved={questionPane} onSize={control.saveQuestionPane} />}
+        {questions.panel(focusedScreen && (current && !focusedScreen.planned ? { discussionId, screenId: focusedScreen.id, revision: current } : noteFor(focusedScreen)))}
+        {isPaneOpen && tour && review.item && stopScreen && (
+          <ReviewPanel id={questions.id}
             tour={tour} model={model} designs={designs} screen={stopScreen} item={review.item} fresh={review.fresh} points={review.points} parts={view} said={said} disabled={disabled}
             note={stopNote && control.notes.textOf(stopNote)}
             onSend={isWide && unsent.count > 0 ? () => control.send(discussionId) : undefined} hasSendKey={!isHidden}
-            actions={{ fold: review.fold, close: review.close, go: review.go, next: review.next, look: review.look, mark: review.toggleMark, answer: review.answer, pick: review.pick, write: (text) => {
+            actions={{ close: () => { review.close(); questions.close(); }, go: review.go, next: review.next, look: review.look, mark: review.toggleMark, answer: review.answer, pick: review.pick, write: (text) => {
               // Found again, because nothing had a place yet when the Studio opened with this stop.
               const place = noteFor(stopScreen);
               if (place) control.notes.write(place, text);

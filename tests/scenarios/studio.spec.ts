@@ -45,6 +45,8 @@ const width = (octave: Instance, selector: string) => octave.page.locator(select
 const page = (title: string, body = "", head = "") => `<!doctype html><html><head><title>${title}</title>${head}</head><body><h1>${title}</h1>${body}</body></html>`;
 
 async function pictureOfMap(octave: Instance, name: string) {
+  const questions = studio(octave).locator(".questions[aria-expanded=true]:visible");
+  if (await questions.count()) await questions.click();
   await inStudio(octave, "Fit all").click();
   await mapDrawn(octave);
   await octave.screenshot(name);
@@ -610,6 +612,8 @@ test("the approved version has a check in the header and on its tab, and both fo
     await expect(state).toBeFocused();
     await expect.poll(shownLabel).toEqual(["Remove approval"]);
     await octave.screenshot("91a-approved-focus");
+    await window.keyboard.press("Tab");
+    await expect(inStudio(octave, /^Questions/)).toBeFocused();
     await window.keyboard.press("Tab");
     await expect(inStudio(octave, "Close Design Studio")).toBeFocused();
     await expect.poll(shownLabel).toEqual(["Approved"]);
@@ -1216,4 +1220,23 @@ test("Escape in a mockup without scripts closes the Studio, after a selection of
     await octave.screenshot(`static-escape-after-${width}`);
   });
   await octave.quit();
+});
+
+test("Questions accepts a general note before the first mockup", async ({ lab }) => {
+  const octave = await lab.open("general-note");
+  await openDiagnostics(octave);
+  const draft = await octave.message.inputValue();
+  await toggle(octave).click();
+  await inStudio(octave, "Questions").press("Enter");
+  await expect(studio(octave)).toContainText("No open questions");
+  const note = studio(octave).getByLabel("General note to this discussion");
+  await note.fill("Use short labels");
+  await note.press("Escape");
+  await expect(inStudio(octave, "Questions")).toBeFocused();
+  await octave.page.keyboard.press("q");
+  await expect(note).toHaveValue("Use short labels");
+  await studio(octave).screenshot({ path: "test-reports/screenshots/questions-start.png", animations: "disabled" });
+  await note.press("Control+Enter");
+  await expect(note).toHaveValue("");
+  await expect(octave.message).toHaveValue(draft);
 });

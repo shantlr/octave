@@ -7,7 +7,7 @@ import { askInDraft, type Ask } from "./ask.ts";
 import type { CameraMemory } from "./map/map-camera.ts";
 import { mapOf, versionsOf } from "./map/map-model.ts";
 import { firstQuestion, leftOut, pageOf, replyLines, replyText, reviewItems, type ReplyLine, type ReplyParts, type ReviewItem } from "./map/review-items.ts";
-import { useStopNotes } from "./map/use-stop-notes.ts";
+import { useStopNotes, type NotePlace } from "./map/use-stop-notes.ts";
 import { useDesignComments } from "./use-design-comments.ts";
 import { useTweaks } from "./use-tweaks.ts";
 import { explainRejection, explainSteer } from "../agent-choice.tsx";
@@ -41,6 +41,7 @@ export interface Tour {
 }
 
 export interface StudioView extends Look, ReplyParts {
+  generalNote?: string | undefined;
   focus?: Focus | undefined;
   flow?: string | undefined;
   /** By screen, the version that was set aside and is open at full size. */
@@ -389,6 +390,10 @@ export function useStudio({ panes, active }: StudioOptions) {
       show(discussionId, { screen: "map" });
       setWanted({ discussionId, screenId });
     },
+    reviewScreen: (discussionId: string, screenId: string) => {
+      change(discussionId, { screen: "map" });
+      setWanted({ discussionId, screenId, opensWith: "question" });
+    },
     showMap: (discussionId: string) => change(discussionId, { screen: "map" }),
     update,
     wanted,
@@ -403,6 +408,31 @@ export function useStudio({ panes, active }: StudioOptions) {
     /** Where each discussion looked at its map, until the window reloads. */
     cameras,
     notes,
+    sendNote: async (discussionId: string, place?: NotePlace) => {
+      if (isSending.current) return;
+      const thread = viewId(discussionId);
+      const words = viewsNow.current[thread]?.generalNote;
+      isSending.current = true;
+      const failed = "Nothing was sent. Your note is here to try again.";
+      try {
+        if (place) {
+          const comment = await notes.saveOne(place);
+          if (!comment || !await sendComment(thread, comment.id)) return problem(discussionId, failed);
+        } else {
+          if (!words?.trim()) return;
+          const receiver = receiverIn(await window.octave.getWorkspace(), thread);
+          if (!receiver) return problem(discussionId, "Choose a model in the conversation first.");
+          const failure = await receiver.deliver(`general ${thread}`, words.trim(), { text: "", returned: words, commentIds: [] });
+          if (failure) return problem(discussionId, failure);
+          update(discussionId, (now) => now.generalNote === words ? { generalNote: undefined } : {});
+        }
+        update(discussionId, () => ({ notice: undefined }));
+      } catch {
+        problem(discussionId, failed);
+      } finally {
+        isSending.current = false;
+      }
+    },
     organize: (revision: DesignRevision, operation: string, target = "") =>
       once(async () => {
         const result = await window.octave.designs.organize(revision.id, operation, target).catch(() => undefined);

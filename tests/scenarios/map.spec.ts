@@ -112,6 +112,7 @@ test("the map shows every screen once in its flows, also those without a page", 
       await paneSettled(octave.page);
       for (const isClose of [false, true]) {
         if (isClose) {
+          if (await panel(octave).isVisible()) await inStudio(octave, /^Questions/).click();
           await inStudio(octave, "Fit all").click();
           await node(octave, "Octies").getByRole("button", { name: "Octies", exact: true }).click();
         }
@@ -130,7 +131,7 @@ test("the map shows every screen once in its flows, also those without a page", 
   });
 
   await test.step("names never lie on a screen or on each other, however far away", async () => {
-    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await expect(panel(octave)).toHaveCount(0);
     for (const factor of [0, 1, 1, 1, 1, 1, 1, 1, 1]) {
       if (factor) await inStudio(octave, "Zoom in").click();
       await octave.page.waitForTimeout(60);
@@ -146,12 +147,12 @@ test("the map shows every screen once in its flows, also those without a page", 
   });
 });
 
-test("moving close to a screen brings one line about it, and nothing counts as reviewed", async ({ lab }) => {
+test("moving close to a screen keeps Questions in the header, and nothing counts as reviewed", async ({ lab }) => {
   const { octave } = await withChanges(lab, "line");
   const before = await news(octave);
   await inStudio(octave, "Fit all").click();
   await node(octave, "Template").getByRole("button", { name: "Template", exact: true }).click();
-  await expect(panel(octave)).toHaveText(/Template · \d+ changes · 1 question/);
+  await expect(panel(octave)).toHaveCount(0);
   await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Template");
 
   await test.step("the page on the map takes clicks and keeps what was done in it", async () => {
@@ -178,14 +179,15 @@ test("moving close to a screen brings one line about it, and nothing counts as r
     await expect(panel(octave)).toHaveCount(0);
   });
 
-  await test.step("the line opens to the whole review, folds again and closes with the screen still there", async () => {
+  await test.step("Questions opens to the whole review, folds again and closes with the screen still there", async () => {
     await inStudio(octave, "Fit all").click();
     await node(octave, "Template").getByRole("button", { name: "Template", exact: true }).click();
-    await panel(octave).getByRole("button", { name: /Template/ }).click();
+    await inStudio(octave, /^Questions/).click();
     await expect(panel(octave).getByRole("heading", { level: 3 })).toHaveText("Template · The schedule is a week you click");
-    await panel(octave).getByRole("button", { name: "Show only one line" }).click();
-    await expect(panel(octave).getByRole("heading")).toHaveCount(0);
-    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await inStudio(octave, /^Questions/).click();
+    await expect(panel(octave)).toHaveCount(0);
+    await inStudio(octave, /^Questions/).click();
+    await panel(octave).getByRole("button", { name: "Close questions" }).click();
     await expect(panel(octave)).toHaveCount(0);
     await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Template");
   });
@@ -248,7 +250,7 @@ test("a review goes from screen to screen, and its answers and notes go out as o
   await test.step("a passed stop is reviewed, and the rest stays new when someone leaves", async () => {
     await panel(octave).getByRole("button", { name: "Next: Project setup →" }).click();
     await expect.poll(() => news(octave)).toEqual(["List of sources", "One sentence"]);
-    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await panel(octave).getByRole("button", { name: "Close questions" }).click();
     await expect(inStudio(octave, "Show me what changed · 2 screens")).toBeVisible();
     await inStudio(octave, "Show me what changed · 2 screens").click();
     await panel(octave).getByRole("button", { name: /Go on with F1/ }).click();
@@ -351,6 +353,10 @@ async function inSmallWindow(octave: Instance, name: string, width = 760) {
 }
 /** One press, and the Studio is gone. */
 async function leave(octave: Instance) {
+  if (await studio(octave).locator('.questions[aria-expanded=true]:visible').count()) {
+    await octave.page.keyboard.press("Escape");
+    await expect(studio(octave).locator('.questions[aria-expanded=true]:visible')).toHaveCount(0);
+  }
   await octave.page.keyboard.press("Escape");
   await expect(studio(octave)).toHaveCount(0);
 }
@@ -394,11 +400,12 @@ test("the Studio opens with the first open question, and a mockup from the conve
   const unseen = await news(octave);
 
   await test.step("folded or closed, it stays that way until the Studio opens again", async () => {
-    await panel(octave).getByRole("button", { name: "Show only one line" }).click();
+    await inStudio(octave, /^Questions/).click();
     await node(octave, "Template").getByRole("button", { name: "Open Template in focused mode" }).click();
     await inStudio(octave, "← Map").click();
-    await expect(panel(octave).getByRole("heading")).toHaveCount(0);
-    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await expect(panel(octave)).toHaveCount(0);
+    await inStudio(octave, /^Questions/).click();
+    await panel(octave).getByRole("button", { name: "Close questions" }).click();
     await expect(panel(octave)).toHaveCount(0);
     await still(octave);
     await expect(panel(octave)).toHaveCount(0);
@@ -457,7 +464,7 @@ test("the Studio opens with the first open question, and a mockup from the conve
   });
 });
 
-test("one Escape closes the Studio from any step, and what lies on top goes first", async ({ lab }) => {
+test("Escape closes Questions before Studio, and what lies on top goes first", async ({ lab }) => {
   const { octave } = await withChanges(lab, "escape");
   const { keyboard } = octave.page;
   const open = async () => {
@@ -472,19 +479,21 @@ test("one Escape closes the Studio from any step, and what lies on top goes firs
       await expect(node(octave, "Template").locator(".mark[data-shown]")).toHaveCount(1);
     }],
     ["a note that is being written", async () => panel(octave).getByRole("textbox", { name: "Note" }).fill("Start on Sunday")],
-    ["a folded pane", async () => panel(octave).getByRole("button", { name: "Show only one line" }).click()],
+    ["a folded pane", async () => inStudio(octave, /^Questions/).click()],
     ["a focused screen", async () => {
+      await panel(octave).getByRole("button", { name: "Close questions" }).click();
       await inStudio(octave, "Fit all").click();
-      await panel(octave).getByRole("button", { name: "Close review" }).click();
       await node(octave, "Report").getByRole("button", { name: "Report", exact: true }).click();
       await expect(studio(octave).getByRole("heading", { level: 2 })).toHaveText("Report");
     }],
     ["a chosen flow", async () => {
+      await inStudio(octave, /^Questions/).click();
       await inStudio(octave, "Fit all").click();
       await map(octave).getByRole("button", { name: "Watch a run", exact: true }).click();
       await expect(node(octave, "Template")).toHaveAttribute("data-off", "true");
     }],
     ["a single mockup", async () => {
+      await inStudio(octave, /^Questions/).click();
       await node(octave, "Template").getByRole("button", { name: "Open Template in focused mode" }).click();
       await expect(inStudio(octave, "← Map")).toHaveAttribute("title", "Back to the same place on the map (V)");
       await keyboard.press("v");
@@ -588,13 +597,13 @@ test("one key expands the Studio, brings the conversation back and opens it expa
     // Writing goes on where it was.
     await expect(note).toBeFocused();
     await keyboard.type("day");
-    await expect(send(octave).locator("b")).toHaveText("2");
+    await expect(send(octave)).toHaveCount(0);
     await keyboard.press(expandKeys);
     await isBeside();
     await expect(stop(octave)).toHaveText(/^Template/);
     await expect(note).toHaveValue("Start on Sunday");
     await expect(octave.page.locator(".composer")).toContainText("1 comment");
-    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await panel(octave).getByRole("button", { name: "Close questions" }).click();
     await inStudio(octave, "Fit all").click();
     await node(octave, "Report").getByRole("button", { name: "Report", exact: true }).click();
     await still(octave);
@@ -696,11 +705,11 @@ test("the expanded Studio sends what waits by itself, and leads back to the conv
     await octave.screenshot("map-10-wide-question");
   });
 
-  await test.step("both Send buttons are there once something waits, and the header has its number", async () => {
+  await test.step("Send is in the pane until folded", async () => {
     await panel(octave).getByRole("button", { name: /No, only the template/ }).click();
-    await expect(send(octave).locator("b")).toHaveText("1");
+    await expect(send(octave)).toHaveCount(0);
     await panel(octave).getByRole("textbox", { name: "Note" }).fill("Start on Sunday");
-    await expect(send(octave).locator("b")).toHaveText("2");
+    await expect(send(octave)).toHaveCount(0);
     await expect(panel(octave).getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await octave.screenshot("map-10b-wide-waiting");
     const row = async () => new Set(await panel(octave).locator("footer button").evaluateAll((buttons) => buttons.map((one) => Math.round(one.getBoundingClientRect().top)))).size;
@@ -709,11 +718,12 @@ test("the expanded Studio sends what waits by itself, and leads back to the conv
     await expect(node(octave, "Template")).toBeInViewport();
     await expect(panel(octave).getByRole("button", { name: "Send", exact: true })).toBeInViewport({ ratio: 1 });
     await resize(octave, 1500, 918);
-    await panel(octave).getByRole("button", { name: "Show only one line" }).click();
+    await inStudio(octave, /^Questions/).click();
     await expect(send(octave).locator("b")).toHaveText("2");
-    await expect(panel(octave).getByRole("button", { name: /Template · Answered · 3 changes/ })).toBeVisible();
+    await expect(panel(octave)).toHaveCount(0);
     await octave.screenshot("map-10c-wide-folded");
-    await panel(octave).getByRole("button", { name: "Close review" }).click();
+    await inStudio(octave, /^Questions/).click();
+    await panel(octave).getByRole("button", { name: "Close questions" }).click();
     await expect(send(octave).locator("b")).toHaveText("2");
     await node(octave, "Report").getByRole("button", { name: "Open Report in focused mode" }).dispatchEvent("click", { detail: 1 });
     await expect(send(octave).locator("b")).toHaveText("2");
@@ -811,7 +821,7 @@ test("the expanded Studio sends what waits by itself, and leads back to the conv
   });
 });
 
-test("the question pane can be resized beside the map and beneath it, and keeps its size", async ({ lab }) => {
+test("the question pane can be resized beside the map and overlays a narrow map", async ({ lab }) => {
   const { octave } = await withChanges(lab, "resized");
   const { mouse, keyboard } = octave.page;
   const divider = studio(octave).getByRole("separator", { name: "Resize question pane" });
@@ -828,47 +838,43 @@ test("the question pane can be resized beside the map and beneath it, and keeps 
   };
   await inStudio(octave, "Show me what changed · 4 screens").click();
 
-  await test.step("beneath the map, that is its height", async () => {
-    await expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+  await test.step("a narrow map keeps its entire width", async () => {
+    await expect(divider).toBeHidden();
+    await still(octave);
     const before = await box();
-    await drag(0, -80);
-    await expect.poll(async () => Math.round((await box()).height)).toBe(Math.round(before.height) + 80);
-    await divider.focus();
-    await keyboard.press("ArrowDown");
-    await expect.poll(async () => Math.round((await box()).height)).toBe(Math.round(before.height) + 64);
-    await drag(0, -900);
-    await expect.poll(async () => Math.round((await map(octave).boundingBox())!.height)).toBeGreaterThanOrEqual(168);
-    await drag(0, 900);
-    await expect.poll(async () => Math.round((await box()).height)).toBe(170);
-    await drag(0, -90);
-    await octave.screenshot("map-15-resized-below");
+    expect(before.width).toBe(326);
+    expect((await map(octave).boundingBox())!.x + (await map(octave).boundingBox())!.width).toBeCloseTo(before.x + before.width, 0);
+    await studio(octave).screenshot({ path: "test-reports/screenshots/questions-narrow.png", animations: "disabled" });
   });
 
   await test.step("beside it, that is its width", async () => {
     await inStudio(octave, "Expand Studio").click();
     await expect(divider).toHaveAttribute("aria-orientation", "vertical");
-    expect(Math.round((await box()).width)).toBe(380);
+    expect(Math.round((await box()).width)).toBe(326);
+    await mouse.move(0, 0);
+    await still(octave);
+    await studio(octave).screenshot({ path: "test-reports/screenshots/questions-wide.png", animations: "disabled" });
     await drag(-120, 0);
-    await expect.poll(async () => Math.round((await box()).width)).toBe(500);
+    await expect.poll(async () => Math.round((await box()).width)).toBe(446);
     await divider.focus();
     await keyboard.press("ArrowRight");
-    await expect.poll(async () => Math.round((await box()).width)).toBe(484);
+    await expect.poll(async () => Math.round((await box()).width)).toBe(430);
     await still(octave);
     await octave.screenshot("map-16-resized-beside");
   });
 
-  await test.step("the next screen, the next visit and the next start have both sizes", async () => {
+  await test.step("the next screen, the next visit and the next start keep the width", async () => {
     await panel(octave).getByRole("button", { name: "Next: Template →" }).click();
-    expect(Math.round((await box()).width)).toBe(484);
+    expect(Math.round((await box()).width)).toBe(430);
     await leave(octave);
     await pane(octave).click();
-    await expect.poll(async () => Math.round((await box()).width)).toBe(484);
+    await expect.poll(async () => Math.round((await box()).width)).toBe(430);
     await octave.page.reload();
     await octave.row("Octave", "Agent diagnostics").click();
     await pane(octave).click();
-    await expect.poll(async () => Math.round((await box()).height)).toBe(260);
+    await expect.poll(async () => Math.round((await box()).width)).toBe(326);
     await inStudio(octave, "Expand Studio").click();
-    await expect.poll(async () => Math.round((await box()).width)).toBe(484);
+    await expect.poll(async () => Math.round((await box()).width)).toBe(430);
   });
 
   await test.step("in a small window, both stay usable", async () => {
@@ -877,11 +883,11 @@ test("the question pane can be resized beside the map and beneath it, and keeps 
     await expect.poll(async () => Math.round((await map(octave).boundingBox())!.width)).toBeGreaterThanOrEqual(319);
     await octave.screenshot("map-17-small-beside");
     await resize(octave, 760, 520);
-    await expect(divider).toHaveAttribute("aria-orientation", "horizontal");
+    await expect(divider).toBeVisible();
     expect((await map(octave).boundingBox())!.height).toBeGreaterThan(150);
     expect((await box()).height).toBeGreaterThan(150);
     await expect(panel(octave).getByRole("button", { name: /^Next/ })).toBeInViewport({ ratio: 1 });
-    await octave.screenshot("map-18-small-below");
+    await octave.screenshot("map-18-small-beside");
   });
 });
 
@@ -998,7 +1004,7 @@ test("the conversation leads to its screen on the map, and new changes leave the
     await expect.poll(async () => (await workspace(octave)).designs.approvals.length).toBe(1);
     await expect(inStudio(octave, "Set aside")).toBeDisabled();
     await expect(node(octave, "Project setup").locator(".card[data-revision]")).toHaveCount(2);
-    await expect(inStudio(octave, "Show me what changed · 4 screens")).toHaveCount(0);
+    await expect(inStudio(octave, /^Questions/)).toHaveAttribute("aria-expanded", "false");
   });
 
   await test.step("what was set aside is small beneath its screen, and the conversation opens it in full", async () => {
@@ -1075,4 +1081,64 @@ test("phone screens keep their shape, and long words above them stay in view and
     const cards = await map(octave).locator(".card").evaluateAll((all) => all.map((card) => (card as any).getBoundingClientRect().toJSON() as { left: number; right: number; bottom: number; top: number }));
     for (const [index, cap] of caps.entries()) for (const other of [...caps.slice(index + 1), ...cards]) expect(cap.right <= other.left + 1 || other.right <= cap.left + 1 || cap.bottom <= other.top + 1 || other.bottom <= cap.top + 1, `${level} ${index}`).toBe(true);
   }
+});
+
+test("Questions opens the first question before changes and keeps general and screen notes separate", async ({ lab }) => {
+  const { octave, folder } = await openMap(lab, "quick-notes");
+  await reviewAll(octave);
+  await inStudio(octave, "Fit all").click();
+  const questions = inStudio(octave, /^Questions/);
+  await questions.press("Enter");
+  const general = studio(octave).getByLabel("General note to this discussion");
+  await general.fill("Check the labels");
+  await general.press("Escape");
+  await expect(questions).toBeFocused();
+  await node(octave, "Report").getByRole("button", { name: "Report", exact: true }).click();
+  await questions.click();
+  const note = studio(octave).getByLabel("Screen note");
+  await expect(note).toHaveValue("");
+  await note.fill("Shorten the report");
+  await note.press("Escape");
+  await node(octave, "Report").getByRole("button", { name: "Open Report in focused mode" }).click();
+  await questions.click();
+  await expect(note).toHaveValue("Shorten the report");
+  await studio(octave).screenshot({ path: "test-reports/screenshots/questions-preview.png", animations: "disabled" });
+  await note.press("Escape");
+  await inStudio(octave, "← Map").click();
+  await inStudio(octave, "Fit all").click();
+  await questions.click();
+  await expect(general).toHaveValue("Check the labels");
+  await studio(octave).screenshot({ path: "test-reports/screenshots/questions-general.png", animations: "disabled" });
+  const fail = await delayNextComment(octave, "message.submit");
+  await general.press("Meta+Enter");
+  await expect.poll(() => octave.app.evaluate(() => "failSave" in globalThis)).toBe(true);
+  await fail();
+  await expect(studio(octave).getByRole("alert")).toBeVisible();
+  await questions.click();
+  await questions.click();
+  await expect(general).toHaveValue("Check the labels");
+  await general.press("Meta+Enter");
+  await expect.poll(() => lastMessage(octave)).toBe("Check the labels");
+  await expect(general).toHaveValue("");
+  await octave.finishLatest(4);
+  await questions.click();
+  await node(octave, "Report").getByRole("button", { name: "Report", exact: true }).click();
+  await questions.click();
+  await expect(note).toHaveValue("Shorten the report");
+  await note.press("Control+Enter");
+  await expect.poll(() => lastMessage(octave)).toContain("Shorten the report");
+  expect(await lastMessage(octave)).toContain("Report");
+  await expect(note).toHaveValue("");
+  await octave.finishLatest(4);
+  await questions.click();
+  await inStudio(octave, "Fit all").click();
+  await reply(octave, folder, changedPages, plannedScreens, "Change the schedule");
+  await questions.click();
+  await expect(stop(octave)).toHaveText(/^Template/);
+  await still(octave);
+  await studio(octave).screenshot({ path: "test-reports/screenshots/questions-pending.png", animations: "disabled" });
+  await inStudio(octave, "Expand Studio").click();
+  await octave.page.mouse.move(0, 0);
+  await still(octave);
+  await studio(octave).screenshot({ path: "test-reports/screenshots/questions-expanded.png", animations: "disabled" });
 });

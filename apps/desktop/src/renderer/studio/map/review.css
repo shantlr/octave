@@ -1,17 +1,6 @@
-/* A review beneath the map, or beside it where there is room. Whatever someone chose, the map keeps some of a small window. The numbers are in question-dividers.tsx as well. */
-.review-panel { flex: none; height: var(--question-height, 50%); min-height: min(170px, 50%); max-height: max(50%, 100% - 170px); display: flex; flex-direction: column; background: var(--paper); }
-.review-panel[data-folded] { height: auto; min-height: 0; flex-direction: row; align-items: center; gap: 6px; padding: 7px 14px; border-top: 1px solid var(--line); }
-.review-scroll { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px; }
-.map-area > .divider[aria-orientation="vertical"] { display: none; }
-.map-area > .divider[aria-orientation="horizontal"] { width: auto; height: 1px; cursor: row-resize; }
-.map-area > .divider[aria-orientation="horizontal"]::before { inset: -1px 0; }
-.map-area > .divider[aria-orientation="horizontal"]::after { inset: -5px 0; }
+.review-scroll { flex: 1; min-height: 0; overflow: auto; padding: 18px; }
 /* A page on the map would take the pointer away from the divider. */
 .map-area:has(> .divider:active) iframe { pointer-events: none; }
-.review-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; text-align: left; font-size: 13px; }
-.review-line:hover { background: var(--bubble); }
-.review-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.review-line em { flex: none; margin-left: auto; font-style: normal; font-weight: 600; color: var(--accent); }
 /* Always within reach, however far someone has scrolled. */
 .review-close { position: sticky; top: 0; z-index: 3; float: right; display: flex; gap: 2px; margin: -3px -4px 0 4px; border-radius: 8px; background: var(--paper); }
 .review-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
@@ -52,15 +41,59 @@
 /* The tooltip has the keys, and the three buttons fit in one row. */
 .review-panel footer kbd { display: none; }
 
-/* Beside the screen, which then gets the whole height. One line stays beneath it. */
-@container map (min-width: 900px) {
-  .map-area:not([data-folded]) { flex-direction: row; }
-  .review-panel:not([data-folded]) { width: var(--question-width); min-width: 300px; max-width: calc(100% - 320px); height: auto; max-height: none; }
-  .review-scroll { padding: 22px; }
-  .map-area > .divider[aria-orientation="vertical"] { display: block; }
-  .map-area > .divider[aria-orientation="horizontal"] { display: none; }
-  .review-top nav { flex-basis: 100%; }
-}
 @media (prefers-reduced-motion: reduce) {
   .world :is(.node > *, .version > *, .link, .way, .lane) { transition: none; }
 }
+
+.studio header .questions { display: flex; align-items: center; gap: 9px; font: 550 13px system-ui; padding: 8px 10px; border-radius: 7px; color: #21223b; margin-left: auto; }
+.questions svg { color: #5843b8; }
+.questions:hover { background: #efeff8; }
+.questions span { font-size: 12px; color: #5644ae; background: #f0effa; padding: 3px 7px; border-radius: 6px; }
+.studio header .questions { height: 36px; }
+.studio .map-header { min-height: 53px; padding-block: 8px; }
+.studio header .questions[aria-expanded=true] { background: #eeebfc; color: #4937aa; }
+.studio header .questions[aria-expanded=true] span { background: white; }
+.studio > header:has(.questions) { flex-wrap: wrap; height: auto; min-height: 54px; padding-block: 7px; }
+.studio .map-header .questions { order: 0; }
+.studio .map-area, .question-area { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: row; overflow: hidden; container: questions / inline-size; }
+.question-preview { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.review-panel { flex: none; width: var(--question-width, 326px); max-width: calc(100% - 320px); display: flex; flex-direction: column; background: white; color: #21223b; font: 13px system-ui; }
+.question-area .review-panel { border-left: 1px solid #dedfe9; }
+.quick-note { padding: 18px; overflow: auto; }
+.question-title { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #dedfe9; overflow-wrap: anywhere; }
+.question-title button { font-size: 18px; padding: 8px; }
+.quick-note h3 { font-size: 1.17em; font-weight: 700; padding: 18px 0 32px; border-bottom: 1px solid #dedfe9; }
+.studio .quick-note footer { margin-top: auto; padding: 0; border: 0; gap: 6px; }
+.quick-note footer input { flex: 1; font-size: 13px; padding: 8px; margin: 0; }
+.studio .quick-note footer button { background: #5946bd; color: white; font: inherit; padding: 8px; border-radius: 7px; }
+.quick-note footer button:disabled { opacity: .45; }
+@container questions (max-width: 720px) {
+  .map-area > .divider { display: none; }
+  .review-panel { position: absolute; inset: 0 0 0 auto; z-index: 20; width: min(326px,94%); max-width: none; border-left: 1px solid #dedfe9; box-shadow: -6px 0 24px #23234512; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .review-panel { animation: questions-enter .16s ease-out; }
+  @keyframes questions-enter { from { transform: translateX(100%); } }
+}
+
+@container map (max-width: 980px) {
+  .map-header:has(.map-review) :is(.map-review, .map-distance, .map-decisions, .comment-toggle, .send-waiting) { order: 1; }
+  .studio .map-header:has(.map-review)::before { content: ""; flex-basis: 100%; order: 1; }
+  .studio .map-header { row-gap: 3px; }
+}
+@container map (max-width: 660px) {
+  .map-header :is(.map-decisions, .comment-toggle, .send-waiting) { order: 1; }
+  .studio .map-header::before { content: ""; flex-basis: 100%; order: 1; }
+}
+@container map (max-width: 520px) {
+  .map-header > :not(h2, .questions, :last-child) { order: 1; }
+  .studio .map-header h2 { flex-basis: 0; }
+}
+.studio .map-area .comment-layer:has(.comment-note) { z-index: 25; }
+.review-panel footer button { padding-inline: 8px; }
+
+.review-scroll .question-title { padding-block: 10px 18px; }
+.review-scroll .review-part[aria-label="Question"] { padding-bottom: 18px; border-bottom: 1px solid #dedfe9; }
+.review-panel footer input { margin-top: 0; font-size: 13px; }
+.studio .review-panel:not(.quick-note) footer { padding-inline: 18px; }
+.review-scroll h3 { font-size: 15px; }

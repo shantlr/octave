@@ -202,3 +202,11 @@
 .waiting-list button:hover:enabled { background: var(--bubble); }
 .waiting-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .waiting-list svg { flex: none; color: var(--accent); }
+
+/* Keep Questions and Close together when the preview tools need another line. */
+@container studio (min-width: 381px) and (max-width: 850px) {
+  .studio > header:has(.approval-state) > :not(h2, .map-back, .talk-button, .questions, :last-child) { order: 1; }
+  .studio > header:has(.approval-state)::before { content: ""; flex-basis: 100%; order: 1; }
+  .studio > header:has(.approval-state) { row-gap: 3px; }
+  .studio > header:has(.approval-state) .approval-state { margin-left: auto; }
+}

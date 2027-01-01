@@ -29,7 +29,7 @@ export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
   const latest = useRef(written);
   const waiting = useRef(new Map<string, { place: NotePlace; timer: number }>());
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const keyOf = ({ discussionId, screenId }: Pick<NotePlace, "discussionId" | "screenId">) => `${threadOf(discussionId)} ${screenId}`;
+  const keyOf = ({ discussionId, screenId, revision }: NotePlace) => `${threadOf(discussionId)} ${screenId} ${revision.id}`;
   const put = (key: string, words: string | undefined) => {
     latest.current = { ...latest.current, [key]: words };
     setWritten(latest.current);
@@ -37,7 +37,7 @@ export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
   const saved = (place: NotePlace, all = comments) => all?.find((comment) => comment.discussionId === threadOf(place.discussionId) && isNoteOf(place, comment));
 
   const save = async (place: NotePlace, thread: string) => {
-    const key = `${thread} ${place.screenId}`;
+    const key = keyOf(place);
     const words = latest.current[key];
     if (words === undefined) return true;
     const existing = useWorkspaceStore.getState().workspace?.designComments.find((comment) => comment.discussionId === thread && isNoteOf(place, comment));
@@ -67,6 +67,10 @@ export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
   };
 
   return {
+    saveOne: async (place: NotePlace) => {
+      if (!await run(keyOf(place))) return;
+      return saved(place, useWorkspaceStore.getState().workspace?.designComments);
+    },
     textOf: (place: NotePlace) => written[keyOf(place)] ?? saved(place)?.text ?? "",
     write: (place: NotePlace, words: string) => {
       const key = keyOf(place);
