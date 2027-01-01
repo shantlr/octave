@@ -94,12 +94,36 @@ The Docker checks play the agents on this Mac, below the real adapters in the co
 
 `tools/record-claude.ts` and `tools/record-codex.ts` test real agents on a runner in a disposable container. Both need a sign-in in the browser, so only a person can run them live: `--live --smoke`, `--live --decision` with a correction during the reply, or `--live --workflow`. Use `--rehearse` with the same option first.
 
+### Temporary files
+
+Electron keeps its temporary folder in the profile. Agents, their commands and setup commands get the one of the system, the same as in a terminal. It is whatever `TMPDIR` says when Octave starts.
+
+Each run of `pnpm test`, `pnpm test:e2e`, `pnpm baseline`, a `measure:` script or a `live` script makes a private folder in there before it starts anything else. Use `node tools/disposable.ts <script>` to give another script the same.
+
+| What | Where | Until |
+| --- | --- | --- |
+| Profiles, fixtures, worktrees, Playwright artifacts and browser profiles, and all that uses `TMPDIR` | `octave-run-<random>` in the temporary folder | The run ends |
+| The socket that Chromium makes for each Electron | `/tmp/octave-run-<random>`, because its path has to be short and Chromium does not read `TMPDIR` | The run ends |
+| Sockets of stand-in agents | `/tmp/octave-fixture-<random>` | The fixture ends, or the run |
+| Folders that an agent must not be able to write to without a question | `live-worktrees` beside the development profiles, or `node_modules` | The run ends |
+| Compiled test files of Playwright | `apps/desktop/out/test-transforms` | The checkout goes, or there are more than 128 MB |
+| Reports, times and screenshots, and the logs of `pnpm live:all` in `live-<run>` | `test-reports` | The checkout goes |
+
+A small helper process removes the private folders, also when the run was killed. It first gives the programs of the run 5.5 seconds to notice, then looks up to five times within 15 seconds whether something still uses the folders, and then ends. It removes a folder only when its device, its number and a secret in it are those of this run. Links are removed, and never what they lead to.
+
+What it cannot be sure about stays. So does the folder of a fixture that did not end in order, which is worth a look. Both have a record in `test-reports/recovery`. The next run of the checkout tries each record once more, and `pnpm test:leftovers` does that at any time and lists what is kept for a look. Delete that by hand afterwards. Nothing ever searches a temporary folder for old files, so what older versions left there is yours to delete.
+
+Use `trackedFolder` from `tools/run-folders.ts` for a folder that cannot be below `TMPDIR`. The run then removes it as well.
+
+All tests together need about 24 MB of compiled files, so the limit is rarely reached. Only the end of a run removes the oldest ones, and only when no other run of the checkout uses them. Otherwise the last of these runs does it. Playwright compiles again what is missing.
+
 For changes to agent behavior, choose the relevant real agents as described in [AGENTS.md](../AGENTS.md). `pnpm live` and the `live:` scripts use your subscription. Together they may use 50 million tokens in 24 hours, in any number of tests, at most three at the same time, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
 
     pnpm live <claude-code|codex> <scenario> --purpose "why"   # one agent without a window, --save records it
     pnpm live:desktop                                          # four short messages in a hidden Octave
     pnpm live:steering                                         # three replies, with a message in the middle of each
     pnpm live:runner                                           # both agents with the program and settings of a remote runner, on this Mac
+    pnpm live:temporary                                        # which temporary folder the commands of both agents get, supports --rehearse
     pnpm live:runner-permissions                               # what both agents ask there, and what they say about a denial, supports --rehearse
     pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
     pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, and Claude Code uses the web, `--only web` does that part, supports --rehearse

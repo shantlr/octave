@@ -624,7 +624,6 @@ function run(launch: Launch, paths: ProfilePaths) {
         ...(launch.memory && { memory: launch.memory }),
       },
       {
-        temporaryFolder: paths.tmp,
         onProgress: (stage, step) => launchWatch?.progress(stage, step),
         onEvent: receive,
         onExit: () => {

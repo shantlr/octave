@@ -15,6 +15,7 @@ import { startAgent } from "../src/launch.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { providers, type Provider } from "../src/providers.ts";
 import { Session } from "../src/session.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { forget, settle } from "./agents.ts";
 
 /**
@@ -113,7 +114,7 @@ if (wanted.some((word) => !backendIds.some((id) => id === word))) throw new Erro
 // Codex may always write to temporary folders, so a repository there would prove nothing.
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const fixture = createFixture(parent);
+const fixture = createFixture(trackedFolder(parent, "fixture-"));
 const { repository, root } = fixture;
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(repository, "config", name, value);
 makeDirty(repository);

@@ -16,10 +16,10 @@ export class CoreProcess {
   #nextId = 0;
   #isRunning = true;
 
-  constructor(settings: CoreSettings, options: { temporaryFolder: string; onProgress: (stage: StartupStage, step: number) => void; onEvent: (event: WorkspaceEvent) => void; onExit: () => void }) {
+  constructor(settings: CoreSettings, options: { onProgress: (stage: StartupStage, step: number) => void; onEvent: (event: WorkspaceEvent) => void; onExit: () => void }) {
     this.#child = utilityProcess.fork(join(import.meta.dirname, "core.js"), [], {
       serviceName: "Octave Core",
-      env: { ...process.env, TMPDIR: options.temporaryFolder },
+      // With the environment of Octave as it is. The agents inherit it, so their commands share the temporary folder of the system. That of the profile is for Electron.
       // node:sqlite still announces itself as experimental on each start.
       execArgv: ["--disable-warning=ExperimentalWarning"],
     });

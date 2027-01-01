@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { parseCLI } from "vitest/node";
+import { release, type Cleanup } from "../tests/support/lifetime.ts";
 import { useDeveloperGit } from "./developer-git.ts";
+import { startPrivateRun } from "./private-run.ts";
 import { acquireTestLock } from "./test-lock.ts";
 import { reportSleep } from "./test-sleep.ts";
 
@@ -12,10 +14,6 @@ export function runKind(args: string[]) {
 
 export default async function setup() {
   const kind = runKind(process.argv.slice(2));
-  if (kind === "fast") {
-    const start = Date.now();
-    return () => reportSleep(start);
-  }
   const full = kind === "full";
 
   // Fail before starting workers when the sandbox blocks process inspection.
@@ -29,17 +27,18 @@ export default async function setup() {
     }
   }
 
-  const release = full ? await acquireTestLock("unit") : undefined;
-  const start = Date.now();
+  const steps: Cleanup[] = [];
   try {
-    const restore = useDeveloperGit();
-    return () => {
-      release?.();
-      restore?.();
-      reportSleep(start);
-    };
+    if (full) steps.push(await acquireTestLock("unit"));
+    const start = Date.now();
+    const run = await startPrivateRun();
+    steps.push(run.finish);
+    // Vitest starts its workers after this, with the environment of this process.
+    Object.assign(process.env, run.env);
+    if (kind !== "fast") steps.push(useDeveloperGit() ?? (() => {}));
+    steps.push(() => reportSleep(start));
   } catch (error) {
-    release?.();
-    throw error;
+    await release(steps, [error]);
   }
+  return () => release(steps);
 }

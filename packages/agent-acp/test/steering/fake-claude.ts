@@ -36,6 +36,7 @@ export class FakeClaude {
   argv: string[] = [];
   /** Where it works. */
   folder = "";
+  temporary: string | undefined;
   /** What it may do without asking. */
   mode: unknown;
   refuseModeChange = false;
@@ -68,6 +69,7 @@ export class FakeClaude {
     this.#program = program;
     this.argv = argv;
     this.folder = program.cwd;
+    this.temporary = program.temporary;
     const valueOf = (name: string) => argv.find((argument) => argument.startsWith(`${name}=`))?.split("=")[1] ?? (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
     this.mode = valueOf("--permission-mode");
     this.resumed = valueOf("--resume");

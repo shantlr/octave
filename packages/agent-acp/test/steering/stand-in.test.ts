@@ -1,10 +1,11 @@
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { connect, Server } from "node:net";
 import { join } from "node:path";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import * as lifetime from "../../../../tests/support/lifetime.ts";
 import * as adapters from "../../src/adapter.ts";
+import { trackedFolder } from "../../../../tools/run-folders.ts";
 import { start } from "./stand-in.ts";
 
 afterEach(() => {
@@ -34,7 +35,7 @@ async function identify(path: string) {
 }
 
 test.each(["a".repeat(110), "界".repeat(37)])("overlapping stand-ins have independent sockets (case %#)", async (prefix) => {
-  const root = mkdtempSync("/tmp/steer-");
+  const root = trackedFolder("/tmp", "steer-");
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const common = join(root, prefix);
   mkdirSync(common);

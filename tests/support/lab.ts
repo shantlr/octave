@@ -14,6 +14,7 @@ import type { AgentControl, AgentStats } from "../../apps/desktop/src/core/proto
 import type { AgentAccess, Launch, UpdateSource } from "../../apps/desktop/src/main/launch.ts";
 import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
 import { launchEnvironment, newId } from "../../tools/launch.ts";
+import { keepEvidence } from "../../tools/run-folders.ts";
 import { holdBuild } from "../../tools/test-build.ts";
 import { expectGone, isAlive, listeners, processTree, stillListening } from "./processes.ts";
 import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
@@ -31,6 +32,8 @@ interface LaunchOptions {
   /** Octave creates its database itself, through all migrations, as at its first start on a computer. */
   createsDatabase?: boolean;
   home?: string;
+  /** Takes the place of the temporary folder of the system. */
+  temporary?: string;
   scenario?: ScenarioName;
   build?: string;
   kind?: ProfileKind;
@@ -222,7 +225,7 @@ export class Lab {
   async open(profileId: string, options: LaunchOptions = {}) {
     const launch = this.settings(profileId, options);
     if (!options.createsDatabase) this.#giveDatabase(launch);
-    const app = await _electron.launch({ timeout: startTimeout, executablePath: this.run.electron, args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
+    const app = await _electron.launch({ timeout: startTimeout, executablePath: this.run.electron, args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }), ...(options.temporary && { TMPDIR: options.temporary }) } }).catch((error: unknown) => {
       // Playwright has ended the process by now. The report still needs what it logged.
       const { profile, launchId, scenario } = launch;
       this.observed.push({ profileId: profile.id, launchId, scenario, isRunning: () => false, diagnostics: () => readDiagnostics(join(profile.root, "logs")) });
@@ -260,6 +263,17 @@ export class Lab {
   }
 
   async close() {
+    try {
+      await this.#stop();
+    } catch (error) {
+      // The run removes its own folder at the end, and must not take this with it.
+      keepEvidence(this.root, "a program of this test did not end in order");
+      throw error;
+    }
+    rmSync(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+
+  async #stop() {
     const directories = new Set(this.instances.map(({ launch }) => join(launch.profile.root, "data", "runners")));
     await release([
       ...this.instances.map((instance) => () => instance.kill()),
@@ -278,7 +292,6 @@ export class Lab {
         await expect.poll(() => files.filter((file) => existsSync(file) && !isLeft(file)), { timeout: 10000 }).toEqual([]);
       }),
     ]);
-    rmSync(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 

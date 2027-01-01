@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { buildDesktop } from "./build.ts";
 import { desktopRoot, repositoryRoot } from "./launch.ts";
-import { tryLock } from "./test-lock.ts";
+import { holdLock, tryLock } from "./test-lock.ts";
 
 /**
  * Builds for Electron and live tests. A finished build is used again until something that goes into it has changed. Only runs of
@@ -82,24 +82,11 @@ const hasPackages = (root: string, { packages }: Manifest) => Object.entries(pac
 const builds = (folder: string) => readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => join(folder, name));
 const useLock = (path: string) => `${path}.db`;
 
-/** A lock that nobody refers to would be collected, and opened by that. */
-const held = new Set<() => void>();
-
-/** Keeps a build from being removed until the end of this process, or until it is released. SQLite lets go of it even when the process is killed. */
+/** Keeps a build from being removed until the end of this process, or until it is released. */
 export function holdBuild(path: string) {
-  // Another run that asks whether the build is in use is in the way for a moment.
-  for (let count = 0; count < 40; count += 1) {
-    const close = tryLock(useLock(path), "e2e");
-    if (close) {
-      held.add(close);
-      return () => {
-        held.delete(close);
-        close();
-      };
-    }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-  }
-  throw new Error("This build is being removed");
+  const release = holdLock(useLock(path));
+  if (!release) throw new Error("This build is being removed");
+  return release;
 }
 
 /** Undefined when a file changed meanwhile, also when it is back to what it was. Then nobody knows what the build contains. */

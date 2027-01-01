@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { defaultDelivery, emptyBrief, type AgentSelection, type Implementation, type OctaveBridge } from "@octave/contracts";
@@ -2201,6 +2201,71 @@ test("reopening an active implementation keeps its checkout until the runner rel
   expect(next.folder).toBe(claude.folder);
   expect(next.resumed).toBe(claude.sessionId);
   await again.quit();
+});
+
+test("agents work with the temporary folder of the system, and a run goes on after its disposable files are gone", async ({ lab, agents }) => {
+  // The long name is what a person has in the profile of the installed app.
+  const temporary = join(lab.root, "the temporary folder of the system");
+  mkdirSync(temporary);
+  const before = await open(lab, agents, "temporary", createApp(lab));
+  await before.quit();
+  const launch = { scenario: "busy-workspace", agents: agents.access, temporary } as const;
+  let octave = await lab.open("temporary", launch);
+  const { root } = octave.launch.profile;
+  // Electron keeps its own. Its socket goes where the path is short, and with the run.
+  expect(await octave.app.evaluate(({ app }) => app.getPath("temp"))).toBe(join(root, "tmp"));
+  if (process.platform === "darwin") expect(readlinkSync(join(root, "user-data", "SingletonSocket")).startsWith(`${process.env["MAC_CHROMIUM_TMPDIR"]}/`)).toBe(true);
+
+  await octave.row("Octave", "Agent diagnostics").click();
+  for (const [agent, text] of [[claudeCode, "Ask Claude"], [codexAgent, "Ask Codex"]] as const) {
+    await octave.page.evaluate(([discussion, choice]) => (globalThis as unknown as Window).octave.chooseAgent(discussion, choice), [fixtureIds.diagnostics, agent] as const);
+    await octave.message.fill(text);
+    await octave.message.press("ControlOrMeta+Enter");
+    const played = agent === claudeCode ? await agents.claude(text) : await agents.codex(text);
+    expect(played.temporary).toBe(temporary);
+    await button(octave, "Stop").click();
+    await expect(button(octave, "Stop")).toBeHidden();
+  }
+
+  // The discussion still has Codex.
+  await openQuickFix(octave, "Check the rounding");
+  await setUp(octave, `printenv TMPDIR > '${join(lab.root, "setup.txt")}'`);
+  await start(octave);
+  const codex = await agents.codex((await implementationOf(octave, "Check the rounding")).scope.markdown);
+  expect(codex.temporary).toBe(temporary);
+  expect(readFileSync(join(lab.root, "setup.txt"), "utf8").trim()).toBe(temporary);
+  await button(octave, "Stop").click();
+  await expect(button(octave, "Stop")).toBeHidden();
+
+  await octave.row("Octave", "Agent diagnostics").click();
+  await octave.page.evaluate(([discussion, choice]) => (globalThis as unknown as Window).octave.chooseAgent(discussion, choice), [fixtureIds.diagnostics, claudeCode] as const);
+  await openQuickFix(octave, "Check the currency");
+  await start(octave);
+  const claude = await agents.claude((await implementationOf(octave, "Check the currency")).scope.markdown);
+  expect(claude.temporary).toBe(temporary);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  const finish = claude.startReply("Checking");
+  await expect(octave.reply.last()).toHaveText("Checking");
+  await octave.app.close();
+  // As macOS does after some days, and a person who cleans up.
+  for (const path of [temporary, join(root, "tmp")]) rmSync(path, { recursive: true });
+  mkdirSync(temporary);
+  finish(" the price.");
+
+  octave = await lab.open("temporary", launch);
+  await row(octave, "Check the currency").click();
+  await expect(octave.reply.last()).toHaveText("Checking the price.");
+  await expect(issue(octave)).toHaveCount(0);
+  claude.result([first], 100);
+  claude.idle();
+  await expect(button(octave, "Stop")).toBeHidden();
+  await octave.message.fill("Check tax too");
+  await octave.message.press("ControlOrMeta+Enter");
+  const next = await agents.claude("Check tax too");
+  expect([next.folder, next.resumed, next.temporary]).toEqual([claude.folder, claude.sessionId, temporary]);
+  await octave.quit();
 });
 
 test("Stop reaches a runner while the agent is silent about a permission mode change", async ({ lab, agents }) => {

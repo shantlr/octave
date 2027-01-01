@@ -14,6 +14,9 @@ import { Repository } from "./repository.ts";
 import type { ReviewStore } from "./store.ts";
 import type { Turns } from "../turns/turns.ts";
 
+/** Agents worked with the `tmp` folder of the profile before they got that of the system, and older messages still name it. */
+const isTemporary = (path: string) => path.startsWith(`${tmpdir()}/`) || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\/|\/Octave(?: Development\/profiles)?\/[^/]+\/tmp\//.test(path);
+
 /** Repositories that are kept ready for the next look. */
 const maxOpen = 8;
 
@@ -126,7 +129,7 @@ export class Review {
       if (!absolute) return content;
       // Outside the project, only the content decides. Anything but an image stays unread by the window.
       content = await localImage(full);
-      if (content.type === "absent" && (full.startsWith(tmpdir() + "/") || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\//.test(full))) {
+      if (content.type === "absent" && isTemporary(full)) {
         return { type: "temporary-missing" };
       }
     }

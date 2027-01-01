@@ -25,6 +25,26 @@ export function tryLock(path: string, kind: "unit" | "e2e") {
   }
 }
 
+/** A lock that nobody refers to would be collected, and opened by that. */
+const held = new Set<() => void>();
+
+/** Shares a lock until it is given back or the process ends. SQLite lets go of it even when the process is killed. */
+export function holdLock(path: string) {
+  // Another run that asks whether it is in use is in the way for a moment.
+  for (let count = 0; count < 40; count += 1) {
+    const close = tryLock(path, "e2e");
+    if (close) {
+      held.add(close);
+      return () => {
+        held.delete(close);
+        close();
+      };
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  }
+  return undefined;
+}
+
 // Serialize only ticket allocation and admission. Keep the original run lock
 // for compatibility with checkouts that haven't picked up the queue yet.
 function inQueue<T>(folder: string, work: () => T) {

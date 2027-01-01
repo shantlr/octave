@@ -6,6 +6,7 @@ import type { AgentConnection, AgentMessage } from "@octave/core";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { AcpConnector } from "../src/connector.ts";
 import { readDenials } from "../src/sandbox-denials.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { scriptedClaude, type ToolUse } from "./scripted-claude.ts";
 import { scriptedCodex, type CommandUse } from "./scripted-codex.ts";
 import { messageLog, run } from "./support.ts";
@@ -28,7 +29,7 @@ describe.runIf(process.platform === "darwin").each(places)("$backendId in $kind"
     root = realpathSync(mkdtempSync(join(tmpdir(), "octave-recovery-")));
     workspace = join(root, "workspace");
     // Codex may write everywhere in the temporary folder, and Claude Code only in its workspace.
-    outside = realpathSync(mkdtempSync(join(import.meta.dirname, "../../../node_modules/.recovery-")));
+    outside = trackedFolder(join(import.meta.dirname, "../../../node_modules"), ".recovery-");
     for (const path of [join(root, "home"), workspace]) mkdirSync(path);
     execFileSync("git", ["init", "-q", workspace]);
     providerSessionId = null;

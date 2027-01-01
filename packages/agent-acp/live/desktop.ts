@@ -9,7 +9,7 @@ import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { readDiagnostics } from "../../../tests/support/report.ts";
 import { chooseAgent as chooseIn } from "../../../tests/support/select.ts";
-import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
+import { electronPath, launchEnvironment, newId, repositoryRoot } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
@@ -121,7 +121,7 @@ try {
   });
   expect("stopping keeps the text so far", fourth.run.status === "cancelled" && fourth.reply.length >= 100);
   await page.getByText("Stopped. What arrived until then is kept.").waitFor();
-  await page.screenshot({ path: "/tmp/octave-live-desktop.png" });
+  await page.screenshot({ path: join(repositoryRoot, "test-reports", "screenshots", "live-desktop.png") });
   collect();
   await app.close();
   await wait(500);

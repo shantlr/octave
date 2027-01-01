@@ -1,12 +1,13 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { foldersInUse, keepEvidence, trackedFolder } from "../../tools/run-folders.ts";
 
 // The helper creates its own directory. No path supplied over IPC is ever removed.
 if (!process.send) throw Error("Expected an IPC channel");
-const root = realpathSync(mkdtempSync(join(process.argv[2] === "sockets" ? "/tmp" : tmpdir(), "octave-fixture-")));
+// The run knows it too, for the case that this helper is killed as well.
+const root = trackedFolder(process.argv[2] === "sockets" ? "/tmp" : tmpdir(), "octave-fixture-");
 const original = lstatSync(root);
 let action: unknown;
 process.on("message", (message) => {
@@ -15,6 +16,7 @@ process.on("message", (message) => {
 });
 process.once("disconnect", async () => {
   if (action === "retain") {
+    keepEvidence(root, "its fixture did not end in order");
     console.error(`Fixture cleanup incomplete. Retained ${root}`);
     return;
   }
@@ -23,8 +25,10 @@ process.once("disconnect", async () => {
     await delay(5500);
     const label = process.argv[3];
     if (label) await removeDockerFixtures(label);
-    const check = spawnSync("/usr/sbin/lsof", ["-nP", "-Fp", "+D", root], { encoding: "utf8", timeout: 2500 });
-    if (check.status !== 1 || check.stdout || check.stderr) {
+    // The run around it can end during the wait, after the same check.
+    if (!lstatSync(root, { throwIfNoEntry: false })) return;
+    if (foldersInUse([root])?.length !== 0) {
+      keepEvidence(root, "something may still use it after its worker was killed");
       console.error(`Cannot confirm that the fixture is unused. Retained ${root}`);
       process.exitCode = 1;
       return;

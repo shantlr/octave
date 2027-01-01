@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
@@ -12,6 +12,7 @@ import { readDiagnostics } from "../../../tests/support/report.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { FakeClaude } from "../test/steering/fake-claude.ts";
 import type { FakeCodex } from "../test/steering/fake-codex.ts";
 import type { BackendId } from "../src/events.ts";
@@ -41,7 +42,7 @@ const samples = [
 
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const root = realpathSync(mkdtempSync(join(parent, "squash-")));
+const root = trackedFolder(parent, "squash-");
 const chosen = selections.filter(({ backendId }) => !values.only || backendId.startsWith(values.only));
 // Each agent has its own, because a merge of one would make the approval of the other one stale.
 const repositories = chosen.flatMap((selection) => samples.map((sample) => {

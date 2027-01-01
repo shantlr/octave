@@ -38,7 +38,7 @@ export function writeReport(run: TestRun, info: Pick<TestInfo, "title" | "file" 
   const folder = join(run.reports, `${scenario}-${info.testId.slice(-8)}`);
   mkdirSync(folder, { recursive: true });
   const file = join(folder, "report.json");
-  writeFileSync(file, sanitizePaths(JSON.stringify(report, null, 2)));
+  writeFileSync(file, sanitizePaths(JSON.stringify(report, null, 2), run.root));
   return file;
 }
 
@@ -47,9 +47,11 @@ function failedLine(stack = "", file: string) {
   return `${relative(repositoryRoot, file)}:${line ?? "unknown"}`;
 }
 
-function sanitizePaths(text: string) {
+function sanitizePaths(text: string, root: string) {
   const known: [string, string][] = [
     [repositoryRoot, "<repository>"],
+    // The profiles are beside the temporary folder of the run.
+    [root, "<temporary>"],
     [realpathSync(tmpdir()), "<temporary>"],
     [tmpdir(), "<temporary>"],
     [homedir(), "<home>"],

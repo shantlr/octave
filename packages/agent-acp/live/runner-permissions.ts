@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -13,6 +13,7 @@ import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import type { FakeClaude } from "../test/steering/fake-claude.ts";
 import type { FakeCodex } from "../test/steering/fake-codex.ts";
 import { run as sampleRun } from "../test/support.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { forget, settle } from "./agents.ts";
 
 // What both agents ask on a runner, and what they make of the answer. The program and the settings are those of a runner, on this Mac
@@ -39,7 +40,7 @@ async function check(backendId: BackendId) {
   const runner = await aRunner({ kind: "implementation", isLive: !values.rehearse });
   // The sandbox of Codex may write in the temporary folders, so this is somewhere else.
   mkdirSync(reports, { recursive: true });
-  const outside = mkdtempSync(join(reports, "outside-"));
+  const outside = trackedFolder(reports, "outside-");
   const { project } = runner;
   const inProject = (command: string) => execFileSync("/bin/sh", ["-c", command], { cwd: project, encoding: "utf8" });
   const isThere = (name: string) => existsSync(join(outside, name));

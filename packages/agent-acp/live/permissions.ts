@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { methods } from "@agentclientprotocol/sdk/experimental/v2/unstable";
@@ -12,6 +12,7 @@ import { startAgent } from "../src/launch.ts";
 import { readDenials } from "../src/sandbox-denials.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { fakeAdapter, type FakeTurn } from "../test/support.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { forget, settle } from "./agents.ts";
 
 /** What a person is asked, and whether the agent asks by itself when its sandbox stops it. Every turn resumes the one before. */
@@ -30,7 +31,7 @@ interface Step {
 
 async function check(backendId: BackendId, kind: Kind) {
   // Codex may write everywhere in the temporary folder, so that would stop nothing.
-  const root = realpathSync(mkdtempSync(join(import.meta.dirname, "../../../node_modules/.permissions-")));
+  const root = trackedFolder(join(import.meta.dirname, "../../../node_modules"), ".permissions-");
   const repository = join(root, "shop");
   const workspace = join(root, "workspace");
   const codex = backendId === "codex";

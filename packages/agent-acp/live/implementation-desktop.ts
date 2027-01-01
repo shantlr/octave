@@ -1,6 +1,6 @@
 import { release } from "../../../tests/support/lifetime.ts";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
@@ -18,6 +18,7 @@ import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -47,7 +48,7 @@ const codex: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", think
 // Codex may always write to temporary folders, so a repository there would prove nothing.
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const root = realpathSync(mkdtempSync(join(parent, "implementation-")));
+const root = trackedFolder(parent, "implementation-");
 let build: string;
 /** Appears when a program that the repository names was started. */
 const marker = join(root, "started-by-the-repository");

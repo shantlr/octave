@@ -11,6 +11,7 @@ import { startAgent } from "../src/launch.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { providers, type Provider } from "../src/providers.ts";
 import { Session } from "../src/session.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { forget, settle } from "./agents.ts";
 
 /**
@@ -134,7 +135,7 @@ const chosen = backendIds.filter((id) => wanted.includes(id) || !backendIds.some
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
 let retain = false;
-const fixture = createFixture(parent);
+const fixture = createFixture(trackedFolder(parent, "fixture-"));
 const { repository, root } = fixture;
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(repository, "config", name, value);
 makeDirty(repository);

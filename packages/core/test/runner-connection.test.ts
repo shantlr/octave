@@ -1,12 +1,13 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { slowNetwork } from "../../../tools/slow-network.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { SharedConnection } from "../src/runners/connection.ts";
 
 type Network = Awaited<ReturnType<typeof slowNetwork>>;
@@ -66,7 +67,7 @@ describe.skipIf(!existsSync(sshd))("the connection to a runner", () => {
 
   beforeAll(async () => {
     // The settings of ssh and its server split a path with a space.
-    folder = realpathSync(mkdtempSync("/tmp/octave-connection-"));
+    folder = trackedFolder("/tmp", "octave-connection-");
     servers = [];
     networks = [];
     for (const name of ["host", "key", "other"]) execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(folder, name)]);
@@ -198,7 +199,7 @@ describe.skipIf(!existsSync(sshd))("the connection to a runner", () => {
 
   test("the shared connection of the person stays theirs, and still carries a runner that only it can reach", async () => {
     const net = await network(config);
-    const own = join("/tmp", `octave-own-${process.pid}`);
+    const own = join(folder, "own-socket");
     const file = join(folder, "own-config");
     const sharing = `  ControlMaster auto\n  ControlPersist 60\n  ControlPath ${own}\n`;
     writeFileSync(file, readFileSync(net.config, "utf8") + sharing);
@@ -240,7 +241,7 @@ describe.skipIf(!existsSync(sshd))("the connection to a runner", () => {
   describe("of another Octave", () => {
     let places: string;
     beforeEach(() => {
-      places = mkdtempSync("/tmp/octave-places-");
+      places = trackedFolder("/tmp", "octave-places-");
     });
     afterEach(() => {
       rmSync(places, { recursive: true, force: true });

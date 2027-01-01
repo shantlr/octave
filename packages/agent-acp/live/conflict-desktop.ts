@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
@@ -11,6 +11,7 @@ import { createRepository, git } from "../../../packages/core/test/support/repos
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { FakeClaude } from "../test/steering/fake-claude.ts";
 import type { FakeCodex } from "../test/steering/fake-codex.ts";
 import type { BackendId } from "../src/events.ts";
@@ -37,7 +38,7 @@ const shared = "refs/heads/feature/currency";
 
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const root = realpathSync(mkdtempSync(join(parent, "conflict-")));
+const root = trackedFolder(parent, "conflict-");
 const repositories = selections.filter(({ backendId }) => !values.only || backendId.startsWith(values.only)).map((selection) => {
   const folder = createRepository(join(root, selection.backendId), { "AGENTS.md": guidance, "CLAUDE.md": "@AGENTS.md\n", [file]: "export const price = { amount: 1 };\n" });
   for (const [key, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(folder, "config", key, value);
