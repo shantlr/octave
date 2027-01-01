@@ -2,6 +2,7 @@ import { splitAttachments } from "@octave/contracts";
 import { Files } from "../file-preview.tsx";
 import { AttachmentList } from "../attachment-list.tsx";
 import { Icon } from "../controls.tsx";
+import { PlainMarkdown } from "../markdown.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { RightPane } from "../right-pane.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
@@ -33,7 +34,7 @@ export function ScopePane({ discussionId, panes }: { discussionId: string; panes
         <Files value={{ discussionId, open: (target, image) => panes.show(discussionId, { type: "file", target, image }) }}>
           <AttachmentList files={files} />
         </Files>
-        {scope.type === "goal" ? body && <p className="goal-text">{body}</p> : (
+        {scope.type === "goal" && scope.conflict ? <PlainMarkdown className="task-text" text={scope.markdown} /> : scope.type === "goal" ? body && <p className="goal-text">{body}</p> : (
           // The mockup takes the place of this pane. Its button goes away, so the focus returns to the one in the header.
           <BriefInFull discussionId={discussionId} scope={scope} panes={panes} onMockup={() => document.querySelector<HTMLElement>("[data-scope]")?.focus()} />
         )}

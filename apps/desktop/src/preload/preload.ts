@@ -191,6 +191,8 @@ const bridge: OctaveBridge = {
   },
   features: {
     merge: (discussionId, drafts) => send({ type: "feature.merge", discussionId, drafts }),
+    look: (discussionId) => send({ type: "feature.look", discussionId }),
+    resolve: (discussionId, launchId) => send({ type: "feature.resolve", discussionId, launchId }),
   },
   updates: {
     look: () => send({ type: "update.look" }),

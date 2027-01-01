@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { defaultDelivery, findSelectionProblem, maxSquashMessageLength, resolveAgent, storableText, type AgentCatalog, type AgentSelection, type MessageProblem, type RunUsage } from "@octave/contracts";
+import { defaultDelivery, findSelectionProblem, maxSquashMessageLength, mergeMethodFor, resolveAgent, storableText, type AgentCatalog, type AgentSelection, type MessageProblem, type RunUsage } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage, AgentRun, AgentTool } from "../agent.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { StoredImplementation } from "../implementations/store.ts";
@@ -77,8 +77,8 @@ export class SquashMessages {
     const { store } = this.#host;
     const implementation = store.implementations.findByDiscussion(link.discussionId);
     if (!implementation || implementation.completion) return undefined;
-    const { mode, method } = store.completions.delivery(implementation.repositoryId) ?? defaultDelivery;
-    if (method !== "squash" || mode === "manual") return undefined;
+    const delivery = store.completions.delivery(implementation.repositoryId) ?? defaultDelivery;
+    if (mergeMethodFor(implementation.scope, delivery) !== "squash" || delivery.mode === "manual") return undefined;
     const { id, base } = implementation;
     return {
       name: toolName,

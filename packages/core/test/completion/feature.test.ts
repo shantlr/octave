@@ -19,7 +19,7 @@ const planOf = (app: Octave) => app.workspace().briefs[id]!.plan!;
 const save = (app: Octave, plan: Plan) => app.handle({ type: "brief.save", discussionId: id, brief: { ...emptyBrief, ...app.workspace().briefs[id], plan } }).status;
 const branches = (root: string) => git(root, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").trim().split("\n").filter((line) => !/octave\//.test(line));
 const featureOf = (app: Octave) => app.workspace().features.find((feature) => feature.id === id);
-const mergeFeature = (app: Octave, ...drafts: string[]) => app.core.mergeFeature({ type: "feature.merge", discussionId: id, drafts });
+const mergeFeature = (app: Octave, ...drafts: string[]) => app.core.handleFeature({ type: "feature.merge", discussionId: id, drafts });
 const rowsOf = (app: Octave) => planRows(planOf(app), id, app.workspace().briefWork.revisions, app.workspace().implementations);
 
 async function shop(app = open()) {
@@ -245,4 +245,126 @@ test("a plan from before this version keeps the branch that its first brief went
   await finish(again, repositoryId, "suggestions");
   expect(await mergeFeature(again, "review")).toEqual({ status: "merged" });
   expect(head(root, "main")).toBe(head(root, shared));
+}, 60_000);
+
+const lookAtFeature = (app: Octave) => app.core.handleFeature({ type: "feature.look", discussionId: id });
+let resolutions = 0;
+const resolve = (app: Octave) => app.core.handleFeature({ type: "feature.resolve", discussionId: id, launchId: `resolve-${++resolutions}` });
+const squash = { ...direct, method: "squash" } as const;
+
+/** One merged brief, and a main that changed the same place. */
+async function conflicting() {
+  const all = await shop();
+  const { app, root, repositoryId } = all;
+  save(app, { branch: "feature/editor", destination: { kind: "new", repositoryId }, outcomes: [outcome("editor")] });
+  await finish(app, repositoryId, "editor", { "price.txt": "20\n" });
+  commit(root, { "price.txt": "15\n" });
+  await app.complete({ type: "delivery.save", repositoryId, delivery: squash });
+  return all;
+}
+
+async function startResolution(app: Octave) {
+  const result = await resolve(app);
+  if (result.status !== "accepted" || !("discussionId" in result)) throw new Error(JSON.stringify(result));
+  const { discussionId } = result;
+  await eventually(() => app.found(discussionId).status === "started" && app.released.has(app.found(discussionId).id) && app.workspace().turns.some((turn) => turn.discussionId === discussionId && turn.state === "finished"), "the resolution");
+  return { discussionId, run: app.agent.runs.find((run) => run.discussionId === discussionId)! };
+}
+
+/** What the agent is asked to do. */
+function mergeMain(checkout: string, main: string, price: string) {
+  expect(() => git(checkout, "merge", "--quiet", main)).toThrow();
+  commit(checkout, { "price.txt": price }, "Merge main");
+}
+
+test("a session resolves the conflicts with main, and its merge keeps both parents in a repository that squashes", async () => {
+  const { app, root } = await conflicting();
+  const main = head(root, "main");
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge).toMatchObject({ status: "failed", issue: { code: "conflicts", files: ["price.txt"], count: 1 } });
+
+  Object.assign(app.agent, { offersTool: () => true });
+  // A second click finds the first session.
+  const [one, two] = await Promise.all([resolve(app), resolve(app)]);
+  expect(one).toMatchObject({ status: "accepted" });
+  expect(two).toEqual(one);
+  const { discussionId, run } = await startResolution(app);
+  expect(one).toMatchObject({ discussionId });
+  const found = app.found(discussionId);
+  expect(found).toMatchObject({ planningDiscussionId: id, baseRef: shared, targetRef: shared, base: head(root, shared), scope: { type: "goal", title: "Resolve conflicts with main", conflict: { commit: main } } });
+  expect(found.scope.markdown).toContain(`Merge main \`${main}\` into this branch only.`);
+  expect(found.scope.markdown).toContain("Update editor.ts");
+  expect(run.prompt).toContain("Never squash or rebase");
+  expect(rowsOf(app)).toHaveLength(1);
+  expect(run.historyTools?.map(({ name }) => name) ?? []).not.toContain("draft_squash_message");
+
+  mergeMain(run.workspace!.path, main, "25\n");
+  expect(await app.preview(discussionId)).toMatchObject({ method: "merge", result: { kind: "fast-forward" }, branches: [shared] });
+  expect(await app.complete({ type: "completion.choose-target", discussionId, targetRef: "refs/heads/main" })).toMatchObject({ status: "rejected" });
+  expect((await merge(app, discussionId)).status).toBe("merged");
+  expect(git(root, "merge-base", "main", shared).trim()).toBe(main);
+
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge).toBeNull();
+  commit(root, { "other.txt": "later\n" });
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge).toBeNull();
+  expect(await mergeFeature(app)).toEqual({ status: "merged" });
+  expect(git(root, "show", "main:price.txt")).toBe("25\n");
+}, 90_000);
+
+test("a shared branch that moved on meanwhile still gets a merge commit and no squash", async () => {
+  const { app, root } = await conflicting();
+  const main = head(root, "main");
+  const { discussionId, run } = await startResolution(app);
+  mergeMain(run.workspace!.path, main, "25\n");
+  git(root, "checkout", "--quiet", "feature/editor");
+  commit(root, { "other.txt": "later\n" });
+  const moved = head(root);
+  git(root, "checkout", "--quiet", "main");
+  expect((await merge(app, discussionId)).status).toBe("merged");
+  expect(app.found(discussionId).completion!.kind).toBe("merge");
+  expect(parentsOf(root, shared)).toEqual([moved, head(run.workspace!.path)]);
+  expect(await mergeFeature(app)).toEqual({ status: "merged" });
+}, 90_000);
+
+test("a dropped session makes room for another one, and conflicts that were settled by hand need none", async () => {
+  const { app, root } = await conflicting();
+  const first = await startResolution(app);
+  expect(app.handle({ type: "implementation.drop", implementationId: app.found(first.discussionId).id, isDropped: true })).toEqual({ status: "accepted" });
+  const second = await startResolution(app);
+  expect(second.discussionId).not.toBe(first.discussionId);
+  app.handle({ type: "implementation.drop", implementationId: app.found(second.discussionId).id, isDropped: true });
+
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge!.status).toBe("failed");
+  git(root, "checkout", "--quiet", "feature/editor");
+  git(root, "merge", "--quiet", "--strategy-option=ours", "main");
+  git(root, "checkout", "--quiet", "main");
+  expect(await resolve(app)).toEqual({ status: "rejected", reason: "no-conflict" });
+  expect(featureOf(app)!.merge).toBeNull();
+}, 90_000);
+
+test("without a model nothing starts, and other reasons stay as they are", async () => {
+  const { app, root, repositoryId } = await conflicting();
+  const sessions = app.workspace().implementations.length;
+  app.handle({ type: "discussion.choose-agent", discussionId: id, agent: null });
+  app.handle({ type: "default-agent.save", agent: null });
+  expect(await resolve(app)).toEqual({ status: "rejected", reason: "no-agent" });
+  expect(app.workspace().implementations).toHaveLength(sessions);
+
+  // Somebody else merges there, so Octave does not speak of conflicts.
+  await app.complete({ type: "delivery.save", repositoryId, delivery: { ...squash, mode: "manual" } });
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge).toBeNull();
+  expect(await mergeFeature(app)).toMatchObject({ message: expect.stringContaining("merged by hand") });
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge).toMatchObject({ issue: { code: "manual" } });
+
+  await app.complete({ type: "delivery.save", repositoryId, delivery: squash });
+  git(root, "reset", "--quiet", "--hard", "HEAD~1");
+  write(root, { "price.txt": "13\n" });
+  await mergeFeature(app);
+  await lookAtFeature(app);
+  expect(featureOf(app)!.merge).toMatchObject({ issue: { code: "target-dirty" } });
 }, 60_000);

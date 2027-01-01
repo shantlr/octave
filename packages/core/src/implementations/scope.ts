@@ -1,4 +1,5 @@
 import { branchNameOf, titleSource, type ImplementationScope } from "@octave/contracts";
+import { askForResolution } from "../completion/messages.ts";
 import { mockupPath, pagePath } from "./mockup.ts";
 import type { StoredImplementation } from "./store.ts";
 
@@ -12,9 +13,21 @@ export function titleOf(goal: string) {
   return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).trimEnd()}…`;
 }
 
+/** For all briefs of a resolution together, so the task fits into one message to an agent. */
+const maxBriefs = 300_000;
+
+/** The task of an implementation that brings main into a shared branch. The briefs say what the changes on the branch are for. */
+export function resolutionTask(commit: string, briefs: readonly string[]) {
+  const limit = Math.floor(maxBriefs / briefs.length);
+  const shown = briefs.map((brief) => (brief.length <= limit ? brief.trim() : `${brief.slice(0, limit).trim()}\n\n[The rest of this brief was left out.]`));
+  return [`${askForResolution(`main \`${commit}\``)}\n\nThe briefs merged into this branch follow, so you know what each change was for.`, ...shown].join("\n\n---\n\n");
+}
+
 /** The first message of the discussion. The scope itself stands in front of it, as in front of the first message to every later session. */
 export function firstMessage(scope: ImplementationScope) {
   if (scope.type === "brief" && scope.experiment) return `Run only the experiment “${scope.title}” (Ready ${scope.number}). Report findings. Do not start delivery.`;
+  // The briefs are in the introduction. A message shows its text as it is.
+  if (scope.type === "goal" && scope.conflict) return askForResolution(`main ${scope.conflict.commit}`);
   return scope.type === "brief" ? `Implement the approved brief “${scope.title}” (Ready ${scope.number}).` : scope.markdown;
 }
 
@@ -26,7 +39,7 @@ export const titleOfLaunch = (text: string) => /^Implement the approved brief �
  * lost after a change of the agent. Rules of the repository are named, because agents start without the settings of the person.
  */
 export function introduce({ scope, branch, baseRef, base, mockupExported }: StoredImplementation, labels: string[] = []) {
-  const about = scope.type === "brief" && !scope.experiment ? "The person approved this brief. It is the scope of the work, and it does not change." : scope.experiment ? scope.experiment.started ? "The person approved delivery in the existing experiment checkout." : "Experiment only. Compare promising approaches in running code against the criteria. Preserve runnable examples. Lead each report with a short conclusion, then compare alternatives in separate paragraphs including rejected options, example paths and unresolved questions. Do not start delivery until explicitly authorized through Handoff." : "The person wants this small fix. It is the whole scope of the work.";
+  const about = scope.type === "goal" && scope.conflict ? "The person wants main brought into a branch that several finished briefs share. That is the whole scope of the work. The briefs below are context and already built, so do not start or change them. Use one real merge commit with both parents. Never squash or rebase, because the link to main has to stay." : scope.type === "brief" && !scope.experiment ? "The person approved this brief. It is the scope of the work, and it does not change." : scope.experiment ? scope.experiment.started ? "The person approved delivery in the existing experiment checkout." : "Experiment only. Compare promising approaches in running code against the criteria. Preserve runnable examples. Lead each report with a short conclusion, then compare alternatives in separate paragraphs including rejected options, example paths and unresolved questions. Do not start delivery until explicitly authorized through Handoff." : "The person wants this small fix. It is the whole scope of the work.";
   return `You are implementing something in a Git repository.
 
 - Your working folder is a checkout that was made for this work alone. It is on the branch ${branch}, which started from ${branchNameOf(baseRef)} at ${base.slice(0, 10)}. Work only in this folder.

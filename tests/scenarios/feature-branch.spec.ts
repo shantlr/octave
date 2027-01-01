@@ -290,3 +290,125 @@ test("without drafts, the footer asks once more and merges", async ({ lab, agent
   expect(head(root, "main")).toBe(head(root, "feature/editor"));
   await octave.quit();
 });
+
+/** The whole window, in the size of the mockups of the conflict. */
+async function windowShot({ page, app }: Instance, name: string) {
+  mkdirSync("test-reports/screenshots", { recursive: true });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(1440, 900));
+  await expect(page.locator(".right-pane[data-leaving]")).toHaveCount(0);
+  if (await page.locator(".right-pane").count()) await paneSettled(page);
+  await page.mouse.move(700, 300);
+  await page.screenshot({ path: `test-reports/screenshots/conflict-${name}.png`, animations: "disabled" });
+}
+
+test("conflicts with main get a session of their own, and its merge never squashes", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const { octave, root } = await open(lab, agents, 2);
+  const { page } = octave;
+  const notice = pane(octave).getByRole("region", { name: "Conflicts with main" });
+  const ask = notice.getByRole("button", { name: /^Ask agent to resolve/ });
+  const mergeMain = inPane(octave, "Merge into main");
+  const title = "Resolve conflicts with main";
+  await inPane(octave, "Save destination").click();
+  await handoff(octave, "Message editor");
+  await mergeWork(octave, await work(octave, agents, "Message editor", "src/price.ts"), "Add the message editor");
+  await showPlan(octave);
+  await expect(mergeMain).toBeEnabled();
+  await expect(notice).toHaveCount(0);
+
+  await test.step("the notice comes by itself, and names the files", async () => {
+    write(root, { "src/price.ts": "export const price = 2;\n" });
+    git(root, "commit", "--quiet", "--all", "--message", "Raise the price");
+    await expect(notice).toContainText("1 file conflicts with main");
+    await expect(mergeMain).toBeDisabled();
+    await expect(pane(octave).getByRole("alert")).toHaveCount(0);
+    await windowShot(octave, "A2-notice");
+    await notice.getByRole("button", { name: "1 file conflicts with main" }).click();
+    await expect(notice.getByText("src/price.ts")).toBeVisible();
+    await windowShot(octave, "A2-files");
+    await notice.getByRole("button", { name: "1 file conflicts with main" }).click();
+  });
+  const main = head(root, "main");
+
+  await test.step("without a model, the notice says why and can be tried again", async () => {
+    await page.evaluate(() => (globalThis as unknown as Window).octave.saveDefaultAgent(null));
+    await ask.click();
+    await expect(notice.getByRole("alert")).toContainText("Choose a model in this discussion");
+    expect((await data(octave)).implementations).toHaveLength(1);
+    await windowShot(octave, "E1-not-started");
+    await page.evaluate((agent) => (globalThis as unknown as Window).octave.saveDefaultAgent(agent), claudeCode);
+    await notice.getByRole("button", { name: "Try again" }).click();
+    await expect(notice.getByRole("button", { name: "Open session" })).toBeVisible();
+    await expect(ask).toHaveCount(0);
+    await expect(octave.row("Octave", title)).toBeVisible();
+    await expect(pane(octave).getByRole("heading", { name: "Briefs · 2" })).toBeVisible();
+    await expect(progress(octave)).toContainText("1 of 2 merged");
+    await windowShot(octave, "I1-open-session");
+  });
+
+  let dropped: Awaited<ReturnType<StandInAgents["claude"]>>;
+  await test.step("a dropped session brings the offer back, also by its key", async () => {
+    dropped = await agents.claude((received) => received.includes("Merge main"));
+    const message = await dropped.message(1);
+    dropped.takes(message);
+    dropped.init();
+    dropped.says("I stop here.");
+    dropped.result([message], 300);
+    dropped.idle();
+    const { id: implementationId } = (await data(octave)).implementations.at(-1)!;
+    await expect.poll(async () => (await data(octave)).runs.at(-1)?.status).toBe("completed");
+    await page.evaluate((id) => (globalThis as unknown as Window).octave.implementations.drop(id, true), implementationId);
+    await expect(ask).toBeVisible();
+    await lane(octave, "Message editor").focus();
+    await page.keyboard.press("ControlOrMeta+Shift+C");
+    await expect(notice.getByRole("button", { name: "Open session" })).toBeVisible();
+    await expect.poll(async () => (await data(octave)).implementations.length).toBe(3);
+  });
+
+  await test.step("the session is a normal one, and its review merges without a squash", async () => {
+    await notice.getByRole("button", { name: "Open session" }).click();
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+    // The dropped one got the same words.
+    const second = () => agents.claudes.find((agent) => agent !== dropped && agent.received[0]?.text.includes("Merge main"));
+    await expect.poll(() => second() !== undefined).toBe(true);
+    const claude = second()!;
+    const message = await claude.message(1);
+    claude.takes(message);
+    claude.init();
+    expect(() => git(claude.folder, "merge", "--quiet", main)).toThrow();
+    write(claude.folder, { "src/price.ts": "export const price = 2;\nexport const done = true;\n" });
+    git(claude.folder, "commit", "--quiet", "--all", "--message", "Merge main");
+    claude.says("The conflict is resolved. Both changes are there, and the checks pass.");
+    claude.result([message], 300);
+    claude.idle();
+    await expect(page.getByText("The conflict is resolved.")).toBeVisible();
+    await windowShot(octave, "G1-session");
+    await page.getByRole("button", { name: "Read", exact: true }).click();
+    await expect(page.getByRole("complementary", { name: "Task" })).toContainText("Keep a draft while switching conversations.");
+    await windowShot(octave, "G1-task");
+    await page.locator(".conversation > header").getByRole("button", { name: "Review", exact: true }).click();
+    const review = page.getByRole("complementary", { name: "Review code" });
+    const merge = review.getByRole("button", { name: "Merge into feature/editor", exact: true });
+    await expect(merge).toBeEnabled();
+    await expect(review.getByRole("button", { name: /Squash/ })).toHaveCount(0);
+    await windowShot(octave, "review");
+    await merge.click();
+    await expect(page.getByText("Merged into feature/editor").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await windowShot(octave, "D1-merged");
+    expect(git(root, "merge-base", "main", "feature/editor").trim()).toBe(main);
+  });
+
+  await test.step("the notice is gone, and the feature goes into main", async () => {
+    await showPlan(octave);
+    await expect(notice).toHaveCount(0);
+    await expect(mergeMain).toBeEnabled();
+    await windowShot(octave, "C1-ready");
+    await mergeMain.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Merge into main" }).click();
+    await expect(progress(octave)).toContainText("Merged into main");
+    await windowShot(octave, "B1-in-main");
+    expect(head(root, "main")).toBe(head(root, "feature/editor"));
+  });
+  await octave.quit();
+});

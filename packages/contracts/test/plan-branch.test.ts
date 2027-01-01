@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { experimentProblem, findTakenBranch, isBranchName, parsePlan, planProgress, planRows, type BriefRevision, type Implementation, type Plan } from "../src/index.ts";
+import { experimentProblem, findTakenBranch, InvalidCommandError, isBranchName, openResolution, parseCommand, parsePlan, planProgress, planRows, type BriefRevision, type Implementation, type Plan } from "../src/index.ts";
 
 const outcome = (id: string, requires: string[] = []) => ({ id, title: id, document: `Build ${id}.`, requires, mockups: [] });
 const outcomes = [outcome("editor"), outcome("suggestions"), outcome("review", ["editor", "suggestions"])];
@@ -70,4 +70,25 @@ describe("the progress of a shared branch", () => {
     expect(canMerge(merged("editor"), run("suggestions", { isDropped: true }))).toBe(true);
     expect(planProgress(rows(merged("editor"), merged("suggestions"))).drafts.map(({ node }) => node.id)).toEqual(["review"]);
   });
+});
+
+test("only the core can launch the work that resolves conflicts", () => {
+  for (const command of [{ type: "feature.look", discussionId: "d" }, { type: "feature.resolve", discussionId: "d", launchId: "l" }]) {
+    expect(parseCommand(command)).toEqual(command);
+    expect(() => parseCommand({ ...command, commit: "a" })).toThrow(InvalidCommandError);
+  }
+  const launch = { type: "implementation.launch", launchId: "l", repositoryId: "r", baseRef: "refs/heads/feature/editor", base: "a".repeat(40), selection: { backendId: "codex", modelId: null, thinkingId: null }, setupCommand: null };
+  const source = { type: "goal", goal: "Merge main", discussionId: "d" };
+  expect(parseCommand({ ...launch, source })).toMatchObject({ source });
+  expect(() => parseCommand({ ...launch, source: { ...source, conflict: { commit: "a".repeat(40) } } })).toThrow(InvalidCommandError);
+});
+
+test("one resolution is open until it is merged or dropped, and it is no brief", () => {
+  const work = (more: object = {}) => ({ planningDiscussionId: "d", isDropped: false, status: "started", completion: null, scope: { type: "goal", conflict: { commit: "a" } }, ...more }) as unknown as Implementation;
+  const open = work();
+  expect(openResolution("d", [merged("editor"), open, work({ planningDiscussionId: "other" })])).toBe(open);
+  expect(openResolution("d", [work({ completion: { status: "merging" } })])).toBeDefined();
+  expect(openResolution("d", [work({ isDropped: true }), work({ completion: { status: "merged" } }), work({ scope: { type: "goal" } })])).toBeUndefined();
+  expect(rows(merged("editor"), open).filter(({ run }) => run)).toHaveLength(1);
+  expect(planProgress(rows(merged("editor"), open)).canMerge).toBe(true);
 });

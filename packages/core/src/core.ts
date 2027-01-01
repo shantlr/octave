@@ -405,7 +405,7 @@ export class Core {
       isBusy: (discussionId) => this.#isBusy(discussionId),
       afterStep: options.afterCompletionStep,
     });
-    this.#features = new FeatureBranches({ store: this.#store, record: options.record, implementations: this.#implementations, change: (work) => this.#change(work), afterStep: options.afterFeatureStep });
+    this.#features = new FeatureBranches({ store: this.#store, record: options.record, implementations: this.#implementations, catalog: () => this.#catalog, change: (work) => this.#change(work), afterStep: options.afterFeatureStep });
     if (options.projectsFolder) {
       const isIdle = () => !this.#store.hasLiveRuns();
       this.#archives = new Archives(this.#store, options.projectsFolder,
@@ -924,9 +924,9 @@ export class Core {
     return this.#features.launch(command);
   }
 
-  /** Brings the shared branch of a plan into main. */
-  mergeFeature(command: FeatureCommand) {
-    return this.#features.merge(command);
+  /** The shared branch of a plan, from its first brief until main has it. */
+  handleFeature(command: FeatureCommand) {
+    return this.#features.handle(command);
   }
 
   /** Merges finished work, and tidies up after it. */

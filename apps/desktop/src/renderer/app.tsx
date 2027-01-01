@@ -394,6 +394,7 @@ export function App() {
               onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
               replyKnowledge={replyKnowledge}
               onOpenIdea={openIdea}
+              onOpenSession={openDiscussion}
             />
           )}
         </div>

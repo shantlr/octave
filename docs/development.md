@@ -112,6 +112,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:capture --quality                                # a choice among suggestions, and a problem until it is solved, `--rehearse` uses nothing
     pnpm live:evidence                                         # what agents know about merged and reverted work, `--rehearse` uses nothing
     pnpm live:squash                                           # both agents prepare squash messages by themselves, `--rehearse` uses nothing
+    pnpm live:conflict                                         # both agents bring main into a shared branch that conflicts with it, `--rehearse` uses nothing
     pnpm live:inventory                                        # the list of tools and skills beside both agents in both roles, `--rehearse` uses nothing
     pnpm live:living-brief                                     # when both agents write and update the brief of a discussion, `--only codex` asks one, `--rehearse` uses nothing
     pnpm live:living-brief --coordination                      # when work stays in one brief, gets one of its own or is merged again, `--rehearse` uses nothing

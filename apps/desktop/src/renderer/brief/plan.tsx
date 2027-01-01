@@ -15,6 +15,7 @@ import { designsOf } from "../studio/studio-state.ts";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { DestinationView, useDestination } from "./destination.tsx";
+import { FeatureConflict } from "./feature-conflict.tsx";
 import { FeatureMerge } from "./feature-merge.tsx";
 import { countDrafts, explainBrief, isShared, labelOf, needsDestination } from "./plan-words.ts";
 import type { BriefControl } from "./use-brief.ts";
@@ -42,9 +43,10 @@ interface Props {
   disabled: boolean;
   onClose: () => void;
   onImplement: (revision: BriefRevision) => void;
+  onOpenSession: (discussionId: string) => void;
 }
 
-export function BriefPlan({ commenting, comments, page, discussion, plan, control, disabled, onClose, onImplement }: Props) {
+export function BriefPlan({ commenting, comments, page, discussion, plan, control, disabled, onClose, onImplement, onOpenSession }: Props) {
   const { id } = discussion;
   const { designs, briefs, briefWork, implementations, features, projects, decisions } = useWorkspaceFields(({ designs, briefs, briefWork, implementations, features, projects, decisions }) => ({ designs, briefs, briefWork, implementations, features, projects, decisions }));
   const feature = features.find((item) => item.id === id);
@@ -64,6 +66,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
     // Also when the selected one is gone and another one takes its place. The sidebar marks what is shown.
     if (selected !== node.id && !isPlanning) change(id, { briefId: node.id });
   }, [selected, isPlanning, id, node.id, change]);
+  const root = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
   const width = useRef(plan.outcomes.some(item => item.type === "experiment") ? 205 : 270);
   const key = JSON.stringify([id, node.id]);
@@ -157,7 +160,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
     : feature?.merge?.status === "merged" ? drafts.length ? `${countDrafts(drafts.length)} ${drafts.length === 1 ? "remains" : "remain"} open.` : "All briefs are in main."
     : !run && (!feature || pages.length) ? `${pages.length} approved mockup${pages.length === 1 ? "" : "s"} included`
     : feature && !canMerge ? `Each brief merges into ${plan.branch}.` : "";
-  return <div className="brief-plan">
+  return <div ref={root} className="brief-plan">
     <header>
       <strong>{discussion.title}</strong><small>/ Briefs</small><span className="push"/>
       {!isPlanning && <>
@@ -226,6 +229,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
         </>}
       </div></div>
     </div>
+    {feature && !edit && <FeatureConflict feature={feature} rows={rows} pane={root} disabled={disabled} onOpen={onOpenSession}/>}
     {!edit && <footer>
       {feature && <FeatureMerge feature={feature} rows={rows} disabled={disabled}/>}
       {type === "experiment" && !isPlanning

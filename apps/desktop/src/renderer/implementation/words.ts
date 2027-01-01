@@ -37,7 +37,7 @@ export function explainSilence({ status, issue, completion }: Implementation) {
 }
 
 export const shortCommit = (commit: string) => commit.slice(0, 7);
-export const scopeName = ({ scope }: Pick<Implementation, "scope">) => (scope.type === "brief" ? "Approved brief" : "Goal");
+export const scopeName = ({ scope }: Pick<Implementation, "scope">) => (scope.type === "brief" ? "Approved brief" : scope.conflict ? "Task" : "Goal");
 
 const titles: Record<string, string> = {
   "base-moved": "The branch has moved",

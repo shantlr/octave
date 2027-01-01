@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { CompletionIssue, FeatureBranch } from "@octave/contracts";
+import type { FeatureBranch, FeatureIssue } from "@octave/contracts";
 
 /** What a window does not get. */
 export interface StoredFeature extends FeatureBranch {
@@ -46,8 +46,13 @@ export class FeatureStore {
   }
 
   /** Without an issue, main has it. */
-  endMerge(id: string, issue: CompletionIssue | null) {
+  endMerge(id: string, issue: FeatureIssue | null) {
     this.#run(`UPDATE feature_branches SET merge_status = ?, issue = ?, merged_at = ? WHERE discussion_id = ?`, issue ? "failed" : "merged", issue && JSON.stringify(issue), issue ? null : new Date().toISOString(), id);
+  }
+
+  /** As if nobody had asked for it yet. */
+  clearMerge(id: string) {
+    this.#run(`UPDATE feature_branches SET merge_status = NULL, operation_id = NULL, result = NULL, issue = NULL WHERE discussion_id = ?`, id);
   }
 
   /** Only one whose branch is there. */
@@ -73,7 +78,7 @@ export class FeatureStore {
     return (this.#database.prepare(`${select} ${where}`).all(...values) as unknown as Row[]).map(({ isOpen, status, issue, ...row }) => ({
       ...row,
       isOpen: isOpen === 1,
-      merge: status && { status, issue: issue === null ? null : (JSON.parse(issue) as CompletionIssue) },
+      merge: status && { status, issue: issue === null ? null : (JSON.parse(issue) as FeatureIssue) },
     }));
   }
 }

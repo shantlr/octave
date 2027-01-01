@@ -29,10 +29,11 @@ interface BriefPaneProps {
   coreStopped: boolean;
   onBrief: (brief: Brief) => void;
   onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
+  onOpenSession: (discussionId: string) => void;
 }
 
 /** The brief that the agent maintains, beside its discussion. The person reads, comments and edits. Approval has its own dialog. */
-export function BriefPane({ discussion, control, studio, panes, coreStopped, onBrief, onHandoff }: BriefPaneProps) {
+export function BriefPane({ discussion, control, studio, panes, coreStopped, onBrief, onHandoff, onOpenSession }: BriefPaneProps) {
   const workspace = useWorkspaceFields(({ designs, briefs, briefWork, projects, decisions, comments }) => ({ designs, briefs, briefWork, projects, decisions, comments }));
   const { id } = discussion;
   const page = useRef<HTMLDivElement>(null);
@@ -92,7 +93,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
 
   if (brief.plan) return <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.round(window.innerWidth * 0.53)} limits={widths} onWidth={async next => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
-    <BriefPlan commenting={commenting} comments={own} page={page} discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff}/>
+    <BriefPlan commenting={commenting} comments={own} page={page} discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff} onOpenSession={onOpenSession}/>
   </RightPane>;
 
   return (

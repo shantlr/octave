@@ -51,6 +51,7 @@
     "live:runner": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/runner.ts",
     "live:runner-permissions": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/runner-permissions.ts",
     "live:squash": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/squash-desktop.ts",
+    "live:conflict": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/conflict-desktop.ts",
     "live:steering": "node packages/agent-acp/live/steering-desktop.ts",
     "live:understanding": "node packages/agent-acp/live/understanding-desktop.ts"
   },

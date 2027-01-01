@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
 import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
+import { conflictOf } from "./feature-conflict.tsx";
 import { countDrafts, type PlanRow } from "./plan-words.ts";
 
 /** The shared branch in the footer of the plan: how far it is, and the way into main. */
@@ -15,7 +16,8 @@ export function FeatureMerge({ feature, rows, disabled }: { feature: FeatureBran
   const [problem, setProblem] = useState("");
   const isMerging = isSending || status === "merging";
   const isDone = status === "merged";
-  const isConfirming = isAsking && canMerge && !isDone && !isMerging;
+  const hasConflict = conflictOf(feature, rows) !== undefined;
+  const isConfirming = isAsking && canMerge && !hasConflict && !isDone && !isMerging;
 
   const merge = async () => {
     setIsAsking(false);
@@ -27,7 +29,8 @@ export function FeatureMerge({ feature, rows, disabled }: { feature: FeatureBran
     if (!result) setProblem("Octave did not answer. Try again.");
     else if (result.status === "rejected" && result.reason !== "blocked") setProblem(result.reason === "stale" ? result.message : "This branch is not there any more.");
   };
-  const reason = problem || (status === "failed" && issue?.message);
+  // Conflicts have a notice of their own.
+  const reason = problem || (status === "failed" && !hasConflict && issue?.message);
 
   return <>
     {reason && canMerge && !isMerging && <p role="alert" className="feature-problem"><strong>Not merged into main.</strong> {reason}</p>}
@@ -40,7 +43,7 @@ export function FeatureMerge({ feature, rows, disabled }: { feature: FeatureBran
       </> : <>
         <span className="feature-name" title={name}><Icon name="branch" small /> <code>{name}</code></span>
         <small role="status">{isDone ? "Merged into main" : isMerging ? "Merging into main…" : `${merged.length} of ${rows.length} merged`}</small>
-        {canMerge && !isDone && <><span className="push" /><Button type="button" className="primary" isWorking={isMerging} disabled={disabled} onClick={() => setIsAsking(true)}>Merge into main</Button></>}
+        {canMerge && !isDone && <><span className="push" /><Button type="button" className="primary" isWorking={isMerging} disabled={disabled || hasConflict} title={hasConflict ? "Resolve the conflicts first" : undefined} onClick={() => setIsAsking(true)}>Merge into main</Button></>}
       </>}
     </div>
     {isConfirming && drafts.length > 0 && <MergeWithDrafts name={name} drafts={drafts} disabled={disabled} onClose={() => setIsAsking(false)} onConfirm={() => void merge()} />}

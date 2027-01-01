@@ -4,9 +4,14 @@ import {
   branchNameOf,
   findTakenBranch,
   mainRef,
+  openResolution,
   planProgress,
   planRows,
+  resolveAgent,
+  type AgentCatalog,
+  type FeatureBranch,
   type FeatureCommand,
+  type FeatureIssue,
   type FeatureResults,
   type ImplementationCommand,
   type LaunchResult,
@@ -18,6 +23,7 @@ import { combine, findIdentity, isAncestor, makeCommit, markOf, mergeBase, moveD
 import { bringsLargeFiles } from "../completion/tree-changes.ts";
 import type { Record as RecordDiagnostic } from "../diagnostics.ts";
 import type { Implementations } from "../implementations/implementations.ts";
+import { resolutionTask } from "../implementations/scope.ts";
 import type { StoredImplementation } from "../implementations/store.ts";
 import type { StoredFeature } from "./store.ts";
 import type { Store } from "../store.ts";
@@ -26,12 +32,15 @@ import { WorktreeError } from "../worktrees/index.ts";
 import { isInArguments } from "../worktrees/processes.ts";
 
 type LaunchCommand = Extract<ImplementationCommand, { type: "implementation.launch" }>;
+type MergeCommand = Extract<FeatureCommand, { type: "feature.merge" }>;
 type MergeResult = FeatureResults["feature.merge"];
+type ResolveResult = FeatureResults["feature.resolve"];
 
 interface Host {
   store: Store;
   record: RecordDiagnostic;
   implementations: Implementations;
+  catalog: () => AgentCatalog;
   change: (work: () => WorkspaceChange[]) => void;
   /** Tests stop Octave here, to see what the next start makes of it. */
   afterStep?: ((step: FeatureStep) => void | Promise<void>) | undefined;
@@ -44,29 +53,32 @@ class Closed extends Error {}
 
 /** Nothing was merged. The message is for the person. */
 class Blocked extends Error {
-  readonly code: string;
-  constructor(code: string, message: string) {
+  readonly issue: FeatureIssue;
+  constructor(code: string, message: string, conflicts?: Pick<FeatureIssue, "files" | "count">) {
     super(message);
-    this.code = code;
+    this.issue = { code, message, ...conflicts };
   }
 }
 
 /** For a Git that outlived the Octave that had started it. */
 const gitWait = 10_000;
 const maxNames = 5;
+const maxFiles = 100;
 const underway = "implementations-open";
 
-/** The branch that the briefs of a plan share: its creation at the first Handoff, and its final merge into main. Both only when the person said so. */
+/** The branch that the briefs of a plan share: its creation at the first Handoff, the work that settles conflicts with main, and its final merge into main. All of them only when the person said so. */
 export class FeatureBranches {
   readonly #host: Host;
   /** Unfinished work of the last start. */
   #recoveries: { repositoryId: string; work: Promise<void> }[] = [];
   readonly #begun = Promise.withResolvers<void>();
   readonly #work = new Set<Promise<unknown>>();
-  /** By discussion. The second of two Handoffs finds the branch that the first one created. */
+  /** By discussion. The second of two Handoffs finds the branch that the first one created, and a second click the work that the first one started. */
   readonly #launches = new Map<string, Promise<unknown>>();
   /** By discussion, so a second click does not start a second one. */
   readonly #merges = new Map<string, Promise<MergeResult>>();
+  /** By discussion: the last two commits that were compared. A window asks again and again. */
+  readonly #compared = new Map<string, { key: string; conflicts: string[] | null }>();
   #isClosed = false;
 
   constructor(host: Host) {
@@ -98,6 +110,17 @@ export class FeatureBranches {
     await Promise.allSettled([...this.#work]);
   }
 
+  handle(command: FeatureCommand): Promise<FeatureResults[FeatureCommand["type"]]> {
+    switch (command.type) {
+      case "feature.merge":
+        return this.#merge(command);
+      case "feature.look":
+        return this.#track(this.#look(command.discussionId).then(() => ({ status: "looked" })));
+      case "feature.resolve":
+        return this.#inTurn(command.discussionId, () => this.#resolve(command.discussionId, command.launchId));
+    }
+  }
+
   // The first Handoff
 
   /** Every launch goes through here, because the first one of a plan needs its branch to be there. */
@@ -106,8 +129,12 @@ export class FeatureBranches {
     const { source } = command;
     const id = source.type === "brief" ? store.briefs.findRevision(source.revisionId)?.discussionId : undefined;
     if (id === undefined) return implementations.handle(command) as LaunchResult;
+    return this.#inTurn(id, () => this.#launchBrief(id, command));
+  }
+
+  async #inTurn<Result>(id: string, work: () => Promise<Result>) {
     const before = this.#launches.get(id) ?? Promise.resolve();
-    const launch = this.#track(before.catch(() => {}).then(() => this.#launchBrief(id, command)));
+    const launch = this.#track(before.catch(() => {}).then(work));
     this.#launches.set(id, launch);
     try {
       return await launch;
@@ -184,9 +211,93 @@ export class FeatureBranches {
     if (created !== null) await changeGit(path, ["update-ref", "-d", ref, created]).catch(() => {});
   }
 
+  // Conflicts with main
+
+  /** Keeps what is saved about conflicts as Git has it now. Everything else that was in the way of the last merge stays. */
+  async #look(id: string) {
+    const { store } = this.#host;
+    await this.#recovered(store.features.find(id)?.repositoryId);
+    const feature = store.features.find(id);
+    // Then it is no longer Octave that would merge it.
+    if (feature?.merge?.issue?.code === conflictCode && store.completions.delivery(feature.repositoryId)?.mode === "manual") return this.#change(id, () => store.features.clearMerge(id));
+    if (!feature || !this.#canConflict(feature)) return;
+    const found = await this.#findConflicts(feature);
+    // Git took a moment.
+    const now = store.features.find(id);
+    if (this.#isClosed || !found || !now || !this.#canConflict(now)) return;
+    const issue = found.conflicts && conflictIssue(now, found.conflicts);
+    if (issue && JSON.stringify(issue) !== JSON.stringify(now.merge?.issue)) this.#change(id, () => store.features.endMerge(id, issue));
+    else if (!issue && now.merge?.issue?.code === conflictCode) this.#change(id, () => store.features.clearMerge(id));
+  }
+
+  /** Nothing else decides first: work that is under way, a merge, or a person who merges by hand. */
+  #canConflict({ id, repositoryId, merge }: FeatureBranch) {
+    const { store } = this.#host;
+    return merge?.status !== "merging" && merge?.status !== "merged" && !this.#merges.has(id) && !!store.briefs.find(id)?.plan && store.completions.delivery(repositoryId)?.mode !== "manual" && this.#progress(id).canMerge;
+  }
+
+  /** `null` without any. Undefined when Git cannot tell. */
+  async #findConflicts({ id, repositoryId, ref }: FeatureBranch): Promise<{ main: string; conflicts: string[] | null } | undefined> {
+    const path = this.#host.store.review.findRepository(repositoryId)?.path;
+    if (path === undefined) return undefined;
+    try {
+      const [source, main] = await Promise.all([commitOf(path, ref), commitOf(path, mainRef)]);
+      if (source === undefined || main === undefined) return undefined;
+      const key = `${main} ${source}`;
+      const known = this.#compared.get(id);
+      if (known?.key === key) return { main, conflicts: known.conflicts };
+      if ((await mergeBase(path, main, source)) === undefined) return undefined;
+      const combined = await combine(path, main, source);
+      if ("isUnsupported" in combined) return undefined;
+      const conflicts = "conflicts" in combined ? combined.conflicts : null;
+      this.#compared.set(id, { key, conflicts });
+      return { main, conflicts };
+    } catch (error) {
+      if (error instanceof WorktreeError) return undefined;
+      throw error;
+    }
+  }
+
+  /** An implementation like any other, from the shared branch and back to it. */
+  async #resolve(id: string, launchId: string): Promise<ResolveResult> {
+    const { store, implementations, catalog } = this.#host;
+    const refuse = (reason: Extract<ResolveResult, { status: "rejected" }>["reason"]): ResolveResult => ({ status: "rejected", reason });
+    await this.#recovered(store.features.find(id)?.repositoryId);
+    const open = openResolution(id, store.implementations.outlines());
+    if (open) return { status: "accepted", discussionId: open.discussionId };
+    const feature = store.features.find(id);
+    if (!feature || !store.briefs.find(id)?.plan) return refuse("unknown-feature");
+    await this.#look(id);
+    const found = await this.#findConflicts(feature);
+    const path = store.review.findRepository(feature.repositoryId)?.path;
+    const base = path && (await commitOf(path, feature.ref));
+    if (this.#isClosed || !found || !base) return refuse("branch-failed");
+    if (this.#merges.has(id) || store.features.find(id)?.merge?.status === "merging") return refuse("feature-merging");
+    if (!found.conflicts) return refuse("no-conflict");
+    const { merged, canMerge } = this.#progress(id);
+    if (!canMerge) return refuse("unfinished-work");
+    const discussion = store.findDiscussion(id)!;
+    const project = store.findProject(discussion.homeProjectId)!;
+    const selection = resolveAgent({ catalog: catalog(), defaultAgent: store.defaultAgent() }, project, discussion);
+    if (!selection) return refuse("no-agent");
+    const { projectId } = store.review.findRepository(feature.repositoryId)!;
+    const result = implementations.handle({
+      type: "implementation.launch",
+      launchId,
+      source: { type: "goal", conflict: { commit: found.main }, goal: resolutionTask(found.main, merged.map((run) => store.implementations.find(run)!.scope.markdown)), discussionId: id },
+      repositoryId: feature.repositoryId,
+      baseRef: feature.ref,
+      base,
+      targetRef: feature.ref,
+      selection,
+      setupCommand: (store.findProject(projectId)?.setupCommand ?? store.implementations.lastSetupCommand(feature.repositoryId)) || null,
+    }) as LaunchResult;
+    return result.status === "accepted" ? { status: "accepted", discussionId: result.discussionId } : result;
+  }
+
   // The final merge
 
-  async merge(command: FeatureCommand): Promise<MergeResult> {
+  async #merge(command: MergeCommand): Promise<MergeResult> {
     const running = this.#merges.get(command.discussionId);
     if (running) return running;
     const merge = this.#track(this.#mergeOnce(command));
@@ -198,7 +309,7 @@ export class FeatureBranches {
     }
   }
 
-  async #mergeOnce({ discussionId: id, drafts }: FeatureCommand): Promise<MergeResult> {
+  async #mergeOnce({ discussionId: id, drafts }: MergeCommand): Promise<MergeResult> {
     const { store, implementations } = this.#host;
     await this.#recovered(store.features.find(id)?.repositoryId);
     const feature = store.features.find(id);
@@ -221,7 +332,7 @@ export class FeatureBranches {
       return { status: "merged" };
     } catch (error) {
       if (error instanceof Closed) return { status: "rejected", reason: "blocked", message: "Octave is closing. The next start finds out whether main got the change." };
-      const issue = error instanceof Blocked ? { code: error.code, message: error.message }
+      const issue = error instanceof Blocked ? error.issue
         : error instanceof WorktreeError ? { code: error.code, message: error.gitOutput?.trim() || error.message }
         : { code: "unexpected", message: "Something went wrong that Octave does not know. Look at main, then try again." };
       // Work that is under way is no failure of this merge, and the briefs show it.
@@ -254,9 +365,8 @@ export class FeatureBranches {
       const combined = await combine(commonDir, target, source);
       if ("isUnsupported" in combined) throw new Blocked("git-unsupported", "main has moved on, and this version of Git cannot join the two without a checkout. Update Git to 2.38 or later.");
       if ("conflicts" in combined) {
-        const { conflicts } = combined;
-        const files = conflicts.slice(0, maxNames).join(", ") + (conflicts.length > maxNames ? ` and ${conflicts.length - maxNames} more` : "");
-        throw new Blocked("conflicts", `main and ${name} changed the same places: ${files}. Merge main into ${name} and settle them there, then try again.`);
+        const { code, message, ...files } = conflictIssue({ ref }, combined.conflicts);
+        throw new Blocked(code, message, files);
       }
       ({ tree } = combined);
       if (!(await findIdentity(commonDir))) throw new Blocked("identity-missing", "Git could not identify the author. Check user.name and user.email in Git settings.");
@@ -291,7 +401,7 @@ export class FeatureBranches {
 
   #progress(id: string) {
     const { briefs, implementations } = this.#host.store;
-    const { merged, drafts, canMerge } = planProgress(planRows(briefs.find(id)!.plan!, id, briefs.revisions(id), implementations.snapshot()));
+    const { merged, drafts, canMerge } = planProgress(planRows(briefs.find(id)!.plan!, id, briefs.revisions(id), implementations.outlines()));
     return { merged: merged.map(({ run }) => run!.id), drafts: drafts.map(({ node }) => node.id), canMerge };
   }
 
@@ -301,7 +411,7 @@ export class FeatureBranches {
     return progress;
   }
 
-  #end(id: string, issue: { code: string; message: string } | null) {
+  #end(id: string, issue: FeatureIssue | null) {
     this.#requireOpen();
     this.#change(id, () => this.#host.store.features.endMerge(id, issue));
     this.#host.record("feature.settled", { discussionId: id, reason: issue?.code ?? "merged" });
@@ -349,6 +459,14 @@ export class FeatureBranches {
     this.#work.add(settled);
     return work;
   }
+}
+
+const conflictCode = "conflicts";
+
+function conflictIssue({ ref }: Pick<FeatureBranch, "ref">, conflicts: string[]): FeatureIssue {
+  const name = branchNameOf(ref);
+  const names = conflicts.slice(0, maxNames).join(", ") + (conflicts.length > maxNames ? ` and ${conflicts.length - maxNames} more` : "");
+  return { code: conflictCode, message: `main and ${name} changed the same places: ${names}. Merge main into ${name} and settle them there, then try again.`, files: conflicts.slice(0, maxFiles), count: conflicts.length };
 }
 
 /** A plan can get its branch from work that was launched before: a single brief that grew, or a plan from before these records. */

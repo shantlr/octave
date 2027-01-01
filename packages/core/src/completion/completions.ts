@@ -4,6 +4,7 @@ import {
   branchNameOf,
   defaultDelivery,
   destinationOf,
+  mergeMethodFor,
   resolveAgent,
   type AgentCatalog,
   type AgentSelection,
@@ -202,7 +203,9 @@ export class Completions {
     return "found" in branches && branches.found.some((branch) => branch.ref === ref && branch.canReceive);
   }
 
-  #plannedTarget({ planningDiscussionId, scope }: StoredImplementation) {
+  /** Undefined when the person can choose. */
+  #plannedTarget({ planningDiscussionId, scope, targetRef }: StoredImplementation) {
+    if (scope.type === "goal" && scope.conflict) return targetRef!;
     if (!planningDiscussionId || scope.type !== "brief") return undefined;
     const plan = this.#host.store.briefs.find(planningDiscussionId)?.plan;
     return plan && destinationOf(plan, this.#host.store.features.find(planningDiscussionId));
@@ -246,7 +249,7 @@ export class Completions {
     const targetRef = planned ?? implementation.targetRef ?? baseRef;
     const targetName = branchNameOf(targetRef);
     const delivery = store.completions.delivery(repositoryId);
-    const { method } = delivery ?? defaultDelivery;
+    const method = mergeMethodFor(implementation.scope, delivery);
     const path = "remote" in inspection ? commonDir : inspection.binding.path;
     const own = "remote" in inspection ? await this.#host.implementations.ownBranches(implementation.repositoryPath) : store.implementations.branchRefs(inspection.binding.repository.id);
     if (!own) throw new WorktreeError("records-unreadable", "Octave cannot confirm which branches belong to implementations.");
@@ -738,7 +741,7 @@ export class Completions {
       if (blocked?.code !== "conflicts" || !target.commit) return notApplicable;
       if (preview.conflict?.version !== version) return { status: "rejected", reason: "stale" };
       if ("remote" in inspection && !(await inspection.remote.sendTarget(inspection.head, target.commit))) return { status: "rejected", reason: "stale" };
-      text = askForResolution(target.commit);
+      text = askForResolution(`commit ${target.commit}`);
     }
     this.#requireOpen();
     const discussion = store.findDiscussion(discussionId)!;

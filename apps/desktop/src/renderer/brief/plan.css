@@ -74,3 +74,13 @@
 .merge-with-drafts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-weight: 550; }
 .merge-with-drafts li small { flex: none; padding: 2px 7px; border-radius: 8px; background: #ededf6; color: var(--sub); font-size: 11px; font-weight: 500; }
 .dialog.merge-with-drafts form > footer { margin-top: 22px; padding: 0; border: 0; gap: 10px; }
+/* The colors and the list are those of a review that conflicts. */
+.feature-conflict { border-bottom: 0; }
+.feature-conflict .notice-row .ask-agent { color: var(--ink); background: var(--paper); }
+.feature-conflict .failed { white-space: normal; }
+.feature-conflict .failed:hover { background: none; }
+.completion.feature-conflict .failed p { flex: 1; margin: 0; padding: 0; background: none; }
+.completion.feature-conflict .failed strong { display: block; font-weight: 600; }
+.completion.feature-conflict .failed small { display: block; white-space: normal; color: #8b5a3c; }
+/* As in a review that conflicts. */
+.feature-conflict + footer .feature-merge .primary:disabled { opacity: 1; background: #efedfa; color: #8781ab; }

@@ -4,6 +4,7 @@ import { maxTitleLength, type Discussion, type Implementation } from "@octave/co
 import { useState, type RefObject } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import { OpenWorktree } from "../editors/open-worktree.tsx";
+import { scopeName } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { useExpandShortcut } from "../studio/use-expand-key.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -53,7 +54,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
   const isGoal = implementation?.scope.type === "goal" && !implementation.scope.experiment;
   const brief = (
     <PaneButton
-      name={isGoal ? "Goal" : "Brief"}
+      name={isGoal ? scopeName(implementation) : "Brief"}
       shortcut={isGoal ? paneKeys.goal : paneKeys.brief}
       icon="brief"
       main={!implementation}

@@ -90,6 +90,8 @@ The plan holds what is intended: the name of the branch, and whether the person 
 - Until the final merge, each brief starts from the shared branch and merges into it. After it, the remaining briefs start from `main`.
 - The final merge always keeps the commits, with a fast-forward or a merge commit, whatever the repository uses for a single implementation. After a squash, `main` would not contain the commits that later briefs build on.
 - It needs one merged brief and no implementation that is still open. Drafts do not block it, but the person confirms them by name, and a draft that came in the meantime asks again.
+- While the Brief pane is open, Core compares the branch with `main`. Conflicts are saved like a refused merge, and go away when Git no longer finds them.
+- "Ask agent to resolve" starts an implementation from the shared branch and back to it. Its goal names the commit of `main` and has the merged briefs. Only one is open at a time, and it is no brief of the plan. Its merge never squashes, because the shared branch would lose its link to `main` and the same conflicts would come back. On a runner, the commit of `main` is sent before anything runs in the checkout.
 - A merge that Git refuses stays pending with its reason. The commit is recorded before `main` moves, so after a crash the next start can tell whether it did.
 
 ## Background cleanup

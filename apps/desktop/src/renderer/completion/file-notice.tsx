@@ -50,7 +50,7 @@ interface FileNoticeProps {
 }
 
 /** One row with a count of files, that opens the list of them below, and what the person can do about them. */
-function FileNotice({ className, labels, result, limit, files, total, before, after, children }: FileNoticeProps) {
+export function FileNotice({ className, labels, result, limit, files, total, before, after, children }: FileNoticeProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const list = useId();
   const shown = files.slice(0, limit);

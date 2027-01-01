@@ -23,6 +23,7 @@ let asked: string[];
 let program: RemoteProgram;
 let answer: ProjectTools | typeof missing | Error;
 let setup: Status["state"];
+let takesTarget: boolean;
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "octave-project-tools-"));
@@ -30,6 +31,7 @@ beforeEach(() => {
   program = new RemoteProgram();
   answer = node("22.1.0");
   setup = "completed";
+  takesTarget = true;
   const setups = new Set<string>();
   const host = {
     prepareTools: async (_session: string, without: string[]) => {
@@ -42,6 +44,10 @@ beforeEach(() => {
       asked.push(command);
       setups.add(id);
       return { state: "running", version: "new", events: [] };
+    },
+    delivery: async (_session: string, request: { operation: string; target?: string }) => {
+      asked.push(`${request.operation} ${request.target}`);
+      return takesTarget;
     },
     prepareAgent: () => program.prepareAgent(),
     startRun: (request: Parameters<RemoteProgram["startRun"]>[0]) => {
@@ -71,7 +77,7 @@ const decide = (choice: "continue" | "skip-tools") => core.handle({ type: "imple
 const setUp = (command: string) => core.handle({ type: "implementation.setup", implementationId: one().id, command });
 const send = (submissionId: string) => core.handle({ type: "message.submit", submissionId, discussionId: one().discussionId, text: "Go on", selection: sampleSelection });
 
-async function launch(setupCommand: string | null) {
+async function launch(setupCommand: string | null, bringsMain = false) {
   const repository = join(folder, "sample");
   mkdirSync(repository);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repository, encoding: "utf8" }).trim();
@@ -79,13 +85,21 @@ async function launch(setupCommand: string | null) {
   writeFileSync(join(repository, "sample.txt"), "sample\n");
   git("add", ".");
   git("-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", "commit", "-qm", "root");
+  const base = git("rev-parse", "HEAD");
+  const baseRef = git("symbolic-ref", "HEAD");
+  if (bringsMain) {
+    git("checkout", "-qb", "newer");
+    git("-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", "commit", "-qm", "newer", "--allow-empty");
+  }
+  const commit = git("rev-parse", "HEAD");
   const inspected = await core.review.read({ type: "repository.inspect", path: repository });
   if (!("path" in inspected)) throw new Error("No repository");
   core.handle({ type: "repositories.save", projectId: fixtureIds.octave, paths: [inspected.path as string] });
   core.handle({ type: "runner.add", name: "Paris", host: "paris" });
-  const result = core.handle({ type: "implementation.launch", launchId: "launch", runner: view().runners![0]!.id, repositoryId: view().repositories[0]!.id, baseRef: git("symbolic-ref", "HEAD"), base: git("rev-parse", "HEAD"),
-    selection: sampleSelection, setupCommand, source: { type: "goal", goal: "Try it", discussionId: null } });
+  const result = core.handle({ type: "implementation.launch", launchId: "launch", runner: view().runners![0]!.id, repositoryId: view().repositories[0]!.id, baseRef, base, targetRef: baseRef,
+    selection: sampleSelection, setupCommand, source: { type: "goal", goal: "Try it", discussionId: null, ...(bringsMain && { conflict: { commit } }) } });
   expect(result).toMatchObject({ status: "accepted" });
+  return commit;
 }
 const hasStarted = () => vi.waitFor(() => expect(program.started).toHaveLength(1));
 /** The agent is done, and another one can come. */
@@ -171,4 +185,16 @@ test("an implementation from before gets a setup command, without another first 
   expect(runs()).toEqual(["completed"]);
   send("second");
   await hasStarted();
+});
+
+test("the work that brings main into a branch gets the commit of main before anything runs there", async () => {
+  takesTarget = false;
+  const commit = await launch("pnpm install", true);
+  await vi.waitFor(() => expect(one()).toMatchObject({ status: "blocked", issue: { code: "remote-setup" } }));
+  expect(asked).toEqual([`target ${commit}`]);
+  takesTarget = true;
+  asked = [];
+  decide("continue");
+  await hasStarted();
+  expect(asked).toEqual([`target ${commit}`, "tools", "pnpm install", "tools", "agent"]);
 });

@@ -2,6 +2,7 @@ import { setupSuggestions } from "./setup-suggestions.ts";
 import { MissingSource, type DiscussionRunners } from "../runners/discussions.ts";
 import { ProjectToolsError, RunnerAccountError, RunnerSetupError, type CommandRunner, type RunnerPlace } from "../runners/command.ts";
 import { isAncestor } from "../completion/merge-git.ts";
+import { RemoteSource } from "../completion/remote.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -346,7 +347,8 @@ export class Implementations {
     } else {
       if (source.discussionId !== null && !store.hasDiscussion(source.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
       if (source.discussionId !== null && !this.#belongsTo(source.discussionId, repository.projectId)) return { status: "rejected", reason: "unknown-repository" };
-      scope = { type: "goal", title: titleOf(source.goal), markdown: source.goal,
+      scope = { type: "goal", title: source.conflict ? "Resolve conflicts with main" : titleOf(source.goal), markdown: source.goal,
+        ...(source.conflict && { conflict: source.conflict }),
         ...(source.experiment && { experiment: { question: source.goal, revision: 0, requirements: "", started: false, shares: [] } }) };
     }
     const problem = findSelectionProblem(catalog(), selection);
@@ -535,6 +537,11 @@ export class Implementations {
       try {
         if (!prepared) {
           await runners.prepare(remote, item.agent, { path: repositoryPath, revision: base, implementation: true });
+          // The runner only has what the branch has. Nothing has run in the checkout yet.
+          const conflict = item.scope.type === "goal" && item.scope.conflict;
+          if (conflict && !item.branch && !(await new RemoteSource(item, remote, runners).sendTarget(base, conflict.commit))) {
+            throw new Blocked({ code: "remote-setup", message: "The runner did not take the commit of main. Try again." });
+          }
           this.#save(id, { branch: "octave/" + session });
           prepared = true;
         }
@@ -589,6 +596,7 @@ export class Implementations {
         }
       } catch (error) {
         this.#requireOpen();
+        if (error instanceof Blocked) throw error;
         if (error instanceof ProjectToolsError) return this.#save(id, { status: "blocked" });
         if (error instanceof RunnerSetupError && !store.launches.implementation(discussionId)?.confirmed) {
           throw new Blocked({ code: "remote-setup", message: error.message });
