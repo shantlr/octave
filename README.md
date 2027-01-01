@@ -36,6 +36,8 @@ When the brief is ready, hand it off to a coding agent.
 
 Each implementation runs in its own Git worktree, so you can work on several things in parallel without interfering with your current checkout.
 
+On macOS, Spotlight skips new implementation copies under `checkouts.noindex` and copies staged for deletion under `removing.noindex`. Use your editor or Git to search these files. Existing checkouts and original projects keep their locations.
+
 Review the changes, leave comments on the code and ask the agent to make adjustments before merging.
 
 ![An implementation beside its code review, with the changed files, a diff and a comment on one of the new lines](docs/images/code-review.png)

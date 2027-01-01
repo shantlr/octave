@@ -1,6 +1,7 @@
 import { freshFixture } from "./copies.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import os from "node:os";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Records } from "../../src/worktrees/records.ts";
@@ -10,6 +11,7 @@ import { commitAll, git, makeDirty, recoverAll, runWorker, stateOf, type Fixture
 // Each test starts many Git processes, and other test files run at the same time.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
+const checkoutRoot = process.platform === "darwin" ? "checkouts.noindex" : "checkouts";
 let fixture: Fixture;
 let open: Worktrees[];
 
@@ -38,6 +40,41 @@ async function codeOf(work: Promise<unknown> | (() => unknown)) {
   return undefined;
 }
 
+test("startup and retries keep both recorded layouts through creation, cleanup and recreation", async () => {
+  const { root, request, repository } = fixture;
+  const platform = vi.spyOn(os, "platform");
+  try {
+    const requests = [request, { ...request, implementationId: "peer" }];
+    const interrupted = start({ afterStep(step) { if (step === "recorded") throw new Error("stop"); } });
+    platform.mockReturnValue("linux");
+    await expect(interrupted.prepare(request)).rejects.toThrow("stop");
+    platform.mockReturnValue("darwin");
+    await expect(interrupted.prepare(requests[1]!)).rejects.toThrow("stop");
+    const resumed = start();
+    const bindings = await Promise.all(requests.map((key) => resumed.prepare(key)));
+    for (const [index, key] of requests.entries()) {
+      const suffix = index === 0 ? "" : ".noindex";
+      const binding = bindings[index]!;
+      expect(dirname(dirname(binding.path))).toBe(join(root, "checkouts" + suffix));
+      expect(binding.branch).toBe("octave/" + basename(binding.path));
+      expect(await resumed.prepare(key)).toEqual(binding);
+      await runWorker({ root, request: key, action: "cleanup", killAt: "removal-recorded" });
+      expect((await start().recoverOne(key)).state).toBe("ready");
+      await runWorker({ root, request: key, action: "cleanup", killAt: "checkout-set-aside" });
+      const staging = join(root, "removing" + suffix);
+      expect(statSync(staging).mode & 0o777).toBe(0o700);
+      rmSync(join(staging, readdirSync(staging)[0]!, "price.txt"));
+      for (let retry = 0; retry < 2; retry++) expect((await start().recoverOne(key)).state).toBe("removed");
+      expect(git(repository, "rev-parse", binding.branch)).toBe(binding.base);
+      rmSync(dirname(dirname(binding.path)), { recursive: true });
+      expect(await resumed.recover(key, "recreate")).toMatchObject({ state: "ready", binding });
+      expect((await resumed.inspect(requests[1 - index]!)).state).toBe("ready");
+    }
+  } finally {
+    platform.mockRestore();
+  }
+});
+
 test("a new checkout has its own branch at the base, and the original stays as it was", async () => {
   const { repository, root, request } = fixture;
   const base = git(repository, "rev-parse", "main");
@@ -52,7 +89,7 @@ test("a new checkout has its own branch at the base, and the original stays as i
     branch: expect.stringMatching(/^octave\/impl-1-[0-9a-f]{12}$/),
     baseRef: "refs/heads/main",
     base,
-    path: expect.stringContaining(join(root, "checkouts")),
+    path: expect.stringContaining(join(root, checkoutRoot)),
   });
   expect(git(binding.path, "status", "--porcelain", "--ignored")).toBe("");
   expect(git(binding.path, "branch", "--show-current")).toBe(binding.branch);
@@ -63,8 +100,8 @@ test("a new checkout has its own branch at the base, and the original stays as i
 
 test("records are private, and nothing else is in the root", async () => {
   await start().prepare(fixture.request);
-  expect(readdirSync(fixture.root).sort()).toEqual(["checkouts", "worktree-records"]);
-  for (const name of ["", "checkouts", "worktree-records"]) expect(statSync(join(fixture.root, name)).mode & 0o777).toBe(0o700);
+  expect(readdirSync(fixture.root).sort()).toEqual([checkoutRoot, "worktree-records"]);
+  for (const name of ["", checkoutRoot, "worktree-records"]) expect(statSync(join(fixture.root, name)).mode & 0o777).toBe(0o700);
   expect(statSync(join(fixture.root, "worktree-records", "records.db")).mode & 0o777).toBe(0o600);
 });
 
@@ -126,7 +163,7 @@ test("IDs that look the same get different names, and no ID can leave the root",
   const ids = ["A b", "a-b", "../../escape", "--force", "é"];
   const bindings = await Promise.all(ids.map((implementationId) => worktrees.prepare({ ...fixture.request, implementationId })));
   expect(new Set(bindings.map(({ path }) => path.toLowerCase())).size).toBe(ids.length);
-  for (const { path } of bindings) expect(path.startsWith(join(fixture.root, "checkouts"))).toBe(true);
+  for (const { path } of bindings) expect(path.startsWith(join(fixture.root, checkoutRoot))).toBe(true);
   for (const implementationId of ["", "a\nb", "x".repeat(201)]) expect(await codeOf(worktrees.prepare({ ...fixture.request, implementationId }))).toBe("invalid-id");
 });
 
