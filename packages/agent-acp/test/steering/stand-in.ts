@@ -16,7 +16,7 @@ import { listen, type Agent } from "./listen.ts";
  * Its home is an empty folder, so it cannot reach the settings or the account of a person.
  */
 export async function start(backendId: BackendId, agent: Agent, program = join(import.meta.dirname, "bridge.ts")) {
-  const temporary = await temporaryFolder();
+  const temporary = await temporaryFolder("sockets");
   const folder = temporary.root;
   const cleanup: (() => unknown)[] = [];
   try {
