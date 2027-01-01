@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import { Fragment, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Dialog, focusFirst, Icon } from "./controls.tsx";
@@ -46,6 +47,7 @@ export function ImageDialog({ name, address, status, strip, onClose, children }:
           {several && <Steps current={several.current} count={several.images.length} show={show} />}
           <Fragment key={moves}>{children}</Fragment>
         </div>
+        <Opal waiting={address === undefined && !status} label="Loading image" />
         {address === undefined ? <div className="missing" /> : <ZoomedPicture key={moves} name={name} address={address} />}
         {several && <Filmstrip {...several} onShow={show} />}
       </Dialog>

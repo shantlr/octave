@@ -1,7 +1,7 @@
+import { Opal } from "../ui/opal.tsx";
 import { useEffect, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { ariaKeys, isMac, label, rebuildKey } from "../shortcuts.ts";
-import { useSlow } from "../use-slow.ts";
 import { describeUpdate, progress, shortRevision } from "./update-words.ts";
 import type { UpdatesControl } from "./use-updates.ts";
 import { Button } from "../ui/button.tsx";
@@ -11,9 +11,9 @@ export function UpdatesPage({ updates }: { updates: UpdatesControl }) {
   const [logProblem, setLogProblem] = useState("");
   const isRunning = state.status === "running";
   const isCurrent = !isRunning && state.status !== "failed" && comparison?.relation === "same";
-  const isChecking = useSlow(updates.isChecking && !isRunning);
+  const isChecking = updates.isChecking && !isRunning && !comparison;
   const { title, detail } = describeUpdate(state, comparison, { isChecking, hasCheckFailed });
-  const unknown = hasCheckFailed && !isChecking ? "Unknown" : "…";
+  const unknown = hasCheckFailed && !isChecking ? "Unknown" : "";
   const commits = comparison?.commits ?? [];
   const hidden = (comparison?.ahead ?? 0) - commits.length;
   // A failure for the same reason has already said it.
@@ -38,10 +38,13 @@ export function UpdatesPage({ updates }: { updates: UpdatesControl }) {
             <p>{detail}</p>
           </div>
         </div>
-        <dl className={isChecking ? "update-versions loading-line" : "update-versions"} aria-busy={isChecking}>
-          <div><dt>Installed</dt><dd>{comparison ? shortRevision(comparison.installed) : unknown}</dd></div>
-          <div><dt>Local main</dt><dd>{comparison ? (comparison.main === null ? "Not found" : shortRevision(comparison.main)) : unknown}</dd></div>
-        </dl>
+        <div className="update-versions" aria-busy={isChecking}>
+          <Opal waiting={isChecking} label="Checking local main" />
+          <dl>
+            <div><dt>Installed</dt><dd>{comparison ? shortRevision(comparison.installed) : unknown}</dd></div>
+            <div><dt>Local main</dt><dd>{comparison ? (comparison.main === null ? "Not found" : shortRevision(comparison.main)) : unknown}</dd></div>
+          </dl>
+        </div>
         <div className="update-fold" inert={!isRunning}>
           <div>
             <div className="update-track" role="progressbar" aria-label="Rebuild progress" aria-valuetext={title} aria-valuenow={isRunning ? progress[state.phase] : 0}>

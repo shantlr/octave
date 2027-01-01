@@ -127,7 +127,7 @@ test("Settings compares the build with main, follows a rebuild, and the new app 
   await next.quit();
 });
 
-test("a slow check keeps the last result, runs the line of Review and leaves the rebuild alone", async ({ lab }) => {
+test("a slow check keeps the last result, shows opal only on first load and leaves the rebuild alone", async ({ lab }) => {
   test.skip(process.platform !== "darwin", "The app menu is only on macOS");
   const demo = updateCheckout(join(lab.root, "sample-app"));
   const octave = await lab.open("updates-checking", { updates: { checkout: demo.checkout, revision: demo.main.slice(0, 10) } });
@@ -153,11 +153,11 @@ test("a slow check keeps the last result, runs the line of Review and leaves the
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "Updates" }).click();
   const status = dialog.getByRole("status").first();
-  const busy = dialog.locator('.update-versions.loading-line[aria-busy="true"]');
+  const busy = dialog.locator('.update-versions .opal[data-active="true"]');
   const rebuild = dialog.getByRole("button", { name: /Rebuild & Restart/ });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(busy).toBeVisible();
-  await expect(status).toContainText("Checking local main…");
+  await expect(status).not.toContainText("Checking local main…");
   await octave.screenshot("update-first-check");
   const place = await rebuild.boundingBox();
   await release();
@@ -167,8 +167,8 @@ test("a slow check keeps the last result, runs the line of Review and leaves the
   await octave.screenshot("update-checked");
 
   await comeBack();
-  await expect(busy).toBeVisible();
-  await expect(status).toHaveText("Last check · Octave is up to dateChecking local main…");
+  await expect(busy).toHaveCount(0);
+  await expect(status).toContainText("Installed build matches local main.");
   expectNear(await rebuild.boundingBox(), place);
   await octave.screenshot("update-refresh");
   await page.setViewportSize({ width: 760, height: 600 });
@@ -181,7 +181,7 @@ test("a slow check keeps the last result, runs the line of Review and leaves the
   await octave.screenshot("update-check-failed");
 
   await comeBack();
-  await expect(busy).toBeVisible();
+  await expect(busy).toHaveCount(0);
   await rebuild.click();
   await expect(status).toContainText("Preparing dependencies…");
   await expect(busy).toHaveCount(0);
@@ -194,7 +194,7 @@ test("a slow check keeps the last result, runs the line of Review and leaves the
   await expect(status).toContainText("Preparing dependencies…");
   for (const step of ["building", "verifying", "restarting", "end"] as const) demo.go(step);
   await expect(dialog.getByRole("button", { name: "Rebuilding" })).toHaveCount(0);
-  await expect(busy).toBeVisible();
+  await expect(busy).toHaveCount(0);
   await release();
   await expect(busy).toHaveCount(0);
   await octave.quit();

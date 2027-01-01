@@ -42,14 +42,9 @@
 .compact-brief footer .select { border-radius: 7px; padding: 8px 6px; line-height: 1.55; color: #464962; }
 .compact-brief footer .select span { max-width: 136px; }
 .compact-brief footer .select svg { color: inherit; }
-.loading-brief { padding: 6px 0; }
-.loading-brief i { display: block; height: 10px; border-radius: 5px; background: #e8e9f3; }
-.loading-brief i + i { margin-top: 12px; }
-.loading-brief .heading { height: 13px; margin: 30px 0 11px; background: #dddfee; }
-.loading-brief .point { position: relative; margin: 16px 0 0 20px; }
-.loading-brief .point::before { content: ""; position: absolute; left: -17px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: #dddfee; }
+.brief-body { position: relative; }
+.brief-body:has(> .opal[data-active="true"]) { min-height: 36vh; }
 @media (prefers-reduced-motion: no-preference) {
-  .compact-brief[open] .loading-brief { animation: brief-pulse 1.6s ease-in-out infinite alternate; }
   .compact-brief[open] [aria-label="Brief preview"] { animation: brief-appear .18s ease-out; }
   @keyframes brief-appear { from { opacity: 0; } }
 }

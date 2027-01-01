@@ -1,13 +1,17 @@
-.reference-pane { container-type: inline-size; }
+.reference-pane { container-type: inline-size; position: relative; }
+.reference-pane > .opal { top: 60px; }
+.folder-content { position: relative; }
 /* Both give way before the buttons do, and the name of the file keeps more. */
 .reference-pane header .parent { flex: 0 1 auto; min-width: 24px; max-width: 45%; margin-right: -8px; padding: 3px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sub); border-radius: 7px; }
 .reference-pane header .parent:hover { color: var(--accent); background: var(--selected); }
 .reference-pane header .files { margin-left: -5px; }
 .reference-pane header strong { min-width: 40px; }
 .folder-view { min-width: 0; }
+.folder-view .tree-pane { position: relative; }
+.folder-view .folder-files > .opal { height: var(--row); }
 .folder-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .folder-content > .file-thumbnail { align-self: center; margin: 20px; max-width: calc(100% - 40px); }
-.reference-pane .unread { margin: 0; padding: 5px 6px 5px calc(12px + var(--indent, 0px)); font-size: 12px; }
+.reference-pane .unread { min-height: var(--row, 27px); margin: 0; padding: 5px 6px 5px calc(12px + var(--indent, 0px)); font-size: 12px; }
 .reference-pane .unread:empty { display: none; }
 @container (max-width: 440px) {
   .folder-view { --tree-over: 1; }

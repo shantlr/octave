@@ -43,9 +43,10 @@ export function animateCurrent(canvas: HTMLCanvasElement) {
       started = undefined;
       return;
     }
-    // With fewer pixels than the screen has, the rounding of such faint colors shows as a grid.
+    // The soft gradients scale with the field. Bound the work even on a full Retina window.
     const scale = Math.min(devicePixelRatio, 2);
-    const [columns, rows] = [Math.round(width * scale), Math.round(height * scale)];
+    const columns = Math.min(480, Math.round(width * scale));
+    const rows = Math.min(320, Math.round(height * scale));
     if (canvas.width !== columns) canvas.width = columns;
     if (canvas.height !== rows) canvas.height = rows;
     context.setTransform(columns / width, 0, 0, rows / height, 0, 0);

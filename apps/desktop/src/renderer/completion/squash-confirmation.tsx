@@ -1,5 +1,6 @@
 import type { MergePreview } from "@octave/contracts";
-import { useEffect, useId, useState } from "react";
+import { useSlow } from "../use-slow.ts";
+import { useId, useState } from "react";
 import { Dialog, focusFirst, Icon } from "../controls.tsx";
 import { GenerationField } from "../ui/generation-field.tsx";
 import { Button } from "../ui/button.tsx";
@@ -22,20 +23,12 @@ interface SquashConfirmationProps {
 }
 
 const count = (amount: number, one: string) => `${amount} ${amount === 1 ? one : `${one}s`}`;
-/** A draft that is ready comes faster than this, and needs no word about it. */
-const noticeDelay = 250;
 
 /** The last look before a squash. What stands in the field is what the commit says. */
 export function SquashConfirmation({ discussionId, name, preview, confirmation, isCurrent, disabled, onClose, onConfirm }: SquashConfirmationProps) {
   const { text, amount = preview.result, isDrafting, problem, edit, redraft } = useSquashMessage(discussionId, confirmation.token);
-  const [isSlow, setIsSlow] = useState(false);
   const field = useId();
-  useEffect(() => {
-    if (!isDrafting) return setIsSlow(false);
-    const timer = setTimeout(() => setIsSlow(true), noticeDelay);
-    return () => clearTimeout(timer);
-  }, [isDrafting]);
-  const isShownDrafting = isDrafting && isSlow;
+  const isShownDrafting = useSlow(isDrafting);
   const [isAccepted, setIsAccepted] = useState(false);
   const { uncommitted } = preview;
   const canConfirm = isCurrent && !disabled && !isDrafting && text.trim() !== "" && (!uncommitted?.hasMixedEdits || isAccepted);

@@ -134,7 +134,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (live?.status === "stopping") return "Stopping. Your text stays here.";
     if (isSettling) return `Checking whether ${workerName} read your message`;
     if (!live && blocked !== undefined) return blocked;
-    if (!live && (!agent || selectionProblem) && noAgents) return noAgents;
+    if (!live && (!agent || selectionProblem) && noAgents !== undefined) return noAgents;
     if (!live && !agent) return "Choose a model to send";
     if (!live && selectionProblem) return problems[selectionProblem];
     if (isTooLong) return "Too long to send. Shorten it or remove a comment.";

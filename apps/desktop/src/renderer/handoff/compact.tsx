@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
@@ -174,9 +175,9 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
     {editing && <nav><Icon name="sparkle" />Editing draft</nav>}
     <article>
       <h1>{discussion.title}</h1>
-      {busy ? <div className="loading-brief" role="status" aria-label="Generating brief">
-        {[97,58,29,73,61,68,51,21,44].map((width, i) => <i key={width} className={i === 2 || i === 7 ? "heading" : i > 2 && i < 7 ? "point" : ""} style={{width: width+"%"}} />)}
-      </div> : editing ? <textarea autoFocus aria-label="Brief" readOnly={saving} value={text} onChange={(event) => edit(event.target.value)} /> :
+      <div className="brief-body">
+        <Opal waiting={busy} label="Generating brief" />
+        {busy ? null : editing ? <textarea autoFocus aria-label="Brief" readOnly={saving} value={text} onChange={(event) => edit(event.target.value)} /> :
       <div aria-label="Brief preview">
         <Markdown text={brief.goal} entryId={null} comments={undefined} />
         {lists.map((key) => briefLines(brief[key]).length > 0 && <Fragment key={key}>
@@ -186,6 +187,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
           </li>)}</ul>
         </Fragment>)}
       </div>}
+      </div>
       {!busy && decisions.length > 0 && <><h2>Decisions</h2><ul>{decisions.map(({ id, text, rationale }) => <li key={id}>{text}{rationale && " · " + rationale}</li>)}</ul></>}
       {message && <p role="status">{message}</p>}
       {isNoticeShown && <MockupNotice designs={designs} {...offer} disabled={locked} choice={mockups} />}

@@ -21,7 +21,7 @@ const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis a
 const settings = (octave: Instance) => octave.page.getByRole("dialog", { name: "Settings" });
 const row = (octave: Instance, agent: string) => settings(octave).getByRole("listitem").filter({ hasText: agent });
 const toggle = (octave: Instance, agent: string) => settings(octave).getByRole("switch", { name: `Use ${agent}` });
-const said = (octave: Instance) => settings(octave).getByRole("status");
+const said = (octave: Instance) => settings(octave).locator(".agent-settings > p[role=status]");
 const trackers = (octave: Instance) => octave.page.locator("[data-provider]").evaluateAll((elements) => elements.map((element) => element.getAttribute("data-provider")));
 const composerAgent = (octave: Instance) => field(octave.page, "Model for this discussion");
 const hint = (octave: Instance) => octave.page.locator(".composer .actions > [role=status]");
@@ -174,7 +174,9 @@ test("the switches work while a check is still under way", async ({ lab, agents 
   // These never answer, so the next check stays open.
   agents.onAgent = (agent) => { agent.receive = () => {}; };
   await checkAgain(octave);
-  await expect(said(octave)).toHaveText("Checking…");
+  await expect(octave.page.locator('.agent-settings li .opal[data-active="true"]').first()).toBeVisible();
+  await expect(said(octave)).not.toHaveText("Checking…");
+  await octave.screenshot("agent-check");
   await toggle(octave, "Codex").click();
   await expect(toggle(octave, "Codex")).not.toBeChecked();
   await expect(said(octave)).toHaveText("Existing discussions keep their agent.");

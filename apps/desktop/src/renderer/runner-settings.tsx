@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { RunnerMachine, RunnerProbe } from "@octave/contracts";
 import { Icon } from "./controls.tsx";
@@ -79,13 +80,14 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
         const result = checks[id];
         const connected = machine === local || (!!result && result !== "checking" && !lost[id]);
         const requirements = result && result !== "checking" ? result.requirements : undefined;
-        const state = !enabled ? "Disabled" : connected ? "Connected" : result === "checking" ? "Checking…" :
+        const state = !enabled ? "Disabled" : connected ? "Connected" : result === "checking" ? "" :
           result === null ? "Offline" : lost[id] ? "Reconnecting…" : "Not checked";
         return <Fragment key={id}>
-          <button className="machine" aria-expanded={open} disabled={saving} onClick={() => {
+          <button className="machine opal-row" aria-expanded={open} disabled={saving} onClick={() => {
             select(open ? "" : id);
             if (!open && machine !== local && enabled && !disabled) void check(id);
           }}>
+            <Opal waiting={enabled && result === "checking"} label={`Checking ${name}`} />
             <i><Icon name="runner" /></i>
             <span><b>{name}</b><small>{host}{connected && enabled && " · Connected"}</small></span>
             <span className="machine-state" data-connected={enabled && connected}>{state}</span>

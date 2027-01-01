@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import { Popover } from "./ui/popover.tsx";
 import type { AgentCatalog, AgentDefault, ModelRef } from "@octave/contracts";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -318,7 +319,10 @@ export function ModelPicker({ variant = "compact", label, icon, catalog, pins, v
             {renderOption(current, true)}
           </div>
         )}
-        {noAgents && <p className="no-agents" role="status">{noAgents}</p>}
+        {noAgents !== undefined && <p className="no-agents opal-region">
+          <Opal waiting={noAgents === "" && isOpen} label="Checking this Mac for agents" />
+          {noAgents && <span role="status">{noAgents}</span>}
+        </p>}
         <details open={isExpanded} hidden={groups.length === 0}>
           <summary
             // The focused line can end up below the edge while the list grows. The browser does not report the end of that

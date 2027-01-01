@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { Button } from "./ui/button.tsx";
@@ -216,13 +217,15 @@ export function RunnerSetupGuide({ id, agent, onContact }: {
   }, [id, agent, request, onContact]);
 
   const busy = ["checking", "installing", "verifying", "starting", "retrying", "offline"].includes(view);
+  const checking = view === "checking" || view === "starting" || view === "verifying";
   const waiting = view === "terminal";
   const signIn = view === "signed-out";
   const step = waiting || signIn ? 2 : ["verifying", "signed-in", "timeout", "retrying", "other-account"].includes(view) ||
     (request.action === "verify" && view === "offline") ? 3 : 1;
   return <section className="runner-agent" aria-label={name + " setup"}>
-    <div className="setup-line">
-      <div><b>{name}</b><small role="status">{notes[view]}</small></div>
+    <div className="setup-line opal-row">
+      <Opal waiting={checking} label={`${name} · ${notes[view]}`} />
+      <div><b>{name}</b><small role={checking ? undefined : "status"}>{!checking && notes[view]}</small></div>
       {(busy || signIn) && <span className="setup-step">{step} / 3</span>}
       {!busy && <button className="outline" type="button" onClick={() => start({
         action: waiting ? "verify" : signIn ? "login" : "check", session: crypto.randomUUID(),

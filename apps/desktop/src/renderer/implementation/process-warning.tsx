@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import type { RunningProcess } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
@@ -92,14 +93,17 @@ export function ProcessWarning({ id, disabled }: { id: string; disabled: boolean
   const count = rows?.length ?? 0;
   const roots = rows?.filter(row => !rows.some(parent => parent.pid === row.parent));
   const root = roots?.length === 1 ? roots[0] : undefined;
-  const title = rows === undefined ? "Checking running programs…" : rows === null ? "Octave can’t verify what’s running" :
+  const title = rows === undefined ? "" : rows === null ? "Octave can’t verify what’s running" :
     root ? `${root.name} is still running${duration(root.seconds)}` : `${count} processes are still running`;
   const reason = rows === null ? "Octave could not read the process list. Check again before continuing." :
     "The agent finished, but these programs could still change files. Octave will continue when they exit.";
   const retry = <Button className="outline" type="button" disabled={busy || rows === undefined} onClick={check}>Check again</Button>;
   const close = () => setOpen(false);
   return <section className="implementation-issue process-warning" aria-label="Running program warning">
-    <strong>{title}</strong>
+    <div className="opal-region">
+      <Opal waiting={rows === undefined} label="Checking running programs" />
+      <strong>{title}</strong>
+    </div>
     <p>{reason}</p>
     <div className="answers">
       {rows && <button className="primary" type="button" onClick={() => setOpen(true)}>View {count} {count === 1 ? "process" : "processes"}</button>}
@@ -111,7 +115,7 @@ export function ProcessWarning({ id, disabled }: { id: string; disabled: boolean
       {rows ? <>
         <p>{root && count === 2 ? `Ending ${root.name} also stops its child process.` : count === 1 ? "Ending this process also stops any children it starts." : "Octave will stop all listed processes and their descendants for this run."}</p>
         <ProcessTree rows={rows} />
-      </> : <p>{title}. {reason}</p>}
+      </> : <p>{title && `${title}. `}{reason}</p>}
       {message && <output>{message}</output>}
       <nav className="answers">
         <button type="button" className="outline" onClick={close}>Close</button>

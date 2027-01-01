@@ -1,9 +1,9 @@
+import { Opal } from "../ui/opal.tsx";
 import { filePaneWidths, type FolderContents, type PathPlace } from "@octave/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileTree } from "../file-tree/file-tree.tsx";
 import type { TreeFolder } from "../file-tree/tree.ts";
 import { TreePanel } from "../file-tree/tree-panel.tsx";
-import { useSlow } from "../use-slow.ts";
 
 type File = { path: string };
 type Loaded = Extract<FolderContents, { status: "loaded" }>;
@@ -33,7 +33,7 @@ export function FolderView({ discussionId, folder, name, selected, isTreeOpen, i
     const start = path && path + "/";
     setLevels((current) => new Map(current).set(path, { files: files.map((file) => ({ path: start + file })), folders: folders.map((child) => start + child), omitted }));
   }, []);
-  const unread = useCallback((path: string) => <Unread discussionId={discussionId} root={folder.path} path={path} onRead={add} />, [discussionId, folder.path, add]);
+  const reader = useCallback((path: string, waiting: boolean) => <FolderReader waiting={waiting} discussionId={discussionId} root={folder.path} path={path} onRead={add} />, [discussionId, folder.path, add]);
   const root = useMemo(() => treeOf(levels, ""), [levels]);
   // The rows keep the same function, so none of them renders again.
   const latest = useRef(onOpen);
@@ -43,7 +43,8 @@ export function FolderView({ discussionId, folder, name, selected, isTreeOpen, i
   return (
     <div className="folder-view tree-split">
       <TreePanel isOpen={isTreeOpen} width={width} limits={filePaneWidths.tree} isOver={isNarrow} onWidth={onTreeWidth}>
-        {root.isUnread ? unread("") : <FileTree label={`Files in ${name}`} root={root} path={selected} onOpen={open} unread={unread} />}
+        {reader("", !!root.isUnread)}
+        {!root.isUnread && <FileTree label={`Files in ${name}`} root={root} path={selected} onOpen={open} reader={reader} />}
         {omitted > 0 && <p className="omitted">{omitted.toLocaleString("en")} more files are not listed.</p>}
       </TreePanel>
       <div className="folder-content">{children}</div>
@@ -64,10 +65,10 @@ const problems = {
 };
 
 /** Reads its folder once it is on the page. */
-function Unread({ discussionId, root, path, onRead }: { discussionId: string; root: string; path: string; onRead: (path: string, contents: Loaded) => void }) {
+function FolderReader({ discussionId, root, path, onRead, waiting }: { waiting: boolean; discussionId: string; root: string; path: string; onRead: (path: string, contents: Loaded) => void }) {
   const [problem, setProblem] = useState<string>();
-  const isSlow = useSlow(problem === undefined);
   useEffect(() => {
+    if (!waiting) return;
     let current = true;
     window.octave.review.folder(discussionId, path ? `${root}/${path}` : root).then(
       (contents) => {
@@ -78,6 +79,9 @@ function Unread({ discussionId, root, path, onRead }: { discussionId: string; ro
       () => { if (current) setProblem("This folder could not be read."); },
     );
     return () => { current = false; };
-  }, [discussionId, root, path, onRead]);
-  return <p className="unread" role="status">{problem ?? (isSlow ? "Loading…" : "")}</p>;
+  }, [discussionId, root, path, onRead, waiting]);
+  return <>
+    <Opal waiting={waiting && !problem} label="Loading folder" />
+    {waiting && <p className="unread">{problem}</p>}
+  </>;
 }

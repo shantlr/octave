@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { BorderLight } from "./border-light.tsx";
 import "./generation-field.css";
-import { animateCurrent } from "./opal-current.ts";
+import { Ribbons } from "./opal.tsx";
 
 interface GenerationFieldProps {
   isGenerating: boolean;
@@ -15,13 +15,11 @@ interface GenerationFieldProps {
 
 /** Shows over a field that its content is being generated. Covers what it had, and keeps its size. */
 export function GenerationField({ isGenerating, label, hasBorderLight = false, children }: GenerationFieldProps) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => animateCurrent(canvas.current!), []);
   return (
     <div className="generation-field">
       {children}
       <div className="generation" data-active={isGenerating} aria-hidden>
-        <canvas ref={canvas} />
+        <Ribbons />
         {hasBorderLight && <BorderLight />}
       </div>
       <span className="generation-label" role="status">{isGenerating && label}</span>

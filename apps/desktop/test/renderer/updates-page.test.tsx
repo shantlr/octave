@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { UpdatesPage } from "../../src/renderer/updates/updates-page.tsx";
 import { useUpdates } from "../../src/renderer/updates/use-updates.ts";
 
+vi.mock("../../src/renderer/ui/opal-current.ts", () => ({ animateCurrent: () => undefined }));
+
 const same: UpdateComparison = { installed: "aaaaaaaaaa", main: "aaaaaaaaaabb", relation: "same", ahead: 0, commits: [], problem: null };
 const ahead: UpdateComparison = { ...same, main: "bbbbbbbbbbbb", relation: "ahead", ahead: 1, commits: [{ revision: "bbbbbbbbbbbb", subject: "Improve titles" }] };
 
@@ -41,18 +43,19 @@ afterEach(async () => {
 });
 
 const words = () => ["strong", "p"].map((name) => host.querySelector(`[role=status] ${name}`)!.textContent);
-const isBusy = () => host.querySelector("dl")!.matches('.loading-line[aria-busy="true"]');
+const isBusy = () => !!host.querySelector('.update-versions .opal[data-active="true"]');
 const wait = (time: number) => act(async () => void vi.advanceTimersByTime(time));
 const comeBack = () => act(async () => void window.dispatchEvent(new Event("focus")));
 const answer = (comparison: UpdateComparison, state: UpdateState = { status: "idle" }) => act(async () => looks.at(-1)!.answer({ state, comparison }));
 const fail = () => act(async () => looks.at(-1)!.fail());
 
-test("the first check shows the line after 200 ms and clears it with the result", async () => {
+test("the first check shows opal after 200 ms and clears it with the result", async () => {
   await wait(199);
   expect(isBusy()).toBe(false);
   await wait(1);
   expect(isBusy()).toBe(true);
-  expect(words()[0]).toBe("Checking local main…");
+  expect(host.querySelector(".opal")?.getAttribute("aria-label")).toBe("Checking local main");
+  expect(host.textContent).not.toContain("Checking");
   await answer(same);
   expect(isBusy()).toBe(false);
   expect(words()).toEqual(["Octave is up to date", "Installed build matches local main."]);
@@ -69,8 +72,8 @@ test("a refresh keeps the last result as the previous check, and a fast one show
 
   await comeBack();
   await wait(200);
-  expect(isBusy()).toBe(true);
-  expect(words()).toEqual(["Last check · Octave is up to date", "Checking local main…"]);
+  expect(isBusy()).toBe(false);
+  expect(words()).toEqual(["Octave is up to date", "Installed build matches local main."]);
   await answer(ahead);
   expect(isBusy()).toBe(false);
   expect(words()).toEqual(["Update available", "Local main is 1 commit ahead."]);
@@ -114,8 +117,8 @@ test("a check hides neither a rebuild nor why one failed", async () => {
   expect(words()).toEqual(["Building Octave…", "Building from local main · bbbbbbb"]);
   await act(async () => change({ status: "failed", message: "The build broke.", hasLog: true }));
   await wait(200);
-  expect(isBusy()).toBe(true);
-  expect(words()).toEqual(["Update failed · Checking local main…", "The build broke."]);
+  expect(isBusy()).toBe(false);
+  expect(words()).toEqual(["Update failed", "The build broke."]);
   await answer(ahead, { status: "failed", message: "The build broke.", hasLog: true });
   expect(words()).toEqual(["Update failed", "The build broke."]);
 });

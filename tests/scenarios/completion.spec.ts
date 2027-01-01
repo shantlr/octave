@@ -149,7 +149,7 @@ test("keyboard Review takes focus while loading and when empty, without taking i
   await page.keyboard.press(reviewKeys);
   await expect(pane).toBeFocused({ timeout: 5000 });
   await expect.poll(() => gate.waiting("review.files")).toBeGreaterThan(0);
-  await expect(pane.getByText("Loading review…")).toBeVisible();
+  await expect(pane.getByRole("status", { name: "Loading review" })).toBeVisible();
   await octave.screenshot("review-keyboard-loading");
   const presses = await trackReviewKeys(page);
   await page.keyboard.press("ControlOrMeta+Shift+C");
@@ -1968,13 +1968,13 @@ test("a late merge result cannot replace the working copy of the same file", asy
     });
   });
   await button(page, "Merge result").click();
-  await expect(page.getByText("Loading diff…")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading diff" })).toBeVisible();
   await expect.poll(() => octave.app.evaluate(({ ipcMain }) => ipcMain.listenerCount("release-result"))).toBe(1);
   write(folder, { "src/price.ts": "export const price = 3;\n" });
   await button(page, "Since launch").click();
   await expect(page.getByTestId("code")).toContainText("price = 3");
   await octave.app.evaluate(({ ipcMain }) => ipcMain.emit("release-result"));
-  await expect(page.locator(".review-loading")).toHaveCount(0);
+  await expect(page.locator('.review .opal[data-active="true"]')).toHaveCount(0);
   await expect(page.getByTestId("code")).toContainText("price = 3");
 });
 
@@ -2049,7 +2049,7 @@ test("the first diff waits for the merge controls, and then stays where it is", 
   await close();
 
   const review = page.locator(".review");
-  const loading = page.getByRole("status").filter({ hasText: "Loading review…" });
+  const loading = page.getByRole("status", { name: "Loading review" });
   const toolbar = review.locator(".toolbar");
   const line = page.getByTestId("code").locator(".line").first();
   const warning = button(page, "1 file with uncommitted changes");

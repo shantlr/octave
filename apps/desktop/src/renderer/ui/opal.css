@@ -1,0 +1,23 @@
+.opal-ribbons { opacity: .3; background: linear-gradient(120deg, #faf9ff, #f6f5ff 55%, #fcfbff); }
+.opal {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: clip;
+  opacity: 0;
+  transition: opacity 350ms ease-out;
+}
+.opal[data-active="true"] { opacity: 1; }
+/* Smooth the fine dither of the translucent gradients when the bitmap is enlarged. */
+.opal > canvas { display: block; width: 100%; height: 100%; filter: blur(2px); }
+@starting-style {
+  .opal[data-active="true"] { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opal { transition: none; }
+}
+.opal-region { position: relative; min-height: 1.5em; }
+.opal-row { position: relative; isolation: isolate; }
+.opal-row > .opal { z-index: -1; }

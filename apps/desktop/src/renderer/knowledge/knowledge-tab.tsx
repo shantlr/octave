@@ -6,6 +6,7 @@ import { ariaKeys, label } from "../shortcuts.ts";
 import { Button } from "../ui/button.tsx";
 import { useShortcuts } from "../ui/keys.ts";
 import { KnowledgeNotice } from "./notice.tsx";
+import { Opal } from "../ui/opal.tsx";
 import { StatementForm } from "./statement-form.tsx";
 import { dayOf } from "./words.ts";
 import "./knowledge-tab.css";
@@ -128,6 +129,7 @@ export function KnowledgeTab({ project, topic, onTopic, memoryVersion, toolbar, 
 
   return (
     <div className="knowledge-tab">
+      <Opal waiting={knowledge === undefined} label="Loading project knowledge" />
       {toolbar &&
         createPortal(
           <label className="knowledge-find">

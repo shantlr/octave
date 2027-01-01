@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import { Checkbox } from "../controls.tsx";
 import type { CommitBranch, ProjectRepository } from "@octave/contracts";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -109,8 +110,9 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
         toolbar,
       )}
       {notice && <div className="push-notice" role="status">{notice}</div>}
-      {!history ? !problem && <div className="commit-box"><p className="none">Loading…</p></div> : history.commits.length === 0 ? <div className="commit-box"><p className="none">No commits yet.</p></div> : (
-        <div className="commit-box" ref={box} data-open={commit !== undefined || undefined}>
+      <div className="commit-box" ref={box} data-open={commit !== undefined || undefined}>
+        <Opal waiting={!history && !problem} label="Loading commits" />
+        {history && (history.commits.length === 0 ? <p className="none">No commits yet.</p> : <>
           <div className="commit-list" ref={list}>
             <CommitGraph
               commits={history.commits}
@@ -127,20 +129,20 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
                   <>
                     <b>{name} compared with {upstream!.name}</b>
                     <p>{upstream!.ahead} ahead, {upstream!.behind} behind</p>
-                    <small>{lastFetch ?? `Checking ${upstream!.name}…`}</small>
+                    <small className="opal-region"><Opal waiting={!lastFetch} label={`Checking ${upstream!.name}`} />{lastFetch}</small>
                   </>
                 ),
               }}
             />
-            <p className="history-end" role="status" ref={end}>{isLoadingMore ? "Loading older commits…" : history.hasMore ? "" : "Beginning of history"}</p>
+            <p className="history-end" role="status" ref={end}><Opal waiting={isLoadingMore} label="Loading older commits" />{!isLoadingMore && !history.hasMore && "Beginning of history"}</p>
           </div>
           {commit && <DetailsPane actions={
             <BranchActions key={commit.hash} projectId={projectId} repositoryId={repositoryId} name={name}
               commit={commit} branches={all.filter((item) => !item.isRemote && item.tip === commit.hash)}
               busy={sending || isFetching} loadedAt={loadedAt} onSending={setSending} onNotice={setNotice} refresh={refresh} />
           } box={box} projectId={projectId} repositoryId={repositoryId} commit={commit} now={now} onClose={close} {...size} />}
-        </div>
-      )}
+        </>)}
+      </div>
     </>
   );
 }

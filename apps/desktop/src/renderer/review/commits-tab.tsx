@@ -4,7 +4,6 @@ import { CommitGraph } from "../commits/commit-graph.tsx";
 import { DetailsPane } from "../commits/details-pane.tsx";
 import { useCommitSelection } from "../commits/use-commit-selection.ts";
 import { useNow } from "../commits/use-now.ts";
-import { useSlow } from "../use-slow.ts";
 import { Message } from "./message.tsx";
 import { repositoryProblems } from "./review-text.ts";
 import type { CommitsState } from "./use-implementation-commits.ts";
@@ -23,10 +22,9 @@ interface CommitsTabProps {
 
 /** The commits of an implementation, until its merge. */
 export function CommitsTab({ state, isRemote, startName, targetName, ...place }: CommitsTabProps) {
-  const isSlow = useSlow(state.status === "loading");
   switch (state.status) {
     case "loading":
-      return isSlow && <p className="none" role="status">Loading…</p>;
+      return null;
     case "merged":
       return <Message title="This work was merged">Its commits are listed here only until the merge. The project’s Git tab shows what was merged.</Message>;
     case "failed":

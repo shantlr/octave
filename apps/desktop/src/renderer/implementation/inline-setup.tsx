@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import { branchNameOf, type Project } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
@@ -73,14 +74,15 @@ export function StartingBranch({ choice: { repository, look, base, branch, choos
   // Its place is taken from the start, so nothing moves when the branches arrive.
   if (!repository || look?.status === "rejected" || base?.branches.length === 0) return null;
   return (
-    <span className="starting-branch" title="Starting branch for a separate worktree">
+    <span className="starting-branch opal-row" title="Starting branch for a separate worktree">
+      <Opal waiting={!base} label="Checking branches" />
       <Icon name="branch" small />
       <Select
         label="Starting branch"
         compact={{}}
         disabled={!base}
         value={branch?.ref ?? ""}
-        options={[...(branch ? [] : [unchosen(base ? "Choose branch…" : "Checking")]), ...(base?.branches ?? []).map(({ ref, name, subject }) => ({ value: ref, label: name, description: subject }))]}
+        options={[...(branch ? [] : [unchosen(base ? "Choose branch…" : "")]), ...(base?.branches ?? []).map(({ ref, name, subject }) => ({ value: ref, label: name, description: subject }))]}
         onChange={(start) => {
           choose({ start });
           onChosen();

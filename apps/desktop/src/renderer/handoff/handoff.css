@@ -72,12 +72,4 @@
 .brief-lightbox:popover-open { margin: auto; width: 90vw; height: 88vh; display: flex; flex-direction: column; padding: 12px 0; gap: 8px; background: var(--paper); color: inherit; border: 0; border-radius: 14px; }
 .brief-lightbox .quiet { align-self: end; margin-right: 12px; }
 .brief-lightbox::backdrop { background: rgb(0 0 0 / 35%); }
-.brief-skeleton { flex: 1; min-height: 0; overflow: hidden; padding: 18px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.brief-skeleton div { display: grid; gap: 10px; margin-bottom: 32px; }
-.brief-skeleton b, .brief-skeleton i { height: 10px; border-radius: 5px; background: var(--line); }
-.brief-skeleton b { width: 34%; height: 15px; margin-bottom: 6px; }
-.brief-skeleton i:last-child { width: 72%; }
-@media (prefers-reduced-motion: no-preference) {
-  .handoff[open] .brief-skeleton div { animation: brief-pulse 1s ease-in-out infinite alternate; }
-}
-@keyframes brief-pulse { to { opacity: .45; } }
+.brief-document { position: relative; flex: 1; min-height: 0; display: flex; border-radius: 12px; }

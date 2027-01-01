@@ -27,17 +27,16 @@ interface Words {
   detail: string;
 }
 
-const checking = "Checking local main…";
 const checkFailed = "Local main could not be checked.";
 
 /** The headline of the page and the line below it. A check that runs or failed leaves the result of the one before in sight. */
 export function describeUpdate(state: UpdateState, comparison: UpdateComparison | undefined, { isChecking, hasCheckFailed }: { isChecking: boolean; hasCheckFailed: boolean }): Words {
   if (state.status === "running") return { title: phaseLabels[state.phase], detail: `Building from local main · ${shortRevision(state.revision)}` };
-  if (state.status === "failed") return { title: isChecking ? `Update failed · ${checking}` : "Update failed", detail: state.message };
-  if (!comparison) return hasCheckFailed && !isChecking ? { title: "Updates are unavailable", detail: checkFailed } : { title: checking, detail: "Comparing it with the installed build." };
+  if (state.status === "failed") return { title: "Update failed", detail: state.message };
+  if (!comparison) return hasCheckFailed && !isChecking ? { title: "Updates are unavailable", detail: checkFailed } : { title: "Build comparison", detail: "" };
   const result = describeComparison(comparison);
-  if (!isChecking && !hasCheckFailed) return result;
-  return { title: `Last check · ${result.title}`, detail: isChecking ? checking : checkFailed };
+  if (!hasCheckFailed || isChecking) return result;
+  return { title: `Last check · ${result.title}`, detail: checkFailed };
 }
 
 function describeComparison(comparison: UpdateComparison): Words {

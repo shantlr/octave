@@ -12,7 +12,8 @@ export const problems: Record<SelectionProblem, string> = {
 export function explainNoAgents(catalog: AgentCatalog) {
   if (offeredAgents(catalog).length > 0) return undefined;
   const agents = configurableAgents(catalog);
-  if (agents.some(({ availability, isOff }) => !isOff && (availability.status === "unchecked" || availability.status === "checking"))) return "Checking this Mac for agents…";
+  // An empty explanation reserves the status for the picker’s agent check.
+  if (agents.some(({ availability, isOff }) => !isOff && (availability.status === "unchecked" || availability.status === "checking"))) return "";
   if (agents.some(({ availability }) => availability.status === "available")) return "No agent is enabled. Turn one on in Settings → Agents.";
   return "No agent is ready to use. Settings → Agents shows what is missing.";
 }

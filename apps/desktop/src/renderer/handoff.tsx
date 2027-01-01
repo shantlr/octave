@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import type { WorkspaceData } from "./workspace-state.ts";
 import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
@@ -228,21 +229,16 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
         {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={saveFolder} onImplement={onImplement} onOpen={onOpen} />}
         {shown === "preview" && (
           <>
-            {busy ? (
-              <div className="brief-skeleton" role="status" aria-label="Generating brief">
-                {briefSections.map((section) => <div key={section}><b /><i /><i /></div>)}
-              </div>
-            ) : (
-              <pre tabIndex={0} aria-label="Brief preview">
-                {markdown}
-              </pre>
-            )}
+            <div className="brief-document">
+              <Opal waiting={busy} label="Generating brief" />
+              <pre tabIndex={0} aria-label="Brief preview">{!busy && markdown}</pre>
+            </div>
             {brief.openQuestions.trim() && <div>
               Resolve the open questions in the brief or <button className="outline" onClick={() => change({ parked: [brief.parked, brief.openQuestions].filter(Boolean).join("\n"), openQuestions: "" })}>Park all for later</button>
             </div>}
             {/* An answer to a button takes the place of the state for a moment, so nothing below moves. */}
             <p className="brief-ready-state" role="status">
-              {busy ? "Generating brief…" : status || readyState}
+              {busy ? "" : status || readyState}
             </p>
             <footer>
               <Button className="outline" workingText="Save as" onClick={() => save(briefFileName(discussion.title), markdown)}>

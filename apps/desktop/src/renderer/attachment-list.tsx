@@ -175,7 +175,7 @@ function AttachmentPreview({ file, strip, onMissing, onClose }: PreviewProps) {
     return () => { current = false; };
   }, [file.id]);
   const files = useContext(Files);
-  return <ImageDialog name={file.name} address={result?.address} status={!result ? "Loading image…" : result.address === undefined ? "This image could not be loaded." : ""} strip={strip} onClose={onClose}>
+  return <ImageDialog name={file.name} address={result?.address} status={result && result.address === undefined ? "This image could not be loaded." : ""} strip={strip} onClose={onClose}>
     {files && <Download file={{ type: "attachment.load", attachmentId: file.id, name: file.name }} />}
   </ImageDialog>;
 }

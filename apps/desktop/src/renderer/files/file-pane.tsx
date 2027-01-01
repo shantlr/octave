@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import { filePaneWidths, type FilePanePart, type PathPlace, type SessionFile } from "@octave/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
@@ -45,7 +46,6 @@ export function FilePane(props: FilePaneProps) {
 const explanations = {
   remote: "This file is on the remote runner, so it can’t be opened on this Mac.",
   outside: "This folder is outside the project. Use Show in Finder to see what is inside.",
-  loading: "Loading file…",
 };
 
 function OpenPath({ discussionId, target, image, selected, onSelect, onClose, isNarrow, treeWidth, onTreeWidth }: FilePaneProps & { isNarrow: boolean; treeWidth: number; onTreeWidth: (width: number) => Promise<unknown> }) {
@@ -75,7 +75,7 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
 
   const shown = place && place !== "unknown" && place.status === "found" ? place.shown : path;
   const name = nameOf(shown.replace(/(?<=.)\/$/, ""));
-  const content = !image && !place ? <p>{explanations.loading}</p>
+  const content = !image && !place ? null
     : place && place !== "unknown" && place.status === "remote" ? <p>{explanations.remote}</p>
     : folder?.isOutside ? <p>{explanations.outside}</p>
     : !isFile ? <p>Select a file to read it here.</p>
@@ -93,6 +93,7 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
         <FileActions key={JSON.stringify(file)} file={file} canReveal={isThere} canDownload={isThere && isFile} />
         <button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button>
       </header>
+      <Opal waiting={!image && !place} label="Loading file" />
       {hasTree
         ? <FolderView discussionId={discussionId} folder={folder!} name={name} selected={inFolder} isTreeOpen={isTreeOpen} isNarrow={isNarrow} treeWidth={treeWidth} onTreeWidth={onTreeWidth} onOpen={openFile}>{content}</FolderView>
         : content}

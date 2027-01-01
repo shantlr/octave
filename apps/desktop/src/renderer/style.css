@@ -392,20 +392,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
   border-radius: 0 0 4px 15px;
   mask-image: linear-gradient(transparent, black 76%);
 }
-/* Something below this edge is loading. The element needs a position. */
-.loading-line::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 4;
-  height: 2px;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, #7966d4, transparent) center / 35% 100% no-repeat;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .loading-line::before { animation: review-loading 1.5s linear infinite; }
-}
-@keyframes review-loading { from { background-position: -55%; } to { background-position: 155%; } }
+@keyframes sending-light { from { background-position: -55%; } to { background-position: 155%; } }
 .sending-cue::before {
   content: "";
   position: absolute;
@@ -423,7 +410,7 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
     mask-image: linear-gradient(transparent, black 76%), linear-gradient(90deg, transparent, black var(--fade), black calc(100% - var(--fade)), transparent);
     mask-composite: intersect;
   }
-  .sending-cue::before { opacity: .55; animation: review-loading 1.5s linear infinite; }
+  .sending-cue::before { opacity: .55; animation: sending-light 1.5s linear infinite; }
 }
 .follow-up-bubble [role="tooltip"] {
   display: none;
@@ -554,8 +541,8 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 
 /* Belongs to its reply, so it leaves together with it. */
 .details { width: min(400px, 100vw - 24px); max-height: min(520px, 100vh - 24px); padding: 16px 18px; position-area: bottom span-right; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; position-visibility: anchors-visible; overscroll-behavior: contain; font-size: 13px; line-height: 1.45; cursor: auto; }
-/* Drawn once its content is there, so it never opens empty and grows. */
-.details.loading { visibility: hidden; }
+.details.loading:not(:has(> .opal)) { visibility: hidden; }
+.details.loading:has(> .opal) { min-height: 96px; }
 .details h3 { font-size: 14px; font-weight: 620; }
 .details h4 { margin: 0; font-size: 13px; font-weight: 570; overflow-wrap: anywhere; }
 .details section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -696,7 +683,8 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .file-picture > .heading { display: flex; align-items: center; gap: 20px; padding: 16px 60px 16px 20px; min-height: 60px; }
 .file-picture strong, .reference-pane strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-picture button { flex: none; }
-.file-picture > .missing { width: min(90vw, 480px); height: 200px; }
+.file-picture > .opal { top: 60px; }
+.file-picture > .missing,
 .file-picture > .picture { width: min(90vw, 1600px); height: min(80vh, calc(100vh - 112px)); overflow: hidden; background: var(--side); cursor: zoom-in; touch-action: none; user-select: none; }
 .file-picture > .picture[data-hand="open"] { cursor: grab; }
 .file-picture > .picture[data-hand="closed"] { cursor: grabbing; }

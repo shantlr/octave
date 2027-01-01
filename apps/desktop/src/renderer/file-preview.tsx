@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "./workspace.ts";
 import { entriesOf } from "./conversation/selectors.ts";
@@ -116,11 +117,13 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
     setMayAppear(false);
     if (content.type !== "image") setAttempt(1);
   }, [isGrowing, mayAppear, content]);
-  if (!content) return <span title="Loading image…">{children}</span>;
   const { open } = files;
   const label = <>{children} <small>(image unavailable)</small></>;
   const fallback = open ? <PathButton path={path} onOpen={() => open(path, { entryId })}>{label}</PathButton> : <span>{label}</span>;
-  return content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback;
+  return <span className="opal-row">
+    <Opal waiting={!content} label="Loading image" />
+    {!content ? children : content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback}
+  </span>;
 }
 
 interface PictureProps {
@@ -198,24 +201,30 @@ export function FileBody({ discussionId, path, line = 0, image }: { image: Image
   const content = useFile(discussionId, path, image?.entryId, image && (attempt ? "retry" : "open"), attempt);
   const mark = useRef<HTMLElement>(null);
   useEffect(() => { mark.current?.scrollIntoView({ block: "center" }); }, [content]);
-  if (!content) return <p>Loading file…</p>;
-  if (image || content.type === "image") {
-    const failure = (
-      <div className="image-failure">
-        <code>{path}</code>
-        <div role="alert">{imageProblem(content)}</div>
-        <button className="outline" onClick={() => retry(n => n + 1)}>Retry</button>
-      </div>
-    );
-    return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} fallback={failure} /> : failure;
+  return <>
+    <Opal waiting={!content} label={image ? "Loading image" : "Loading file"} />
+    {content && render(content)}
+  </>;
+
+  function render(content: Preview) {
+    if (image || content.type === "image") {
+      const failure = (
+        <div className="image-failure">
+          <code>{path}</code>
+          <div role="alert">{imageProblem(content)}</div>
+          <button className="outline" onClick={() => retry(n => n + 1)}>Retry</button>
+        </div>
+      );
+      return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} fallback={failure} /> : failure;
+    }
+    if (content.type === "ambiguous" || content.type === "temporary-missing" || content.type === "remote") return <p>{imageProblem(content)}</p>;
+    if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
+    const lines = content.text.split("\n");
+    if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
+    const before = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";
+    const after = line < lines.length ? "\n" + lines.slice(line).join("\n") : "";
+    return <pre>{before}<mark ref={mark}>{lines[line - 1] || " "}</mark>{after}</pre>;
   }
-  if (content.type === "ambiguous" || content.type === "temporary-missing" || content.type === "remote") return <p>{imageProblem(content)}</p>;
-  if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
-  const lines = content.text.split("\n");
-  if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
-  const before = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";
-  const after = line < lines.length ? "\n" + lines.slice(line).join("\n") : "";
-  return <pre>{before}<mark ref={mark}>{lines[line - 1] || " "}</mark>{after}</pre>;
 }
 
 function imageProblem(content: Preview) {

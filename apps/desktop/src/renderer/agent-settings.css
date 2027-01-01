@@ -10,7 +10,7 @@
   li + li { border-top: 1px solid var(--line); }
   li > div { flex: 1; min-width: 0; font-size: 14px; }
   li b { font-weight: 700; }
-  li small { display: block; margin-top: 2px; font-size: 13px; color: var(--sub); }
+  li small { min-height: 1lh; display: block; margin-top: 2px; font-size: 13px; color: var(--sub); }
   .mark { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: #eff2f8; color: #37455f; }
   .mark[data-agent="claude-code"] { background: #fff1e9; }
 

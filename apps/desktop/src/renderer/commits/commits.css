@@ -29,12 +29,12 @@
 .branch-menu p { padding: 10px; text-align: center; color: var(--sub); }
 .commit-problem { flex: 0 0 100%; font-size: 13px; text-align: right; color: var(--warning); }
 
-.commit-box { flex: 1; min-height: 0; display: grid; grid-template: 100% / 100%; }
+.commit-box { position: relative; flex: 1; min-height: 0; display: grid; grid-template: 100% / 100%; }
 /* A narrow window limits the size that was chosen and leaves the choice alone. */
 .commit-box[data-open] { grid-template-columns: minmax(0, 1fr) 1px clamp(242px, var(--details-width), 100% - 401px); }
 .commit-box > .divider[aria-orientation=horizontal] { display: none; }
 .push-notice { overflow-wrap: anywhere; padding: 8px var(--inset); font-size: 13px; }
-.branch-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: -10px -20px 8px; padding: 14px 18px; border-bottom: 1px solid #dedfeb; background: #fafaff; font-size: 13px; line-height: 1.75; }
+.branch-actions { min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: -10px -20px 8px; padding: 14px 18px; border-bottom: 1px solid #dedfeb; background: #fafaff; font-size: 13px; line-height: 1.75; }
 .branch-actions > button, .push-review > div button { max-width: 100%; min-height: 33px; padding: 0 10px; border: 1px solid #dedfeb; border-radius: 8px; background: white; font: inherit; }
 .branch-actions > button:not([role]), .push-review > div button:last-child { background: #604bc5; color: white; border-color: transparent; font-weight: 550; }
 .branch-actions button:disabled { opacity: .6; }

@@ -1,3 +1,4 @@
+import { Opal } from "./ui/opal.tsx";
 import { Popover } from "./ui/popover.tsx";
 import type { ReplyUsage, Run, UsageResult } from "@octave/contracts";
 import { useEffect, useId, useLayoutEffect, useState } from "react";
@@ -35,6 +36,7 @@ export function ReplyDetails({ run, backendName, onHold, label = "Reply details"
         <Icon name="details" />
       </button>
       <Popover id={id} className={`popover details ${result ? "" : "loading"}`} role="dialog" aria-label={label} onBeforeToggle={({ newState }) => setIsOpen(newState === "open")}>
+        <Opal waiting={isOpen && !result} label="Loading reply details" />
         {result && (result !== "failed" && result.status === "loaded" ? <Usage usage={result.usage} run={run} backendName={backendName} /> : <span role="alert">The details could not be read. Close this and try again.</span>)}
       </Popover>
     </>

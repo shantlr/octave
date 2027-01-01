@@ -1,33 +1,12 @@
+import { Opal } from "../ui/opal.tsx";
+import { usePresence } from "../ui/use-presence.ts";
 import type { Run } from "@octave/contracts";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { Popover } from "../ui/popover.tsx";
 import "./turn-activity.css";
 
 type Actions = NonNullable<Run["activity"]>;
-
-// Keep the same children through a reversal. With reduced motion there is nothing to wait for.
-function usePresence(open: boolean, ref: RefObject<HTMLDivElement | null>) {
-  const [present, setPresent] = useState(false);
-  useLayoutEffect(() => {
-    if (open) {
-      setPresent(true);
-      return;
-    }
-    if (!present) return;
-    const animations = ref.current?.getAnimations() ?? [];
-    if (!animations.length) {
-      setPresent(false);
-      return;
-    }
-    let current = true;
-    void Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
-      if (current) setPresent(false);
-    });
-    return () => { current = false; };
-  }, [open, present, ref]);
-  return open || present;
-}
 
 export function TurnActivity({ runId, count, onHold }: { runId: string; count: number; onHold: (held: boolean, holder: string) => void }) {
   const id = useId();
@@ -59,8 +38,11 @@ function ActionList({ runId }: { runId: string }) {
   useEffect(() => {
     void window.octave.listActivity(runId).then(setActions, () => setActions(null));
   }, [runId]);
-  if (!actions) return <small>{actions === null ? "Could not load activity. Reopen to retry." : "Loading…"}</small>;
-  return <ul aria-label="Tool activity">{actions.map(action => <Action key={action.id} action={action} runId={runId} />)}</ul>;
+  return <section className="opal-region">
+    <Opal waiting={actions === undefined} label="Loading turn activity" />
+    {actions === null && <small>Could not load activity. Reopen to retry.</small>}
+    {actions && <ul aria-label="Tool activity">{actions.map(action => <Action key={action.id} action={action} runId={runId} />)}</ul>}
+  </section>;
 }
 
 const outcomes = { completed: "Done", failed: "Failed", running: "Started" };
@@ -94,7 +76,8 @@ function Action({ action, runId }: { action: Actions[number]; runId: string }) {
   }, [expanded]);
 
   return <li>
-    <button aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button className="opal-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Opal waiting={open && detail === undefined} label="Loading activity details" />
       <span data-state={action.status}>{outcomes[action.status]}</span>{action.title}
     </button>
     <div ref={fold} className="turn-fold" inert={!expanded}>

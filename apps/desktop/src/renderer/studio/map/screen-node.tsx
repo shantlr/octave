@@ -1,3 +1,4 @@
+import { Opal } from "../../ui/opal.tsx";
 import type { DesignRevision } from "@octave/contracts";
 import { memo, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "../../controls.tsx";
@@ -84,9 +85,10 @@ function ScreenPage({ revision, page, device, title, isLive, isUsed, onLoaded, o
   return (
     <>
       {shown && !(isStale && hasFailed) && <img className="picture" src={shown.address} alt="" draggable={false} />}
-      {hasFailed ? (
+      <Opal waiting={!shown && !hasFailed && !isUsed} label="Loading screen" />
+      {hasFailed && (
         <div className="blank"><strong>No picture</strong><span>This page could not be drawn. It can still be opened.</span></div>
-      ) : isStale ? <span className="stale">Loading the new version…</span> : null}
+      )}
       {isLive && <LivePage key={`${page.revisionId} ${page.digest}`} page={page} studio={revision.studio} title={title} isUsed={isUsed} onLoaded={onLoaded} {...(onWheel && { onWheel })} />}
       {children}
     </>

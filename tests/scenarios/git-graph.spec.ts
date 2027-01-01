@@ -386,7 +386,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
     await settle();
     expect(await limits()).toEqual([]);
     await scrollTo(page, "end");
-    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await expect(listEnd(page).getByRole("status", { name: "Loading older commits" })).toBeVisible();
     for (let turn = 0; turn < 6; turn += 1) {
       await scrollTo(page, turn % 2 ? "end" : 4000);
       await settle();
@@ -467,7 +467,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
   await test.step("a late answer never reaches another branch", async () => {
     await hold();
     await scrollTo(page, "end");
-    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await expect(listEnd(page).getByRole("status", { name: "Loading older commits" })).toBeVisible();
     await chooseBranch("old");
     await expect.poll(limits).toEqual([900, 300]);
     await expect(listEnd(page)).toHaveText("");
@@ -491,7 +491,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
     await expect(subjects(page)).toHaveCount(300);
     await hold();
     await scrollTo(page, "end");
-    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await expect(listEnd(page).getByRole("status", { name: "Loading older commits" })).toBeVisible();
     await page.getByRole("radiogroup", { name: "Repository" }).getByText("orchard-ledger", { exact: true }).click();
     await expect(subjects(page)).toHaveCount(0);
     await release();
@@ -504,7 +504,7 @@ test("scrolling near the end loads older commits once, in place, and never for a
     await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(760, 700));
     await hold();
     await scrollTo(page, "end");
-    await expect(listEnd(page)).toHaveText("Loading older commits…");
+    await expect(listEnd(page).getByRole("status", { name: "Loading older commits" })).toBeVisible();
     await octave.screenshot("git-18-narrow-loading");
     await release();
     await expect(subjects(page)).toHaveCount(600);

@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import type { Commit, CommitFiles } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Icon } from "../controls.tsx";
@@ -26,10 +27,13 @@ export function CommitDetails({ projectId, repositoryId, commit, now, onClose }:
       <h4>Author</h4>
       <span>{author} · <time dateTime={new Date(at).toISOString()} title={exactTime(at)}>{agoText(at, now)}</time></span>
       <h4>Changed files</h4>
-      {files?.paths.map((path) => <code key={path}>{path}</code>)}
-      {files && files.omitted > 0 && <small>and {files.omitted} more</small>}
-      {files?.paths.length === 0 && <small>None</small>}
-      {!files && <small>{loaded?.hash === hash ? "Could not read the files." : "Loading…"}</small>}
+      <div className="opal-region">
+        <Opal waiting={loaded?.hash !== hash} label="Loading changed files" />
+        {files?.paths.map((path) => <code key={path}>{path}</code>)}
+        {files && files.omitted > 0 && <small>and {files.omitted} more</small>}
+        {files?.paths.length === 0 && <small>None</small>}
+        {!files && loaded?.hash === hash && <small>Could not read the files.</small>}
+      </div>
       {shortParents.length > 0 && <h4>Parents</h4>}
       {shortParents.map((parent) => <code key={parent}>{parent}</code>)}
     </>

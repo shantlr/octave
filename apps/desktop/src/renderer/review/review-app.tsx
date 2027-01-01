@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import { useShortcuts } from "../ui/keys.ts";
 import { branchNameOf, maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -56,6 +57,7 @@ export function ReviewPane(props: PaneProps) {
     // It takes the focus on a click beside its controls, so its keys work from anywhere in it.
     <RightPane ref={pane} tabIndex={-1} className="review-pane" label="Review code" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
       <button className="quiet close-review" aria-label="Close review" title="Close review (Esc)" onClick={props.onClose}><Icon name="close" /></button>
+      <Opal waiting={!review && !isStopped} label="Loading review" />
       {review && narrow !== undefined ? (
         <Review {...props} review={review} reload={reload} isStopped={isStopped} narrow={narrow} />
       ) : isStopped ? <Message title="Octave stopped working">Quit and start Octave again. Your work is saved.</Message> : null}
@@ -129,6 +131,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
   const panel = (name: ReviewTab) => (review.isImplementation ? { role: "tabpanel", id: tabIds(tabsId, name).panel, "aria-labelledby": tabIds(tabsId, name).tab, hidden: name !== tab } : {});
   const commitsPanel = review.isImplementation && (
     <div className="review-page commits-tab" {...panel("commits")}>
+      <Opal waiting={commits.status === "loading" && !isChanges} label="Loading commits" />
       <CommitsTab state={commits} projectId={review.repositories[0]?.projectId ?? ""} repositoryId={implementation?.repositoryId ?? ""} isRemote={runnerId !== undefined}
         startName={implementation ? branchNameOf(implementation.baseRef) : ""} targetName={branchNameOf(preview?.target.ref ?? implementation?.targetRef ?? implementation?.baseRef ?? "")} />
     </div>
@@ -137,6 +140,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
   return (
     <div ref={root} className="review" aria-busy={navigation.isReady ? undefined : loading}>
       {header}
+      <Opal waiting={isChanges && !navigation.isReady && !isStopped} label="Loading review" />
       {navigation.isReady ? (
         <>
           {runnerId && implementation?.branch && !isTurn && <LocalSnapshot key={discussionId} discussionId={discussionId}
@@ -185,7 +189,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
                     {changes && !isResult && <>{viewedCount}/{changeCount}<span> viewed</span></>}
                   </span>
                 </div>
-                <div className={`workspace tree-split ${loading ? "loading-line" : ""}`} aria-busy={loading}>
+                <div className="workspace tree-split" aria-busy={loading}>
                   <TreePanel isOpen={navigation.isTreeOpen} width={treeWidth} limits={reviewTreeWidths} isOver={narrow} onWidth={(next) => window.octave.review.saveTreeWidth(next)}>
                     <ChangedFiles
                       root={navigation.rootFolder}
@@ -199,55 +203,54 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
                     />
                     {look?.changes && look.changes.omitted > 0 && <p className="omitted">{look.changes.omitted.toLocaleString("en")} more files are not listed.</p>}
                   </TreePanel>
-                  {loading && (
-                    <div className="review-loading">
-                      {path && <strong title={path}>{path}</strong>}
-                      <p role="status">{look ? "Loading diff…" : "Finding changed files…"}</p>
-                    </div>
-                  )}
-                  {shown && look && (
-                    <OpenFile
-                      key={`${shown.key} ${shown.path}`}
-                      shown={shown}
-                      view={navigation.view}
-                      comparedWith={comparedWith}
-                      problem={look.problem && repositoryProblems[look.problem]}
-                      outdated={outdated}
-                      comments={comments.filter((comment) => comment.path === shown.path || (comment.side === "original" && comment.path === shown.file?.oldPath))}
-                      states={states}
-                      notes={notes}
-                      onRefresh={navigation.refresh}
-                      onSelect={(file, { side, start, end }, excerpt) => {
-                        if (isTurn) return setReport("Comments belong to all changes. Choose them above first.");
-                        if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
-                        if (excerpt.length > maxExcerptLength) return setReport("Too many lines for one comment. Mark fewer.");
-                        setReport("");
-                        const existing = comments.find((comment) => comment.side === side && comment.start === start && comment.end === end && comment.revision.version === file[side].version && comment.path === pathOn(file, side));
-                        return notes.start(
-                          existing ?? {
-                            id: `code-comment-${crypto.randomUUID()}`,
-                            discussionId,
-                            repositoryId: repository.id,
-                            repositoryName: repository.name,
-                            path: pathOn(file, side),
-                            side,
-                            start,
-                            end,
-                            excerpt,
-                            revision: { head: file.head, version: file[side].version!, ...(file.base !== null && { base: file.base }) },
-                            text: "",
-                            isAdded: false,
-                          },
-                        );
-                      }}
-                    />
-                  )}
+                  <div className="review-diff">
+                    {navigation.isWaiting && path && <div className="file-heading"><strong title={path}><span>{path}</span></strong></div>}
+                    <Opal key={path} waiting={navigation.isWaiting && !!look} label="Loading diff" />
+                    {shown && look && (
+                      <OpenFile
+                        key={`${shown.key} ${shown.path}`}
+                        shown={shown}
+                        view={navigation.view}
+                        comparedWith={comparedWith}
+                        problem={look.problem && repositoryProblems[look.problem]}
+                        outdated={outdated}
+                        comments={comments.filter((comment) => comment.path === shown.path || (comment.side === "original" && comment.path === shown.file?.oldPath))}
+                        states={states}
+                        notes={notes}
+                        onRefresh={navigation.refresh}
+                        onSelect={(file, { side, start, end }, excerpt) => {
+                          if (isTurn) return setReport("Comments belong to all changes. Choose them above first.");
+                          if (isResult) return setReport(isStarted ? "This work was merged, so it takes no comments any more." : "Comments belong to the changes since launch. Switch to them first.");
+                          if (excerpt.length > maxExcerptLength) return setReport("Too many lines for one comment. Mark fewer.");
+                          setReport("");
+                          const existing = comments.find((comment) => comment.side === side && comment.start === start && comment.end === end && comment.revision.version === file[side].version && comment.path === pathOn(file, side));
+                          return notes.start(
+                            existing ?? {
+                              id: `code-comment-${crypto.randomUUID()}`,
+                              discussionId,
+                              repositoryId: repository.id,
+                              repositoryName: repository.name,
+                              path: pathOn(file, side),
+                              side,
+                              start,
+                              end,
+                              excerpt,
+                              revision: { head: file.head, version: file[side].version!, ...(file.base !== null && { base: file.base }) },
+                              text: "",
+                              isAdded: false,
+                            },
+                          );
+                        }}
+                      />
+                    )}
+                  </div>
+                  <Opal key={repository.id} waiting={navigation.isWaiting && !look} label="Finding changed files" />
                 </div>
               </>
             )}
           </div>
         </>
-      ) : isChanges && loading && <p className="first-loading loading-line" role="status">Loading review…</p>}
+      ) : null}
       {commitsPanel}
     </div>
   );

@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import { Dialog } from "../controls.tsx";
 import { Select } from "../select.tsx";
 import type { Commit, CommitBranch, CommitsResults, PushPreview } from "@octave/contracts";
@@ -23,7 +24,7 @@ export function BranchActions(props: Props) {
   if (!branches.length) return null;
   const branch = branches.length === 1 ? branches[0]!.name : branches.find((item) => item.name === chosen)?.name;
   return (
-    <div className="branch-actions">
+    <div className="branch-actions opal-row">
       {branches.length > 1 && (
         <Select label="Local branch" value={branch ?? ""} onChange={choose} compact={branch ? {} : { text: "Choose local branch…" }}
           options={branches.map(({ name }) => ({ label: name, value: name }))} />
@@ -42,6 +43,7 @@ function Action({ projectId, repositoryId, name, commit, branch, busy, loadedAt,
   const tip = commit.hash;
   const [remote, choose] = useState<string | null>(null);
   const [answer, setAnswer] = useState<Result>();
+  const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<PushPreview>();
 
   const sending = useRef(false);
@@ -49,10 +51,10 @@ function Action({ projectId, repositoryId, name, commit, branch, busy, loadedAt,
   useEffect(() => {
     let current = true;
     if (busy) return;
-    setAnswer(undefined);
+    setChecking(true);
     void window.octave.commits.push(projectId, repositoryId, { branch, tip, remote, review: null })
       .catch(() => ({ status: "rejected", reason: "failed" }) as const)
-      .then((result) => { if (current) setAnswer(result); });
+      .then((result) => { if (current) { setAnswer(result); setChecking(false); } });
     return () => { current = false; };
   }, [projectId, repositoryId, branch, tip, remote, loadedAt, busy]);
 
@@ -70,14 +72,16 @@ function Action({ projectId, repositoryId, name, commit, branch, busy, loadedAt,
   }
 
   const displayed = review ?? answer;
-  if (!displayed) return <small>Checking {branch}…</small>;
-  if (displayed.status !== "preview") return <><small>{failure(displayed)}</small><button disabled>Push</button></>;
+  const loader = <Opal waiting={!displayed} label={`Checking ${branch}`} />;
+  if (!displayed) return <>{loader}<small /></>;
+  if (displayed.status !== "preview") return <>{loader}<small>{failure(displayed)}</small><button disabled>Push</button></>;
   const { destination, publish, commits, blocked, remotes } = displayed;
   const route = branch + " → " + destination;
   const label = publish ? "Publish " + branch : "Push " + commits.length + (commits.length === 1 ? " commit" : " commits");
   const synced = blocked === "Up to date";
   return (
     <>
+      {loader}
       <div>
         <small>{synced ? "Already on " + destination : blocked ?? (publish ? "Local branch · No upstream" : "Latest on " + branch)}</small>
         {route}
@@ -86,7 +90,7 @@ function Action({ projectId, repositoryId, name, commit, branch, busy, loadedAt,
         <Select label="Publish to remote" value={displayed.remote} onChange={choose} compact={{}}
           options={remotes.map((item) => ({ label: item, value: item }))} />
       )}
-      <button disabled={busy || !!blocked} onClick={() => setReview(displayed)}>
+      <button disabled={busy || checking || !!blocked} onClick={() => setReview(displayed)}>
         {synced ? blocked : publish ? "Publish branch…" : blocked ? "Push" : "↑ Push " + commits.length}
       </button>
       {review && (

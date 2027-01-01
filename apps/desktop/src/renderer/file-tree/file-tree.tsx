@@ -21,8 +21,8 @@ interface FileTreeProps<File extends { path: string }> {
   /** This and the functions below stay the same between renders, or every row renders again. */
   describe?: (file: File) => FileRowParts;
   onOpen: (path: string) => void;
-  /** Stands in an open folder that is unread. */
-  unread?: (path: string) => ReactNode;
+  /** Reads an open folder and stays mounted while its content appears. */
+  reader?: (path: string, waiting: boolean) => ReactNode;
 }
 
 type RowsProps<File extends { path: string }> = Omit<FileTreeProps<File>, "label" | "root"> & {
@@ -83,7 +83,7 @@ export const FileTree = memo(function FileTree<File extends { path: string }>({ 
 }) as <File extends { path: string }>(props: FileTreeProps<File>) => ReactNode;
 
 function Rows<File extends { path: string }>({ folder, depth, changed, onToggle, ...props }: RowsProps<File>) {
-  const { path, startsOpen = false, describe, onOpen, unread } = props;
+  const { path, startsOpen = false, describe, onOpen, reader } = props;
   const { files } = folder;
   const limit = useBatches(startsOpen ? 0 : folder.folders.length);
   const row = (file: File) => <Row key={file.path} file={file} isCurrent={file.path === path} describe={describe} onOpen={onOpen} />;
@@ -104,7 +104,8 @@ function Rows<File extends { path: string }>({ folder, depth, changed, onToggle,
               {child.count !== undefined && <small>{child.count}</small>}
             </button>
             <div className="folder-files" data-deep={depth >= 3} data-open={isOpen} inert={!isOpen}>
-              {child.isUnread ? isOpen && unread?.(child.path) : <Rows {...props} folder={child} depth={depth + 1} changed={changed} onToggle={onToggle} />}
+              {isOpen && reader?.(child.path, !!child.isUnread)}
+              {!child.isUnread && <Rows {...props} folder={child} depth={depth + 1} changed={changed} onToggle={onToggle} />}
             </div>
           </li>
         );

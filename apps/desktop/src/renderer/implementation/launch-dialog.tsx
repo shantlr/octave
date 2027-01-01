@@ -1,3 +1,4 @@
+import { Opal } from "../ui/opal.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { useAttachments } from "../attachments.tsx";
 import { useDraft, useWorkspaceStore } from "../workspace.ts";
@@ -87,7 +88,7 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
     if (problem) return problem;
     if (intent.type === "goal" && draft.problem) return draft.problem;
     if (repositories.length > 0 && !repository) return "Choose a repository.";
-    if (choice.refreshing) return "Checking branches…";
+    if (choice.refreshing) return "";
     if (planned?.isShared && choice.repository) {
       if (choice.shared && "problem" in choice.shared) return choice.shared.problem;
     } else if (choice.missingRef !== null) return `The local branch ${branchNameOf(choice.missingRef)} is no longer available. Choose where to start.`;
@@ -96,7 +97,7 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
     else if (base && !target) return "Choose a branch to merge into.";
     if (!selection || agentProblem) {
       const noAgents = explainNoAgents(workspace.catalog);
-      if (noAgents) return noAgents;
+      if (noAgents !== undefined) return noAgents;
     }
     if (!selection) return "Choose a model.";
     return agentProblem ? problems[agentProblem] : "";
@@ -152,7 +153,10 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
           {offer.field}
         </div>
         <footer>
-          <span role="alert">{runner.problem || missing()}</span>
+          <span role="alert" className="opal-region">
+            <Opal waiting={choice.refreshing && !choice.look && !runner.problem && !problem} label="Checking branches" />
+            {runner.problem || missing()}
+          </span>
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
