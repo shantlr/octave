@@ -1,6 +1,7 @@
 import { commandProblem, defaultVariable, type TerminalVariable } from "@octave/contracts/terminal";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import { Checkbox, Dialog, Icon } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { draftOf, formOf, previewOf, sameForm } from "./command-form.ts";
 import { CommandInput } from "./command-input.tsx";
@@ -57,14 +58,14 @@ export function CommandEditor({ place, repositoryName, saved }: EditedCommand) {
     discard();
   };
   const save = () =>
-    void work(async () => {
+    work(async () => {
       const draft = draftOf(form);
       const wrong = commandProblem(draft);
       if (wrong) return wrong;
       const result = await window.octaveTerminal.saveCommand(place, saved?.id ?? null, draft);
       return result.status === "rejected" ? result.message : undefined;
     });
-  const remove = () => void work(() => window.octaveTerminal.deleteCommand(place, saved!.id).then(() => undefined));
+  const remove = () => work(() => window.octaveTerminal.deleteCommand(place, saved!.id).then(() => undefined));
 
   const { passes, mode, busy, command } = form;
   const variable = `$${form.variable.trim() || defaultVariable}`;
@@ -152,9 +153,9 @@ export function CommandEditor({ place, repositoryName, saved }: EditedCommand) {
       </Fold>
       <footer>
         {saved && (
-          <button type="button" className="quiet danger" disabled={isBusy} onClick={remove}>
+          <Button type="button" className="quiet danger" disabled={isBusy} onClick={remove}>
             Delete
-          </button>
+          </Button>
         )}
         <span />
         <button type="button" className="quiet" onClick={discard}>

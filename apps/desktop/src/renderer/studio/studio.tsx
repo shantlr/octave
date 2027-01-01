@@ -1,5 +1,7 @@
 import { useWorkspaceFields } from "../workspace.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { Button } from "../ui/button.tsx";
+import { Form } from "../ui/form.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { maxDesignLength, studioWidths, type DesignComment, type DesignPlace, type DesignRevision, type Discussion } from "@octave/contracts";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -37,7 +39,7 @@ export function Studio({ discussion: { id }, control, coreStopped }: StudioProps
   const isWide = control.isWide(id);
   const shared: ScreenProps = { discussionId: id, designs, base, control, waiting: control.waiting(designs, id), disabled: coreStopped };
   /** The composer decides whether and what it sends, as with its own button. The expanded Studio has none. */
-  const sendDraft = () => isWide ? void control.send(id) : pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
+  const sendDraft = () => isWide ? control.send(id) : pane.current!.closest(".stage")!.querySelector<HTMLFormElement>(".composer")?.requestSubmit();
   const isAlone = !hasMap(designs);
   // Once it was there, the map stays behind the focused mode as it is, with everything that was done in its pages.
   const hadMap = useRef(false);
@@ -101,12 +103,12 @@ function Start(props: ScreenProps) {
       </header>
       <div className="studio-start">
         <p>Ask the agent of this discussion for a mockup, or paste HTML that you have. No repository is needed.</p>
-        <button type="button" className="primary" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "mockup" })}>
+        <Button type="button" className="primary" disabled={disabled} onClick={() => control.ask(discussionId, { type: "mockup" })}>
           Ask for a mockup
-        </button>
-        <button type="button" className="outline" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>
+        </Button>
+        <Button type="button" className="outline" disabled={disabled} onClick={() => control.ask(discussionId, { type: "directions" })}>
           Ask for three directions
-        </button>
+        </Button>
         <button type="button" className="outline" disabled={disabled} onClick={() => control.startPaste(discussionId)}>
           Paste HTML
         </button>
@@ -147,31 +149,31 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
         <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} />
         <ExpandButton discussionId={discussionId} control={control} />
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
-          <button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && void control.branch(revision)}>Branch {label}</button>
-          {isApproved && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "remove")}>Remove {label} from selection</button>}
+          <Button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && control.branch(revision)}>Branch {label}</Button>
+          {isApproved && <Button type="button" disabled={disabled} onClick={() => control.organize(revision, "remove")}>Remove {label} from selection</Button>}
           {!revision.isSetAside && <AsideButton className="menu-aside" onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />}
-          {group.current !== revision && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "try")}>Try {label} in flow</button>}
-          {group.id !== revision.directionId && <button type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</button>}
+          {group.current !== revision && <Button type="button" disabled={disabled} onClick={() => control.organize(revision, "try")}>Try {label} in flow</Button>}
+          {group.id !== revision.directionId && <Button type="button" disabled={disabled} onClick={() => control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</Button>}
           {designs.flows.flatMap(({ name, steps }) => {
             const at = steps.findIndex(({ id }) => id === group.id);
             if (at < 0 || steps.length < 2) return [];
             const where = designs.flows.length > 1 ? ` in “${name}”` : "";
             return ([[-1, "earlier"], [1, "later"]] as const).filter(([by]) => steps[at + by]).map(([, word]) => (
-              <button key={`${name} ${word}`} type="button" disabled={disabled} onClick={() => void control.organize(group.current, word, name)}>Move {word}{where}</button>
+              <Button key={`${name} ${word}`} type="button" disabled={disabled} onClick={() => control.organize(group.current, word, name)}>Move {word}{where}</Button>
             ));
           })}
-          {designs.screens.filter(s => s !== group).map(s => <button key={s.id} type="button" disabled={disabled} onClick={() => void control.organize(revision, "group", s.id)}>Group with {designs.label(s.root)} · {s.root.title}</button>)}
-          <button type="button" title={`Save ${label} as one HTML file`} disabled={disabled} onClick={() => void control.exportHtml(revision, label)}>
+          {designs.screens.filter(s => s !== group).map(s => <Button key={s.id} type="button" disabled={disabled} onClick={() => control.organize(revision, "group", s.id)}>Group with {designs.label(s.root)} · {s.root.title}</Button>)}
+          <Button type="button" title={`Save ${label} as one HTML file`} disabled={disabled} onClick={() => control.exportHtml(revision, label)}>
             Export
-          </button>
+          </Button>
           {/* The map has these, and there is none for a single mockup. */}
-          {!onMap && <button type="button" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>Ask for three directions</button>}
+          {!onMap && <Button type="button" disabled={disabled} onClick={() => control.ask(discussionId, { type: "directions" })}>Ask for three directions</Button>}
           {!onMap && <button type="button" disabled={disabled} onClick={() => control.startPaste(discussionId)}>Paste HTML…</button>}
         </Menu>
         <div className="approval-state" data-aside={revision.isSetAside}>
           <AsideButton onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />
           {(isApproved || !revision.isSetAside) && (
-            <button
+            <Button
               type="button"
               className={isApproved ? "approve approved" : "primary approve"}
               aria-label={isApproved ? `Remove approval for ${label}` : `Approve ${label}`}
@@ -179,10 +181,10 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
               title={isApproved ? undefined : `Approve ${label}`}
               disabled={disabled}
               // The second click of a double click would take the first one back.
-              onClick={({ detail }) => detail < 2 && void (isApproved ? control.organize(revision, "remove") : control.approve(revision))}
+              onClick={({ detail }) => detail < 2 && (isApproved ? control.organize(revision, "remove") : control.approve(revision))}
             >
               {isApproved ? <><span><Icon name="check" small />Approved</span><span>Remove approval</span></> : replaces ? `Replace ${designs.label(replaces)}` : "Approve"}
-            </button>
+            </Button>
           )}
           {/* The button names what it does, so this says what is. Always there, so that screen readers notice a change. */}
           <span role="status" id={approvalState}>{label} is {isApproved ? "approved" : "not approved"}</span>
@@ -238,12 +240,11 @@ function Paste({ pasted, ...props }: ScreenProps & { pasted: string }) {
     : [];
 
   return (
-    <form
+    <Form
       className="paste"
-      onSubmit={(event) => {
-        event.preventDefault();
+      onSubmit={() => {
         if (html === undefined || isTooLong) return;
-        void control.paste(discussionId, html, type === "separate" || !base ? { type: "separate" } : { type, baseId: base.id });
+        return control.paste(discussionId, html, type === "separate" || !base ? { type: "separate" } : { type, baseId: base.id });
       }}
     >
       <header>
@@ -270,6 +271,6 @@ function Paste({ pasted, ...props }: ScreenProps & { pasted: string }) {
         </button>
         <SubmitButton disabled={disabled || html === undefined || isTooLong}>Open preview</SubmitButton>
       </footer>
-    </form>
+    </Form>
   );
 }

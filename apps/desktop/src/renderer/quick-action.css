@@ -27,7 +27,7 @@
 .quick-heading button:hover { background: var(--bubble); }
 .quick-tools { justify-content: flex-end; }
 .quick-tools button { font-size: 13px; padding: 7px 12px; border: 1px solid var(--line); font-weight: 550; border-radius: 7px; }
-.quick-tools button:last-child { background: var(--accent); color: white; border-color: transparent; }
+.quick-tools .filled { background: var(--accent); color: white; border-color: transparent; }
 .quick-tools button:hover { filter: brightness(.93); }
 @media (prefers-reduced-motion: no-preference) {
   .quick-panel {

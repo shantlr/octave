@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { RunnerMachine, RunnerProbe } from "@octave/contracts";
 import { Icon } from "./controls.tsx";
+import { Button } from "./ui/button.tsx";
+import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { MachineSetupGuide, RunnerSetupGuide } from "./runner-setup.tsx";
 import { RunnerStorageSetting } from "./runner-storage.tsx";
@@ -103,7 +105,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
                     else if (!enabled) void check(id);
                   }).catch(() => report("Could not update this runner."));
                 }} />
-                <button className="outline" disabled={disabled || !enabled || result === "checking"} onClick={() => void check(id)}>Check again</button>
+                <Button className="outline" isWorking={result === "checking"} disabled={disabled || !enabled} onClick={() => check(id)}>Check again</Button>
               </div>
               {enabled && result === null && <p>Check the SSH host and connection.</p>}
               {enabled && !disabled && result && result !== "checking" && <>
@@ -119,7 +121,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
         </Fragment>;
       })}
     </div>
-    {adding && <form onSubmit={event => { event.preventDefault(); void submit(event.currentTarget); }}>
+    {adding && <Form onSubmit={event => submit(event.currentTarget)}>
       <b>Add runner</b>
       <label>Display name<input name="name" required disabled={saving} placeholder="London VPS" /></label>
       <label>SSH host<input name="host" required disabled={saving} placeholder="london-dev" pattern="[a-zA-Z0-9_][a-zA-Z0-9_.@\-]*" /></label>
@@ -128,7 +130,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
         <button type="button" disabled={saving} onClick={() => { add(false); report(""); }}>Cancel</button>
         <SubmitButton type="submit" disabled={saving || disabled}>Connect</SubmitButton>
       </div>
-    </form>}
+    </Form>}
     <p role="status">{problem}</p>
   </div>;
 }

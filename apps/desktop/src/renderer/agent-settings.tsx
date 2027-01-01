@@ -1,11 +1,12 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { configurableAgents, type AgentBackend, type AgentCatalog, type AgentDefault } from "@octave/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { RunnerDefaults } from "./runner-choice.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { Icon } from "./controls.tsx";
 import { ModelFields } from "./model-choice.tsx";
 import { Switch } from "./ui/switch.tsx";
+import { Button } from "./ui/button.tsx";
 import "./agent-settings.css";
 
 type Ready = Record<string, boolean>;
@@ -39,15 +40,12 @@ function describeCheck(agents: AgentBackend[], before: Ready) {
 export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { workspace: WorkspaceData; disabled: boolean; onDefaultAgent: (agent: AgentDefault) => void }) {
   const { catalog, defaultAgent } = workspace;
   const [status, setStatus] = useState<Status>();
-  const isChecking = useRef(false);
   useEffect(() => void window.octave.refreshCatalog().catch(() => {}), []);
   // Codex first, as in the sidebar.
   const agents = configurableAgents(catalog).toSorted((a, b) => Number(b.id === "codex") - Number(a.id === "codex"));
 
-  /** Can take many seconds. The button stays enabled meanwhile, because it would lose the focus, and the switches keep working. */
+  /** Can take many seconds. The switches keep working meanwhile. */
   const check = async () => {
-    if (isChecking.current) return;
-    isChecking.current = true;
     const before = readyIn(catalog);
     setStatus({ type: "checking" });
     try {
@@ -55,8 +53,6 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
       setStatus({ type: "checked", before });
     } catch {
       setStatus({ type: "said", text: "The agents could not be checked. Try again." });
-    } finally {
-      isChecking.current = false;
     }
   };
   /** Says which state it wants, so a second click before the answer changes nothing. */
@@ -86,9 +82,9 @@ export function AgentSettingsPage({ workspace, disabled, onDefaultAgent }: { wor
       <section aria-labelledby="agents-on-this-mac">
         <header>
           <h3 id="agents-on-this-mac">On this Mac</h3>
-          <button type="button" className="outline" disabled={disabled} onClick={() => void check()}>
+          <Button type="button" className="outline" disabled={disabled} onClick={check}>
             Check again
-          </button>
+          </Button>
         </header>
         <ul>
           {agents.map((agent) => (

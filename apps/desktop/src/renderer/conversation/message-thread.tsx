@@ -18,6 +18,7 @@ import { ReplyDetails } from "../reply-details.tsx";
 import { MessageText } from "../review/message-text.tsx";
 import { PendingMessages } from "../undelivered.tsx";
 import type { DiscussionActivity } from "./activity.ts";
+import { Button } from "../ui/button.tsx";
 
 interface ThreadProps {
   discussionId: string;
@@ -211,9 +212,9 @@ function RunState({ run, hasWorked, isSettling, text, agent, agentName, coreStop
       {!problem && run.startError && <WhyNotStarted {...run.startError} />}
       {!problem && run.pause && run.pause.actions.length > 0 && <Uncertain actions={run.pause.actions} />}
       {canRepeat && (
-        <button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose a model below first"} onClick={() => agent && void repeat(agent)}>
+        <Button className="quiet" disabled={coreStopped || isSettling || !agent} title={agent ? undefined : "Choose a model below first"} onClick={() => agent && repeat(agent)}>
           Send again
-        </button>
+        </Button>
       )}
     </p>
   );
@@ -263,17 +264,17 @@ function Permission({ request, disabled, onToggle }: { request: PermissionReques
         <small>Allow this exact command in this workspace until the agent session ends or Octave quits. {isOutside ? "Repeats run outside the sandbox without asking." : "Scripts may change between runs."}</small>
       )}
       <div className="answers">
-        <button className={canRemember && !isOutside ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow")}>
+        <Button className={canRemember && !isOutside ? undefined : "primary"} disabled={disabled || isSending} onClick={() => answer("allow")}>
           Allow once
-        </button>
+        </Button>
         {canRemember && (
-          <button className={isOutside ? undefined : "primary"} disabled={disabled || isSending} onClick={() => void answer("allow-session")}>
+          <Button className={isOutside ? undefined : "primary"} disabled={disabled || isSending} onClick={() => answer("allow-session")}>
             Allow for session
-          </button>
+          </Button>
         )}
-        <button disabled={disabled || isSending} onClick={() => void answer("deny")}>
+        <Button disabled={disabled || isSending} onClick={() => answer("deny")}>
           Deny
-        </button>
+        </Button>
       </div>
     </section>
   );

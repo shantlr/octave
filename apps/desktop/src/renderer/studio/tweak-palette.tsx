@@ -4,6 +4,7 @@ import { Icon } from "../controls.tsx";
 import { useShortcuts } from "../ui/keys.ts";
 import type { InspectorRequest } from "./inspector-messages.ts";
 import { readReply } from "./inspector-reply.ts";
+import { Button } from "../ui/button.tsx";
 import "./tweaks.css";
 import type { TweaksControl, TweakView } from "./use-tweaks.ts";
 
@@ -171,12 +172,12 @@ function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "
         </small>
         {!isCommitted && (
           <>
-            <button type="button" className="tweak-rethink" aria-label={isRethought ? undefined : `Rethink ${part.name}`} disabled={isOff} aria-disabled={isRethought} title="Tell the agent that this still misses the mark" onClick={() => control.send(revision, label, "rethink", part)}>
-              {sending === "rethink" ? "Sending…" : isRethought ? <>Rethink sent <Icon name="check" small /></> : "Rethink"}
-            </button>
-            <button type="button" className="tweak-commit" aria-label={`Commit ${part.name} and send`} disabled={isOff} title="Settle this part and tell the agent" onClick={() => control.send(revision, label, "commit", part)}>
-              {sending === "commit" ? "Sending…" : "Commit & send"}
-            </button>
+            <Button type="button" className="tweak-rethink" aria-label={isRethought ? undefined : `Rethink ${part.name}`} isWorking={sending === "rethink"} workingText="Sending" disabled={isOff} aria-disabled={isRethought} title="Tell the agent that this still misses the mark" onClick={() => control.send(revision, label, "rethink", part)}>
+              {isRethought ? <>Rethink sent <Icon name="check" small /></> : "Rethink"}
+            </Button>
+            <Button type="button" className="tweak-commit" aria-label={`Commit ${part.name} and send`} isWorking={sending === "commit"} workingText="Sending" disabled={isOff} title="Settle this part and tell the agent" onClick={() => control.send(revision, label, "commit", part)}>
+              Commit &amp; send
+            </Button>
           </>
         )}
       </div>

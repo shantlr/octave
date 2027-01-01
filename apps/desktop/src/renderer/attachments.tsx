@@ -4,6 +4,7 @@ import { AttachmentList } from "./attachment-list.tsx";
 import { Icon } from "./controls.tsx";
 import type { DraftPlace } from "./drafts.ts";
 import { useWorkspaceStore } from "./workspace.ts";
+import { Button } from "./ui/button.tsx";
 
 /** React also passes on what happens in an open preview, which is a dialog of its own. */
 const isInside = ({ currentTarget, target }: ClipboardEvent | DragEvent) => currentTarget.contains(target as Node);
@@ -67,13 +68,13 @@ export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, pla
           target.value = "";
         }} />
         {isCompact ? (
-          <button type="button" className="quiet attach" disabled={disabled || saving} onClick={() => picker.current?.click()} aria-label="Attach files" title={saving ? "Attaching…" : "Attach files"}>
+          <Button type="button" className="quiet attach" isWorking={saving} disabled={disabled} onClick={() => picker.current?.click()} aria-label="Attach files" title={saving ? "Attaching" : "Attach files"}>
             <Icon name="paperclip" />
-          </button>
+          </Button>
         ) : (
-          <button type="button" className="quiet" disabled={disabled || saving} onClick={() => picker.current?.click()} title="Attach files">
-            <Icon name="plus" /> {saving ? "Attaching…" : "Attach"}
-          </button>
+          <Button type="button" className="quiet" isWorking={saving} workingText={<><Icon name="plus" /> Attaching</>} disabled={disabled} onClick={() => picker.current?.click()} title="Attach files">
+            <Icon name="plus" /> Attach
+          </Button>
         )}
       </>
     ),

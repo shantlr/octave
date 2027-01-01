@@ -85,7 +85,7 @@ export function QuickIdea({ projects, initialProjectId, discussionId, control, c
         ) : (
           <span role="status">{isBlank ? "" : "Esc keeps your draft"}</span>
         )}
-        <SubmitButton type="button" disabled={coreStopped || isSaving || isBlank} onClick={() => void submit()}>
+        <SubmitButton type="button" disabled={coreStopped || isSaving || isBlank} onClick={submit}>
           Save idea
         </SubmitButton>
       </footer>

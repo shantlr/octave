@@ -7,6 +7,7 @@ import { useCameraValue, type CameraStore } from "./camera-store.ts";
 import { levelOf, type Level } from "./map-layout.ts";
 import type { MapScreen } from "./map-model.ts";
 import { reviewLabel, type ReviewItem } from "./review-items.ts";
+import { Button } from "../../ui/button.tsx";
 
 interface MapHeaderProps extends Omit<ScreenProps, "base"> {
   /** What someone moved close to. */
@@ -20,8 +21,8 @@ interface MapHeaderProps extends Omit<ScreenProps, "base"> {
   hasSendKey: boolean;
   store: CameraStore;
   onReview: () => void;
-  onApprove: (revision: DesignRevision) => void;
-  onAside: (revision: DesignRevision) => void;
+  onApprove: (revision: DesignRevision) => Promise<unknown>;
+  onAside: (revision: DesignRevision) => Promise<unknown>;
   onDistance: (level: Level) => void;
   onHandoff: () => void;
 }
@@ -40,12 +41,12 @@ export function MapHeader({ discussionId, designs, control, waiting, disabled, s
       <h2>{screen ? `${screen.name}${count > 1 && version ? ` ${designs.label(version)}` : ""}` : "Studio"}</h2>
       {screen && (
         <div className="map-decisions" role="group" aria-label="This screen">
-          <button type="button" className="outline" disabled={disabled || !version || !!blocked || isApproved} title={blocked || (isApproved ? "Remove its approval first" : version?.isSetAside ? "Consider it again" : "You can bring it back")} onClick={({ detail }) => detail < 2 && version && onAside(version)}>
+          <Button type="button" className="outline" disabled={disabled || !version || !!blocked || isApproved} title={blocked || (isApproved ? "Remove its approval first" : version?.isSetAside ? "Consider it again" : "You can bring it back")} onClick={({ detail }) => detail < 2 && version && onAside(version)}>
             {version?.isSetAside ? "Bring back" : "Set aside"}
-          </button>
-          <button type="button" className="outline map-approve" aria-pressed={isApproved} disabled={disabled || !version || !!blocked} title={blocked || (isApproved ? "Remove the approval" : "Approve this mockup")} onClick={({ detail }) => detail < 2 && version && onApprove(version)}>
+          </Button>
+          <Button type="button" className="outline map-approve" aria-pressed={isApproved} disabled={disabled || !version || !!blocked} title={blocked || (isApproved ? "Remove the approval" : "Approve this mockup")} onClick={({ detail }) => detail < 2 && version && onApprove(version)}>
             {isApproved && <Icon name="check" small />}{isApproved ? "Approved" : "Approve"}
-          </button>
+          </Button>
         </div>
       )}
       {!isReviewing && <button type="button" className="primary map-review" disabled={items.length === 0} onClick={onReview}>{reviewLabel(items)}</button>}
@@ -57,7 +58,7 @@ export function MapHeader({ discussionId, designs, control, waiting, disabled, s
       <SendWaiting discussionId={discussionId} control={control} waiting={waiting} disabled={disabled} shortcut={hasSendKey} />
       <ExpandButton discussionId={discussionId} control={control} />
       <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
-        <button type="button" disabled={disabled} onClick={() => void control.ask(discussionId, { type: "directions" })}>Ask for three directions</button>
+        <Button type="button" disabled={disabled} onClick={() => control.ask(discussionId, { type: "directions" })}>Ask for three directions</Button>
         <button type="button" disabled={disabled} onClick={() => control.startPaste(discussionId)}>Paste HTML…</button>
         <button type="button" onClick={onHandoff}>Handoff preview · {designs.approved.length} of {designs.screens.length}</button>
       </Menu>

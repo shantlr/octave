@@ -5,6 +5,7 @@ import { Icon } from "./controls.tsx";
 import { SandboxWarning } from "./conversation/sandbox-warning.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
 import { Popover } from "./ui/popover.tsx";
+import { Button } from "./ui/button.tsx";
 import "./quick-action.css";
 
 export function QuickAction({ session, stopped }: { session: Discussion; stopped: boolean }) {
@@ -110,8 +111,8 @@ export function QuickAction({ session, stopped }: { session: Discussion; stopped
         {request?.outsideSandbox && <SandboxWarning />}
         {error && <p role="alert">{error}</p>}
         {visible && <div className="quick-tools">
-          {request && <button disabled={disabled} onClick={() => void act(false)}>Deny</button>}
-          <button disabled={disabled} onClick={() => void act(true)}>{sending ? "Sending…" : request ? "Allow once" : "Ask agent to resolve"}</button>
+          {request && <Button disabled={disabled} onClick={() => act(false)}>Deny</Button>}
+          <Button className="filled" isWorking={conflict?.sending} workingText={request ? undefined : "Sending"} disabled={disabled} onClick={() => act(true)}>{request ? "Allow once" : "Ask agent to resolve"}</Button>
         </div>}
       </>}
     </Popover>

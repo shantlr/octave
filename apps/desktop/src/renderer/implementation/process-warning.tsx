@@ -1,6 +1,7 @@
 import type { RunningProcess } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import "./process-warning.css";
 
@@ -95,7 +96,7 @@ export function ProcessWarning({ id, disabled }: { id: string; disabled: boolean
     root ? `${root.name} is still running${duration(root.seconds)}` : `${count} processes are still running`;
   const reason = rows === null ? "Octave could not read the process list. Check again before continuing." :
     "The agent finished, but these programs could still change files. Octave will continue when they exit.";
-  const retry = <button className="outline" type="button" disabled={busy || rows === undefined} onClick={() => void check()}>Check again</button>;
+  const retry = <Button className="outline" type="button" disabled={busy || rows === undefined} onClick={check}>Check again</Button>;
   const close = () => setOpen(false);
   return <section className="implementation-issue process-warning" aria-label="Running program warning">
     <strong>{title}</strong>
@@ -115,7 +116,7 @@ export function ProcessWarning({ id, disabled }: { id: string; disabled: boolean
       <nav className="answers">
         <button type="button" className="outline" onClick={close}>Close</button>
         {retry}
-        {rows && <SubmitButton type="button" disabled={disabled || busy} onClick={() => void end()}>
+        {rows && <SubmitButton type="button" disabled={disabled || busy} onClick={end}>
           {count === 1 ? "End process" : count === 2 ? "End both processes" : `End all ${count} processes`}
         </SubmitButton>}
       </nav>

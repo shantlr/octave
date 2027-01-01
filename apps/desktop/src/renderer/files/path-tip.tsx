@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import { createPortal } from "react-dom";
 import { nameOf } from "../file-tree/tree.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { Button } from "../ui/button.tsx";
 import "./path-tip.css";
 
 /** Long enough that a pointer on its way elsewhere opens nothing. In milliseconds. */
@@ -208,7 +209,7 @@ function Tooltip({ id, box, tip, discussionId, onEnter, onLeave, onReturn, onDis
       <div className="where"><span>{start}</span><b>{name}{isFolder && "/"}</b>{line !== undefined && <span> · line {line}</span>}</div>
       {hint && <div className="hint" role={problem ? "alert" : undefined}>{hint}</div>}
       <div className="actions">
-        {isFound && <button type="button" onClick={() => void reveal()}>Show in Finder</button>}
+        {isFound && <Button type="button" onClick={reveal}>Show in Finder</Button>}
         <button type="button" onClick={() => void copy()}>{copied}</button>
         {isFromKeyboard && <kbd title="Press ↓ for the buttons">↓</kbd>}
       </div>

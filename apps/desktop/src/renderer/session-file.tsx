@@ -1,6 +1,7 @@
 import type { SessionFile } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./controls.tsx";
+import { Button } from "./ui/button.tsx";
 
 export function Download({ file }: { file: SessionFile }) {
   return <FileActions file={file} canDownload />;
@@ -26,14 +27,14 @@ export function FileActions({ file, canReveal = false, canDownload = false }: { 
   return <>
     {status && <span className="download-status" role="status">{status}</span>}
     {canReveal && (
-      <button className="download" type="button" aria-label="Show in Finder" title="Show in Finder" disabled={busy} onClick={() => void run("reveal", "Finder could not be opened.")}>
+      <Button className="download" type="button" aria-label="Show in Finder" title="Show in Finder" disabled={busy} onClick={() => run("reveal", "Finder could not be opened.")}>
         <Icon name="folder" />
-      </button>
+      </Button>
     )}
     {canDownload && (
-      <button className="download" type="button" aria-label={`Download ${name}`} title={`Download ${name}`} disabled={busy} onClick={() => void run("download", "Could not save this file.")}>
+      <Button className="download" type="button" aria-label={`Download ${name}`} title={`Download ${name}`} disabled={busy} onClick={() => run("download", "Could not save this file.")}>
         <Icon name="download" />
-      </button>
+      </Button>
     )}
   </>;
 }

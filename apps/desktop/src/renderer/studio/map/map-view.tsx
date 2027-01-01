@@ -205,7 +205,7 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
   };
   const setAside = (screen: MapScreen, revision: DesignRevision, isSetAside: boolean) => {
     control.update(discussionId, ({ unfolded, picks }) => ({ unfolded: { ...unfolded, [screen.id]: undefined }, picks: { ...picks, [screen.id]: undefined } }));
-    void control.setAside(revision, isSetAside).then(() => after((map) => {
+    return control.setAside(revision, isSetAside).then(() => after((map) => {
       if (isAtStop) review.aimAgain();
       else if (!map.isVisible(screen.id)) map.show(screen.id);
     }));
@@ -458,9 +458,9 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
         onReview={() => review.start(focusedScreen?.id)}
         onApprove={(revision) => {
           const isApproved = designs.approvedIds.has(revision.id);
-          if (isApproved) return void control.organize(revision, "remove");
+          if (isApproved) return control.organize(revision, "remove");
           control.update(discussionId, ({ picks }) => ({ picks: { ...picks, [focusedScreen!.id]: undefined } }));
-          void (revision.isSetAside ? control.setAside(revision, false) : Promise.resolve()).then(() => control.approve(revision));
+          return (revision.isSetAside ? control.setAside(revision, false) : Promise.resolve()).then(() => control.approve(revision));
         }}
         onAside={(revision) => setAside(focusedScreen!, revision, !revision.isSetAside)}
         onDistance={(level: Level) => {
@@ -530,7 +530,7 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
           <ReviewPanel
             tour={tour} model={model} designs={designs} screen={stopScreen} item={review.item} fresh={review.fresh} points={review.points} parts={view} said={said} disabled={disabled}
             note={stopNote && control.notes.textOf(stopNote)}
-            onSend={isWide && unsent.count > 0 ? () => void control.send(discussionId) : undefined} hasSendKey={!isHidden}
+            onSend={isWide && unsent.count > 0 ? () => control.send(discussionId) : undefined} hasSendKey={!isHidden}
             actions={{ fold: review.fold, close: review.close, go: review.go, next: review.next, look: review.look, mark: review.toggleMark, answer: review.answer, pick: review.pick, write: (text) => {
               // Found again, because nothing had a place yet when the Studio opened with this stop.
               const place = noteFor(stopScreen);
@@ -626,12 +626,12 @@ function Layer({ camera, model, screen, revision, live, area, comments, control,
           threads={receiversOf(discussions, discussionId)}
           onThread={(threadId) => control.comments.choose(discussionId, threadId)}
           onWrite={(text) => control.comments.write(discussionId, text)}
-          onSave={() => void control.comments.keep(discussionId, true)}
+          onSave={() => control.comments.keep(discussionId, true)}
           onCancel={() => control.comments.cancel(discussionId)}
           onDetach={undefined}
           onUndo={() => control.comments.undo(discussionId)}
-          onLeave={() => void control.comments.keep(discussionId)}
-          onDelete={() => void control.comments.remove(note.comment)}
+          onLeave={() => control.comments.keep(discussionId)}
+          onDelete={() => control.comments.remove(note.comment)}
         />
       )}
     </>

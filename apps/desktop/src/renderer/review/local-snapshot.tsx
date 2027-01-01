@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CompletionResults } from "@octave/contracts";
+import { Button } from "../ui/button.tsx";
 
 type Result = CompletionResults["completion.snapshot"];
 const problems = {
@@ -62,7 +63,7 @@ export function LocalSnapshot({ discussionId, runner, branch, count, merged, dis
         <b>Copy current files to this Mac</b>
         <small>Includes uncommitted work. Each refresh uses the same folder. Octave cleans it up in the background after merge.</small>
       </div>
-      <button disabled={disabled || busy || path === undefined} onClick={save}>{path ? "Refresh snapshot" : "Save snapshot"}</button>
+      <Button isWorking={busy} disabled={disabled || path === undefined} onClick={save}>{path ? "Refresh snapshot" : "Save snapshot"}</Button>
     </div>}
     <div role="status">
       {merged ? "Merged · Snapshot queued for cleanup if unchanged" : busy ? `Reading current files on ${runner}…` : notice || (path ? "Saved" : "No local snapshot yet")}

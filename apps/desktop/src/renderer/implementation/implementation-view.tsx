@@ -6,6 +6,7 @@ import { Outcome } from "../completion/outcome.tsx";
 import type { DiscussionPanes } from "../panes.ts";
 import { Icon } from "../controls.tsx";
 import { ApprovedBrief, type OnFold } from "./approved-brief.tsx";
+import { Button } from "../ui/button.tsx";
 import "./implementation.css";
 import { choiceHints, describeWorker, explain, nameChoice, scopeName, shortCommit } from "./words.ts";
 
@@ -184,9 +185,9 @@ function ImplementationIssue({ implementation, disabled }: { implementation: Imp
       {choices.length > 0 && (
         <div className="answers">
           {choices.map((choice, index) => (
-            <button key={choice} type="button" className={index === 0 && explanation && !advisory ? "primary" : "outline"} disabled={disabled || isSending} onClick={() => void decide(choice)}>
+            <Button key={choice} type="button" className={index === 0 && explanation && !advisory ? "primary" : "outline"} disabled={disabled || isSending} onClick={() => decide(choice)}>
               {nameChoice(choice, implementation)}
-            </button>
+            </Button>
           ))}
         </div>
       )}

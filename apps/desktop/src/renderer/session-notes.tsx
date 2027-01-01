@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } fr
 import "./session-notes.css";
 import { Icon } from "./controls.tsx";
 import { ariaKeys, label, noteKey } from "./shortcuts.ts";
+import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { Popover } from "./ui/popover.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -129,9 +130,9 @@ function NoteEditor({ popover, opening, stopped, onClosed }: { popover: RefObjec
       <textarea ref={field} aria-label="Session note" placeholder="What do you want to remember?" maxLength={maxNoteLength} value={text} onChange={event => setText(event.target.value)} />
       {error && <p role="alert">{error}</p>}
       <footer>
-        {saved && <button type="button" className="remove" disabled={stopped} onClick={() => void save("")}>Remove</button>}
+        {saved && <Button type="button" className="remove" disabled={stopped} onClick={() => save("")}>Remove</Button>}
         <button type="button" className="cancel" onClick={close}>Cancel</button>
-        <SubmitButton type="button" className="save" disabled={!canSave} onClick={() => void save(text)}>Save</SubmitButton>
+        <SubmitButton type="button" className="save" disabled={!canSave} onClick={() => save(text)}>Save</SubmitButton>
       </footer>
     </Popover>
   );

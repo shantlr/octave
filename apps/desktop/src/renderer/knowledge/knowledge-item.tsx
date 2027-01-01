@@ -1,6 +1,8 @@
 import { maxKnowledgeLength, type KnowledgeEdit, type KnowledgeItem, type MemoryResults, type Project } from "@octave/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Menu } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
+import { Form } from "../ui/form.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Correction } from "./use-knowledge.ts";
 import { kindOf, scopeOf } from "./words.ts";
@@ -35,9 +37,9 @@ export function KnowledgeEntry({ item, status, note, isExcluded = false, place =
           {kindOf(item)} · {label} · {item.topic}
         </small>
         <Menu label={`Actions for ${item.topic}`} className="quiet entry-menu" icon={<Icon name="more" />}>
-          <button disabled={disabled} onClick={() => void save(item, { action: isExcluded ? "include" : "exclude" })}>
+          <Button disabled={disabled} onClick={() => save(item, { action: isExcluded ? "include" : "exclude" })}>
             {isExcluded ? "Use here again" : "Exclude here"}
-          </button>
+          </Button>
           {!isExcluded && !item.isEvidence && (
             <button disabled={disabled} onClick={() => onCorrection({ place, id: item.id, revision: item.revision, text: item.text })}>
               Correct for {target}…
@@ -45,9 +47,9 @@ export function KnowledgeEntry({ item, status, note, isExcluded = false, place =
           )}
           {/* Approvals and Git say this, so there is nothing to correct in words. */}
           {!item.isEvidence && (
-            <button disabled={disabled} onClick={() => void save(item, { action: "undo" })}>
+            <Button disabled={disabled} onClick={() => save(item, { action: "undo" })}>
               Undo last change for {target}
-            </button>
+            </Button>
           )}
         </Menu>
       </div>
@@ -76,12 +78,7 @@ function CorrectionForm({ item, correction, actions: { projects, disabled, onCor
     else onCorrection({ ...correction, revision: item.revision });
   };
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
+    <Form onSubmit={submit}>
       <textarea
         autoFocus
         aria-label="Correction"
@@ -102,7 +99,7 @@ function CorrectionForm({ item, correction, actions: { projects, disabled, onCor
         </button>
         <SubmitButton disabled={!canSave}>Save</SubmitButton>
       </div>
-    </form>
+    </Form>
   );
 }
 

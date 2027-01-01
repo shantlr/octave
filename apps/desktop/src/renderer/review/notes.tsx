@@ -1,5 +1,7 @@
 import { describeLines, maxMessageLength, type CodeComment, type CodeCommentState } from "@octave/contracts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "../ui/button.tsx";
+import { Form } from "../ui/form.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { commentStates, sideNames } from "./review-text.ts";
 
@@ -227,12 +229,12 @@ function Card({ comment, notes, state, isDetached }: CommentProps) {
       <p>{comment.text}</p>
       <footer>
         <small>{comment.isAdded ? "In the draft" : "Not in the draft yet"}</small>
-        <button className="quiet" onClick={() => void notes.start(comment)}>
+        <Button className="quiet" onClick={() => notes.start(comment)}>
           {comment.isAdded ? "Edit" : "Continue"}
-        </button>
-        <button className="quiet" onClick={() => void notes.remove(comment)}>
+        </Button>
+        <Button className="quiet" onClick={() => notes.remove(comment)}>
           Remove
-        </button>
+        </Button>
       </footer>
     </section>
   );
@@ -249,14 +251,11 @@ function Editor({ comment, notes, state, isDetached }: CommentProps) {
   }, []);
 
   return (
-    <form
+    <Form
       className="code-comment editing"
       aria-label={`Comment on ${placeOf(comment)}`}
       data-comment={comment.id}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (canAdd) void notes.add();
-      }}
+      onSubmit={() => canAdd && notes.add()}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
@@ -284,11 +283,11 @@ function Editor({ comment, notes, state, isDetached }: CommentProps) {
       />
       <footer>
         <small role="alert">{notes.problem}</small>
-        <button type="button" className="quiet" onClick={() => void notes.cancel()}>
+        <Button type="button" className="quiet" onClick={() => notes.cancel()}>
           Cancel <kbd>Esc</kbd>
-        </button>
+        </Button>
         <SubmitButton disabled={!canAdd}>{comment.isAdded ? "Update comment" : "Add to draft"}</SubmitButton>
       </footer>
-    </form>
+    </Form>
   );
 }

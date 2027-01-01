@@ -117,7 +117,7 @@ export function BriefPlan({ discussion, plan, control, disabled, onClose, onImpl
       {!isPlanning && <>
         {!edit && before !== undefined && <button className="quiet" aria-pressed={marked === key} onClick={() => setMarked(marked === key ? undefined : key)}>Changes</button>}
         {edit && <button className="quiet" disabled={busy} onClick={() => setEdit(undefined)}>Cancel</button>}
-        {!run && <SubmitButton type="button" className="quiet" shortcut={!!edit} disabled={busy} onClick={() => edit ? void save({ ...node, document: edit.text }) : setEdit({ text: node.document, base: node.document })}>{conflict ? "Replace latest" : edit ? "Save" : "Edit"}</SubmitButton>}
+        {!run && <SubmitButton type="button" className="quiet" shortcut={!!edit} disabled={busy} workingText={edit && "Saving"} onClick={() => edit ? save({ ...node, document: edit.text }) : setEdit({ text: node.document, base: node.document })}>{conflict ? "Replace latest" : edit ? "Save" : "Edit"}</SubmitButton>}
       </>}
       <button className="quiet" aria-label="Close brief" onClick={onClose}><Icon name="close"/></button>
     </header>
@@ -172,9 +172,9 @@ export function BriefPlan({ discussion, plan, control, disabled, onClose, onImpl
       {feature && <FeatureMerge feature={feature} rows={rows} disabled={disabled}/>}
       {note && <small>{note}</small>}
       {!feature && <span className="push"/>}
-      {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} onClick={() => void destination.save()}>{destination.saving ? "Saving…" : "Save destination"}</SubmitButton> : <>
+      {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} isWorking={destination.saving} workingText="Saving" onClick={() => destination.save()}>Save destination</SubmitButton> : <>
         {canPlan && <button className="outline" disabled={busy} onClick={() => select(destinationPage)}>Plan destination</button>}
-        {!run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} onClick={() => void approve()}>Review handoff</SubmitButton>}
+        {!run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} isWorking={!!pending} onClick={approve}>Review handoff</SubmitButton>}
       </>}
     </footer>}
   </div>;

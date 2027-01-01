@@ -1,6 +1,7 @@
 import { branchNameOf, planProgress, type FeatureBranch } from "@octave/contracts";
 import { useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { countDrafts, type PlanRow } from "./plan-words.ts";
 
@@ -35,11 +36,11 @@ export function FeatureMerge({ feature, rows, disabled }: { feature: FeatureBran
         <span>Merge <b>{name}</b> into local main?</span>
         <span className="push" />
         <button type="button" className="outline" autoFocus onClick={() => setIsAsking(false)}>Cancel</button>
-        <SubmitButton type="button" disabled={disabled} onClick={() => void merge()}>Confirm merge</SubmitButton>
+        <SubmitButton type="button" disabled={disabled} onClick={merge}>Confirm merge</SubmitButton>
       </> : <>
         <span className="feature-name" title={name}><Icon name="branch" small /> <code>{name}</code></span>
         <small role="status">{isDone ? "Merged into main" : isMerging ? "Merging into main…" : `${merged.length} of ${rows.length} merged`}</small>
-        {canMerge && !isDone && <><span className="push" /><button type="button" className="primary" disabled={disabled || isMerging} onClick={() => setIsAsking(true)}>Merge into main</button></>}
+        {canMerge && !isDone && <><span className="push" /><Button type="button" className="primary" isWorking={isMerging} disabled={disabled} onClick={() => setIsAsking(true)}>Merge into main</Button></>}
       </>}
     </div>
     {isConfirming && drafts.length > 0 && <MergeWithDrafts name={name} drafts={drafts} disabled={disabled} onClose={() => setIsAsking(false)} onConfirm={() => void merge()} />}

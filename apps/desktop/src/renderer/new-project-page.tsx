@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Tile } from "./controls.tsx";
 import { ProjectOptions } from "./project-editor.tsx";
 import { RepositoriesField, type RepositoryChoice } from "./review/repositories-field.tsx";
+import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import type { WorkspaceData } from "./workspace-state.ts";
 import "./project-page.css";
@@ -59,7 +60,7 @@ interface NewProjectPageProps {
   workspace: WorkspaceData;
   coreStopped: boolean;
   onChange: (changes: Partial<NewProject>) => void;
-  onCreate: () => void;
+  onCreate: () => Promise<void>;
   onCancel: () => void;
 }
 
@@ -80,13 +81,7 @@ export function NewProjectPage({ draft, visit, workspace, coreStopped, onChange,
             <p>A name is enough. Everything else can change later.</p>
           </div>
         </header>
-        <form
-          aria-label="New project"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onCreate();
-          }}
-        >
+        <Form aria-label="New project" onSubmit={onCreate}>
           <fieldset disabled={coreStopped || isSaving}>
             <h2>General</h2>
             <ProjectOptions creating project={project} workspace={workspace} onChange={(next) => onChange({ project: next })}>
@@ -104,7 +99,7 @@ export function NewProjectPage({ draft, visit, workspace, coreStopped, onChange,
               <SubmitButton anywhere disabled={coreStopped || isSaving || !project.name.trim()}>Create project</SubmitButton>
             </footer>
           </fieldset>
-        </form>
+        </Form>
       </article>
     </main>
   );

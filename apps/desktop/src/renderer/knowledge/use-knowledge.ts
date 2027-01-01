@@ -107,5 +107,5 @@ export function useEdits({ discussionId, preview, projects, reload }: { discussi
   };
   /** The item as the change left it. Once it has changed again, an undo would take back that instead. */
   const undone = notice?.undo && [...(preview?.used ?? []), ...(preview?.related ?? [])].map(({ item }) => item).concat(preview?.excluded ?? []).find(({ id, revision }) => id === notice.undo!.id && revision === (notice.undo!.revision ?? revision));
-  return { notice, isSaving, save, undo: undone && notice?.undo ? () => void save(undone, notice.undo!.edit) : undefined };
+  return { notice, isSaving, save, undo: undone && notice?.undo ? () => save(undone, notice.undo!.edit) : undefined };
 }

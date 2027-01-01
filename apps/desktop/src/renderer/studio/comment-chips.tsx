@@ -2,6 +2,7 @@ import { targetTrail, targetName, type DesignComment, type DesignRevision } from
 import { Icon } from "../controls.tsx";
 import type { ReplyLine } from "./map/review-items.ts";
 import type { StudioControl } from "./use-studio.ts";
+import { Button } from "../ui/button.tsx";
 
 /** Stand in one row with the comments on replies. */
 export function DesignCommentChips({ comments, revisions, control, disabled }: { comments: DesignComment[]; revisions: DesignRevision[]; control: StudioControl; disabled: boolean }) {
@@ -22,9 +23,9 @@ export function DesignCommentChips({ comments, revisions, control, disabled }: {
             <b>{place}</b> {comment.text}
           </span>
         </button>
-        <button type="button" aria-label={`Remove comment on ${place}: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => void control.comments.remove(comment)}>
+        <Button type="button" aria-label={`Remove comment on ${place}: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => control.comments.remove(comment)}>
           <Icon name="close" small />
-        </button>
+        </Button>
       </li>
     );
   });

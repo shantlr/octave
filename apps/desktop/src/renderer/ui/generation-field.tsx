@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { BorderLight } from "./border-light.tsx";
 import "./generation-field.css";
 import { animateCurrent } from "./opal-current.ts";
 
@@ -12,9 +13,6 @@ interface GenerationFieldProps {
   children: ReactNode;
 }
 
-/** Strokes on top of each other, from the short center to the faint ends. Lengths are in thousandths of the way around. */
-const strokes = Array.from({ length: 36 }, (_, index) => ({ length: 4 + 5 * index, opacity: 0.09 - 0.002 * index }));
-
 /** Shows over a field that its content is being generated. Covers what it had, and keeps its size. */
 export function GenerationField({ isGenerating, label, hasBorderLight = false, children }: GenerationFieldProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -24,13 +22,7 @@ export function GenerationField({ isGenerating, label, hasBorderLight = false, c
       {children}
       <div className="generation" data-active={isGenerating} aria-hidden>
         <canvas ref={canvas} />
-        {hasBorderLight && (
-          <svg>
-            {strokes.map(({ length, opacity }) => (
-              <rect key={length} pathLength={1000} strokeDasharray={`${length} ${1000 - length}`} strokeOpacity={opacity} style={{ "--half": `${length / 2}px` } as CSSProperties} />
-            ))}
-          </svg>
-        )}
+        {hasBorderLight && <BorderLight />}
       </div>
       <span className="generation-label" role="status">{isGenerating && label}</span>
     </div>

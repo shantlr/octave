@@ -7,6 +7,7 @@ import { Select } from "../select.tsx";
 import { launchBranches, sharedStart, type BranchChoices, type PlannedBranch } from "./launch-branches.ts";
 import { useBase } from "./use-base.ts";
 import { shortCommit } from "./words.ts";
+import { Button } from "../ui/button.tsx";
 
 const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -145,9 +146,9 @@ export function AddRepository({ projectId }: { projectId: string }) {
     <div>
       <div className="field">
         <span>Repository</span>
-        <button type="button" className="outline" onClick={() => void add()}>
+        <Button type="button" className="outline" workingText={<><Icon name="plus" /> Choose repository</>} onClick={add}>
           <Icon name="plus" /> Choose repository…
-        </button>
+        </Button>
       </div>
       <p className="launch-hint" role={problem ? "alert" : undefined}>
         {problem || noRepository}

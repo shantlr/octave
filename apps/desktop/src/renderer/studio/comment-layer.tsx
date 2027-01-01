@@ -6,6 +6,8 @@ import { Select } from "../select.tsx";
 import "./comments.css";
 import { isSendShortcut } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { Button } from "../ui/button.tsx";
+import { Form } from "../ui/form.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { besideBox, pinPlaces } from "./comment-layout.ts";
@@ -268,12 +270,12 @@ export function CommentLayer({ revision, comments, control, disabled, onSend, ma
           threads={receiversOf(discussions, discussionId)}
           onThread={(threadId) => control.choose(discussionId, threadId)}
           onWrite={(words) => control.write(discussionId, words)}
-          onSave={() => void control.keep(discussionId, true)}
+          onSave={() => control.keep(discussionId, true)}
           onCancel={cancel}
           onDetach={i => control.detach(discussionId, i)}
           onUndo={() => control.undo(discussionId)}
-          onLeave={() => void control.keep(discussionId)}
-          onDelete={() => void control.remove(note.comment)}
+          onLeave={() => control.keep(discussionId)}
+          onDelete={() => control.remove(note.comment)}
         />
       )}
     </div>
@@ -309,13 +311,13 @@ interface NoteEditorProps {
   threads: [ThreadChoice, ...ThreadChoice[]];
   onThread: (threadId: string) => void;
   onWrite: (words: string) => void;
-  onSave: () => void;
+  onSave: () => Promise<unknown>;
   onCancel: () => void;
   /** Missing for a place that is all that the comment is about. */
   onDetach: ((i: number) => void) | undefined;
   onUndo: () => void;
-  onLeave: () => void;
-  onDelete: () => void;
+  onLeave: () => Promise<unknown>;
+  onDelete: () => Promise<unknown>;
 }
 
 export function NoteEditor({ note, number, isLost, box, at, area, threads, onThread, onWrite, onSave, onCancel, onDetach, onUndo, onLeave, onDelete }: NoteEditorProps) {
@@ -334,16 +336,13 @@ export function NoteEditor({ note, number, isLost, box, at, area, threads, onThr
   const { x, y } = at ? { x: within(at.x, size.width, area.width), y: within(at.y, size.height, area.height) } : besideBox(box && box.y + box.height > area.height - size.height - 16 ? box : undefined, size, area);
   const isEmpty = !marks.length || words.trim() === "";
   return (
-    <form
+    <Form
       ref={card}
       className="comment-note"
       role="dialog"
       aria-label={`Comment on ${marks.map(markName).join(" + ") || "mockup"}`}
       style={{ left: x, top: y }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!isEmpty) onSave();
-      }}
+      onSubmit={() => !isEmpty && onSave()}
       onKeyDown={(event) => {
         // The list of threads closes first.
         if (event.defaultPrevented || isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -352,16 +351,16 @@ export function NoteEditor({ note, number, isLost, box, at, area, threads, onThr
       }}
       // Another window can take the focus as well, and gives it back. The threads share the Studio, so the note stays open while someone looks into another one.
       onBlur={({ relatedTarget, currentTarget }) => {
-        if (relatedTarget && !currentTarget.contains(relatedTarget) && !relatedTarget.closest(".comment-layer, .focus-tabs")) onLeave();
+        if (relatedTarget && !currentTarget.contains(relatedTarget) && !relatedTarget.closest(".comment-layer, .focus-tabs")) void onLeave();
       }}
     >
       <header>
         <span className="comment-number">{number}</span>
         <strong>{marks.length ? `${marks.length} target${marks.length === 1 ? "" : "s"}` : "Select a target"}</strong>
         <button type="button" className="quiet" disabled={isSaving || !note.history.length} onClick={onUndo}><Icon name="undo" /> Undo</button>
-        <button type="button" className="quiet" aria-label="Close comment" title="Close and keep what is written" disabled={isSaving} onClick={onLeave}>
+        <Button type="button" className="quiet" aria-label="Close comment" title="Close and keep what is written" disabled={isSaving} onClick={onLeave}>
           <Icon name="close" />
-        </button>
+        </Button>
       </header>
       <div className="comment-targets">
         {marks.map((mark, i) => (
@@ -389,15 +388,15 @@ export function NoteEditor({ note, number, isLost, box, at, area, threads, onThr
       {problem && <p role="alert">{problem}</p>}
       <footer>
         {!isNew && (
-          <button type="button" className="quiet danger" disabled={isSaving} onClick={onDelete}>
+          <Button type="button" className="quiet danger" disabled={isSaving} onClick={onDelete}>
             Delete
-          </button>
+          </Button>
         )}
         <button type="button" className="quiet cancel" title="Throw away what is written (Esc)" disabled={isSaving} onClick={onCancel}>
           Cancel
         </button>
         <SubmitButton disabled={isSaving || isEmpty}>Send comment</SubmitButton>
       </footer>
-    </form>
+    </Form>
   );
 }

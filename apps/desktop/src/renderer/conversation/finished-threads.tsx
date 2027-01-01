@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Discussion, Entry, Run } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
+import { Button } from "../ui/button.tsx";
 
 export function FinishedThreads({ run, fallback }: { run: Run; fallback: string }) {
   const discussions = useWorkspaceStore(state => state.workspace!.discussions);
@@ -30,7 +31,7 @@ function Digest({ discussion }: { discussion: Discussion }) {
     {discussion.focus?.finished?.summary || discussion.focus?.question}
     <details onToggle={event => { if (event.currentTarget.open && !entries.length) void load(); }}>
       <summary>Read thread</summary>
-      {(before !== null || failed) && <button className="quiet" disabled={pending} onClick={() => void load()}>{failed ? "Try again" : "Show earlier messages"}</button>}
+      {(before !== null || failed) && <Button className="quiet" isWorking={pending} onClick={() => load()}>{failed ? "Try again" : "Show earlier messages"}</Button>}
       {entries.map(entry => <p key={entry.id}><b>{entry.role === "user" ? "You" : "Agent"}</b> {entry.text}</p>)}
     </details>
   </section>;

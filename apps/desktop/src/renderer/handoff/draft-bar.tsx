@@ -4,6 +4,7 @@ import type { AgentSelection, BriefDraft, BriefResults } from "@octave/contracts
 import { Icon } from "../controls.tsx";
 import { ReplyDetails } from "../reply-details.tsx";
 import { describeFailure, describeInput, describeProblem, isRunning, isShortened } from "./words.ts";
+import { Button } from "../ui/button.tsx";
 
 interface DraftBarProps {
   workspace: WorkspaceData;
@@ -16,8 +17,8 @@ interface DraftBarProps {
   /** Why the last request did not start or stop. */
   problem: string;
   isStarting: boolean;
-  onDraft: () => void;
-  onStop: () => void;
+  onDraft: () => Promise<void>;
+  onStop: () => Promise<void>;
   onReview: () => void;
 }
 
@@ -35,13 +36,13 @@ export function DraftBar({ workspace, agent, onAgent, inspected, draft, openCoun
     <section className="draft-bar" aria-label="Draft with agent">
       <div className="draft-actions">
         {isBusy ? (
-          <button type="button" className="outline" disabled={draft?.status === "stopping"} onClick={onStop}>
-            {draft?.status === "stopping" ? "Stopping…" : "Stop drafting"}
-          </button>
+          <Button type="button" className="outline" isWorking={draft?.status === "stopping"} workingText="Stopping" onClick={onStop}>
+            Stop drafting
+          </Button>
         ) : (
-          <button type="button" className="outline" disabled={isStarting || !inspected || cannot !== ""} onClick={onDraft}>
+          <Button type="button" className="outline" isWorking={isStarting} disabled={!inspected || cannot !== ""} onClick={onDraft}>
             <Icon name="sparkle" /> Draft with agent
-          </button>
+          </Button>
         )}
         <ModelChoice label="Model for the draft" disabled={isBusy} catalog={catalog} pins={workspace.pinnedModels} value={agent} onChange={(value) => value && onAgent(value)}>
           <small>Only for drafts. The model of the discussion stays the same.</small>

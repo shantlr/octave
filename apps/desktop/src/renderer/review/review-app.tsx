@@ -144,7 +144,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
             count={preview?.uncommitted?.count} merged={implementation.completion?.status === "merged"}
             disabled={isStopped || !!implementation.completion || review.discussion.isClosed} />}
           {head && !preview && <span className="head">{changes?.branch ?? "no branch"} · {head}</span>}
-          {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
+          {preview && <CompletionBar discussionId={discussionId} head={head} preview={preview} lookedAt={completion.lookedAt} source={source} disabled={isStopped} onSource={navigation.chooseSource} onReport={setReport} onChanged={completion.lookNow} />}
           <span className="report" role="status">
             {isStopped ? "Octave stopped working. Quit and start it again." : report || (draftCount > 0 ? `${draftCount} ${draftCount === 1 ? "comment" : "comments"} in the draft` : "")}
           </span>

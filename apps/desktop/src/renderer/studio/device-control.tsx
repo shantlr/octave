@@ -1,6 +1,8 @@
 import { isSamePhoneName, maxPhoneNameLength, maxPhoneSide, type PhoneSize } from "@octave/contracts";
 import { useRef, useState } from "react";
 import { Dialog, Icon, Menu } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
+import { Form } from "../ui/form.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { deviceGroups, savedDevice, type Device } from "./devices.ts";
@@ -37,12 +39,12 @@ export function DeviceControl({ discussionId, control, disabled }: DeviceControl
                   return (
                     <div key={size.id} className="saved-size">
                       {choice(savedDevice(size))}
-                      <button type="button" aria-label={remove} title={remove} disabled={disabled} onClick={(event) => {
+                      <Button type="button" aria-label={remove} title={remove} disabled={disabled} onClick={(event) => {
                         // The list stays open for the next one, and its focused button goes away.
                         event.stopPropagation();
                         list.current!.focus({ preventScroll: true });
-                        void control.removePhoneSize(discussionId, size.id);
-                      }}><Icon name="close" small /></button>
+                        return control.removePhoneSize(discussionId, size.id);
+                      }}><Icon name="close" small /></Button>
                     </div>
                   );
                 })}
@@ -121,10 +123,7 @@ function SizeDialog({ sizes, disabled, onClose, onSaved }: { sizes: readonly Pho
       onClose={() => isSaving || onClose()}
       allow={[]}
     >
-      <form ref={form} noValidate onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}>
+      <Form ref={form} noValidate onSubmit={save}>
         <h2>New custom size</h2>
         <label>Name<input {...input("name")} autoFocus autoComplete="off" placeholder="My phone" maxLength={maxPhoneNameLength} /></label>
         <div className="sides">
@@ -137,7 +136,7 @@ function SizeDialog({ sizes, disabled, onClose, onSaved }: { sizes: readonly Pho
           <button type="button" className="outline" onClick={onClose} disabled={isSaving}>Cancel</button>
           <SubmitButton disabled={isSaving || disabled}>Add &amp; apply</SubmitButton>
         </footer>
-      </form>
+      </Form>
     </Dialog>
   );
 }

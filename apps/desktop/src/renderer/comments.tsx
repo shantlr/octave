@@ -1,10 +1,12 @@
 import { maxMessageLength, type PassageComment } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useCommentDraft, type CommentSurface, type Note } from "./use-comment-draft.ts";
 import { Icon } from "./controls.tsx";
 import { bringIntoView, placeCard, type ThreadAccess } from "./passage-layout.ts";
 import { topicOf } from "./conversation/question-topic.ts";
 import { findPassage, paint, paintedAt, readText, selectedPassage } from "./passages.ts";
+import { Form } from "./ui/form.tsx";
+import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 /** Which comment a highlight on the page belongs to. */
@@ -176,8 +178,8 @@ export function useCommenting({ surface = "replies", discussionId, comments, thr
         isSaving={isSaving}
         onText={edit}
         onChoose={(comment) => void open({ type: "write", comment, isNew: false, isChosen: true })}
-        onSave={() => void keep(true).then((isDone) => isDone && message.current?.focus())}
-        onSaveIdea={onSaveIdea && (() => void saveIdea())}
+        onSave={() => keep(true).then((isDone) => { if (isDone) message.current?.focus(); })}
+        onSaveIdea={onSaveIdea && saveIdea}
         onCancel={() => {
           const range = note.type === "write" && note.isNew ? rangeOf(thread.ref.current!, note.comment) : undefined;
           show(undefined);
@@ -227,8 +229,8 @@ interface NoteCardProps {
   isSaving: boolean;
   onText: (text: string) => void;
   onChoose: (comment: PassageComment) => void;
-  onSave: () => void;
-  onSaveIdea: (() => void) | undefined;
+  onSave: () => Promise<void>;
+  onSaveIdea: (() => Promise<void>) | undefined;
   onCancel: () => void;
 }
 
@@ -271,16 +273,13 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
   }, []);
 
   return (
-    <form
+    <Form
       ref={card}
       className="note"
       data-chosen={(note.type === "write" && note.isChosen) || undefined}
       role="dialog"
       aria-label={note.type === "write" ? "Passage comment" : "Comments on this passage"}
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        if (text.trim() !== "") onSave();
-      }}
+      onSubmit={() => text.trim() !== "" ? onSave() : undefined}
       onKeyDown={(event: KeyboardEvent) => {
         if (isSaving || event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
@@ -331,15 +330,15 @@ function NoteCard({ note, thread, problem, initialText, isSaving, onText, onChoo
               Cancel <kbd>Esc</kbd>
             </button>
             {note.isNew && onSaveIdea && (
-              <button type="button" className="quiet" disabled={isSaving} title="Keep this passage in Ideas, outside of your message" onClick={onSaveIdea}>
+              <Button type="button" className="quiet" disabled={isSaving} title="Keep this passage in Ideas, outside of your message" onClick={onSaveIdea}>
                 Save idea
-              </button>
+              </Button>
             )}
             <SubmitButton disabled={isSaving || text.trim() === ""}>{note.isNew ? "Add comment" : "Update comment"}</SubmitButton>
           </footer>
         </>
       )}
-    </form>
+    </Form>
   );
 }
 

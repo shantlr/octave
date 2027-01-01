@@ -3,6 +3,7 @@ import { experimentOf, isLive, maxGoalLength, type AgentDefault, type Experiment
 import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { Files, IsGrowing } from "../file-preview.tsx";
 import { PathTips } from "../files/path-tip.tsx";
@@ -153,7 +154,7 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
               <label>Delivery requirements and acceptance checks<textarea value={editing.text} onChange={event => setDraft({ ...editing, text: event.target.value })} /></label>
               {editing.revision !== experiment.revision && <p>The brief changed. Review the latest revision before editing again.</p>}
               <button onClick={() => setDraft(undefined)}>Review latest revision</button>
-              <button disabled={busy || !editing.text.trim() || editing.revision !== experiment.revision} onClick={() => void send("save")}>Save revision</button>
+              <Button disabled={busy || !editing.text.trim() || editing.revision !== experiment.revision} onClick={() => send("save")}>Save revision</Button>
             </> : <>
               <h3>Requirements and acceptance checks</h3><PlainMarkdown className="experiment-text" text={experiment.requirements} />
               <button onClick={() => setDraft({ id: target.id, revision: experiment.revision, text: experiment.requirements })}>{experiment.revision ? "Edit brief" : "Define delivery requirements"}</button>
@@ -177,11 +178,11 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
         : target && experiment && (experiment.started ? <button onClick={() => open(target.planningDiscussionId!)}>Open discussion</button>
         : review ? <>
           <button onClick={() => work ? show({ mode: "results" }) : close()}>Back</button>
-          <SubmitButton className="primary" disabled={busy || !!editing || !experiment.revision} onClick={() => confirmation === experiment.revision ? void send("start") : setConfirmation(experiment.revision)}>{confirmation === experiment.revision ? "Start implementation" : "Handoff…"}</SubmitButton>
+          <SubmitButton className="primary" disabled={busy || !!editing || !experiment.revision} onClick={() => confirmation === experiment.revision ? send("start") : setConfirmation(experiment.revision)}>{confirmation === experiment.revision ? "Start implementation" : "Handoff…"}</SubmitButton>
         </> : <>
           {findings && comments.length > 0 && <button className="pending" title="Go to your message" onClick={() => message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>}
           <button onClick={() => show({ mode: "delivery", id: target.id })}>Review delivery brief</button>
-          <SubmitButton className="primary" disabled={busy || !latest} onClick={() => void send("share")}>{experiment.shares.length ? "Update Discussion" : "Share findings"}</SubmitButton>
+          <SubmitButton className="primary" disabled={busy || !latest} onClick={() => send("share")}>{experiment.shares.length ? "Update Discussion" : "Share findings"}</SubmitButton>
         </>)}
       </footer>
     </aside>}

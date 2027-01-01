@@ -13,6 +13,7 @@ import { useWorkspaceStore } from "../workspace.ts";
 import { sessionsOf, type HistorySession, type Work } from "./history-model.ts";
 import { Labels } from "./history-labels.tsx";
 import { useMessages } from "./use-history.ts";
+import { Button } from "../ui/button.tsx";
 
 const kindNames = { discussion: "Discussion", implementation: "Implementation", thread: "Thread" };
 
@@ -63,16 +64,13 @@ export function Reader({ ref, work, session, words, entryId, coreStopped, canRea
 }
 
 function Foot({ work: { main }, session, coreStopped, onReopen, onOpen }: Pick<ReaderProps, "work" | "session" | "coreStopped" | "onReopen" | "onOpen">) {
-  const [isReopening, setIsReopening] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const { id, title, isOpen } = session;
   // The tab of a thread is in its discussion, so it would come back to nowhere.
   const isOrphan = session.kind === "thread" && !main.isOpen;
   const reopen = async () => {
-    setIsReopening(true);
     setHasFailed(false);
     const isDone = await onReopen(id);
-    setIsReopening(false);
     setHasFailed(!isDone);
   };
   return (
@@ -80,7 +78,7 @@ function Foot({ work: { main }, session, coreStopped, onReopen, onOpen }: Pick<R
       {hasFailed ? <span role="alert">This session could not be reopened. It is still closed, and you can try again.</span> :
         <span>{isOpen ? "This session is still open." : isOrphan ? "This thread belongs to a closed discussion. Reopen the discussion first to continue it." : "This session is closed. Reopen it to continue."}</span>}
       {isOpen ? <button type="button" className="outline" onClick={() => onOpen(id)}>Go to session</button> :
-        <button type="button" className="outline" aria-label={`Reopen ${title}`} disabled={coreStopped || isReopening || isOrphan} onClick={() => void reopen()}>Reopen</button>}
+        <Button type="button" className="outline" aria-label={`Reopen ${title}`} disabled={coreStopped || isOrphan} onClick={reopen}>Reopen</Button>}
     </div>
   );
 }
@@ -120,7 +118,7 @@ function Messages({ session, words, entryId }: Pick<ReaderProps, "session" | "wo
     <div className="history-talk" role="region" aria-label="Messages" tabIndex={0} ref={talk}>
       <Files value={files}>
         <div>
-          {isLoaded && older !== null && !problem && <button type="button" className="quiet earlier" disabled={isLoading} onClick={loadMore}>Show earlier messages</button>}
+          {isLoaded && older !== null && !problem && <Button type="button" className="quiet earlier" isWorking={isLoading} onClick={loadMore}>Show earlier messages</Button>}
           {problem === "failed" && <p className="history-problem" role="alert">{isLoaded ? "The earlier messages" : "The messages"} could not be loaded. <button type="button" className="outline" onClick={loadMore}>Try again</button></p>}
           {problem === "unreadable" && <p className="history-problem" role="alert">Octave cannot read {isLoaded ? "the earlier" : "the"} messages of this session. They are still saved, and Octave leaves them as they are. The rest of the history works as usual.</p>}
           {implementation && older === null && (isLoaded || problem) && (

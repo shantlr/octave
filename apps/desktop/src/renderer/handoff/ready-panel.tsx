@@ -3,6 +3,7 @@ import { briefDesigns, briefFileName, type BriefRevision } from "@octave/contrac
 import { StartedFrom } from "../implementation/started-from.tsx";
 import "../implementation/implementation.css";
 import { Select } from "../select.tsx";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { PreviewPage } from "../studio/preview.tsx";
@@ -19,8 +20,8 @@ interface ReadyPanelProps {
   status: string;
   onChoose: (id: string) => void;
   onCopy: (markdown: string) => void;
-  onSave: (name: string, markdown: string) => void;
-  onSaveFolder: (revisionId: string) => void;
+  onSave: (name: string, markdown: string) => Promise<void>;
+  onSaveFolder: (revisionId: string) => Promise<void>;
   onImplement: (revision: BriefRevision) => void;
   onOpen: (discussionId: string) => void;
 }
@@ -43,12 +44,12 @@ export function ReadyPanel({ revisions, revision, workspace, designs, status, is
         {status || `Approved ${times.format(new Date(approvedAt))}`}
       </p>
       <footer>
-        <button className="outline" onClick={() => onSave(briefFileName(title), markdown)}>
+        <Button className="outline" workingText="Save as" onClick={() => onSave(briefFileName(title), markdown)}>
           Save as…
-        </button>
-        <button className="outline" title="The Markdown, its design and an overview in a new folder" disabled={isExporting} onClick={() => onSaveFolder(revision.id)}>
+        </Button>
+        <Button className="outline" title="The Markdown, its design and an overview in a new folder" isWorking={isExporting} workingText="Export folder" onClick={() => onSaveFolder(revision.id)}>
           Export folder…
-        </button>
+        </Button>
         <button className="outline" onClick={() => onCopy(markdown)}>
           Copy Markdown
         </button>

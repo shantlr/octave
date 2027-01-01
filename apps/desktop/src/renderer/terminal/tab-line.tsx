@@ -7,6 +7,7 @@ import { closeTab, newShell, orderTabs, restartTab, runCommand, showTab } from "
 import { dragTab, giveWay, moveId, restingBoxes, type TabBox } from "./tab-drag.ts";
 import { RunMenu } from "./run-menu.tsx";
 import { useLineMotion } from "./use-line-motion.ts";
+import { Button } from "../ui/button.tsx";
 
 const stateOf = ({ status, code, isEnding }: TerminalTab) => (isEnding ? "stopping" : status === "failed" ? `failed · ${code}` : status === "idle" ? "" : status);
 
@@ -183,29 +184,29 @@ function Tab({ place, tab, isShown, isLeaving, isHeld, isStrayClick }: LineTab &
         {name}
       </button>
       {isCommand && isRunning && port !== null && (
-        <button type="button" className="port" title={`Open ${address} in your browser`} onClick={() => void window.octave.openLink(address)}>
+        <Button type="button" className="port" title={`Open ${address} in your browser`} onClick={() => window.octave.openLink(address)}>
           :{port}
-        </button>
+        </Button>
       )}
       {isCommand && isRunning && (
-        <button type="button" className="quiet" aria-label={`Restart ${name}`} title={port === null ? "Restart" : `Restart on port ${port}`} disabled={isEnding} onClick={(event) => !isStrayClick(event) && void restartTab(place, tab)}>
+        <Button type="button" className="quiet" aria-label={`Restart ${name}`} title={port === null ? "Restart" : `Restart on port ${port}`} disabled={isEnding} onClick={(event) => !isStrayClick(event) && restartTab(place, tab)}>
           <Icon name="restart" small />
-        </button>
+        </Button>
       )}
       {isRunning && (
-        <button type="button" className="quiet" aria-label={`Stop ${name}`} title="Stop" disabled={isEnding} onClick={(event) => !isStrayClick(event) && void window.octaveTerminal.stop(id).catch(() => {})}>
+        <Button type="button" className="quiet" aria-label={`Stop ${name}`} title="Stop" isWorking={isEnding} onClick={(event) => !isStrayClick(event) && window.octaveTerminal.stop(id).catch(() => {})}>
           <StopIcon />
-        </button>
+        </Button>
       )}
       {isCommand && !isRunning && (
-        <button type="button" className="quiet" aria-label={`Run ${name}`} title="Run again" onClick={() => void runCommand(place, { id: commandId, name })}>
+        <Button type="button" className="quiet" aria-label={`Run ${name}`} title="Run again" onClick={() => runCommand(place, { id: commandId, name })}>
           <PlayIcon />
-        </button>
+        </Button>
       )}
       {(!isCommand || !isRunning) && (
-        <button type="button" className="quiet" aria-label={isCommand ? `Remove ${name} from this line` : `Close ${name}`} title={isCommand ? "Remove from this line" : "Close shell"} onClick={() => void closeTab(tab)}>
+        <Button type="button" className="quiet" aria-label={isCommand ? `Remove ${name} from this line` : `Close ${name}`} title={isCommand ? "Remove from this line" : "Close shell"} onClick={() => closeTab(tab)}>
           <Icon name="close" small />
-        </button>
+        </Button>
       )}
     </div>
   );

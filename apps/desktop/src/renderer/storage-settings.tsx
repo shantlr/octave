@@ -1,6 +1,7 @@
 import type { CleanupKind, CleanupWait, StorageUsage, WorkspaceSnapshot } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { CleanupFields, DroppedField } from "./cleanup-fields.tsx";
+import { Button } from "./ui/button.tsx";
 import "./storage-settings.css";
 
 export function StorageSettingsPage({ workspace, disabled }: { workspace: Pick<WorkspaceSnapshot, "cleanupTiming" | "cleansDropped" | "projects">; disabled: boolean }) {
@@ -77,9 +78,9 @@ export function StorageSettingsPage({ workspace, disabled }: { workspace: Pick<W
         <Row name="Dropped implementations ready to delete" value={usage && usage.dropped.toLocaleString()} />
       </dl>
       <div className="storage-actions">
-        <button type="button" className="outline" disabled={disabled || isCleaning || !usage || (usage.eligible === 0 && usage.branches === 0 && usage.dropped === 0)} onClick={() => void clean()}>
+        <Button type="button" className="outline" disabled={disabled || isCleaning || !usage || (usage.eligible === 0 && usage.branches === 0 && usage.dropped === 0)} onClick={clean}>
           Clean up now
-        </button>
+        </Button>
         <span role="status">{status}</span>
       </div>
     </div>

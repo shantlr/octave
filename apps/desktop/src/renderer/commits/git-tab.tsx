@@ -12,6 +12,7 @@ import { DetailsPane, type DetailsSize } from "./details-pane.tsx";
 import { useCommitSelection } from "./use-commit-selection.ts";
 import { useCommits } from "./use-commits.ts";
 import { useNow } from "./use-now.ts";
+import { Button } from "../ui/button.tsx";
 import "./commits.css";
 
 interface GitTabProps extends DetailsSize {
@@ -100,7 +101,7 @@ function Repository({ name, projectId, repositoryId, hidesRemotes, onHideRemotes
           <div className="commit-tools">
             <label className="hide-remotes"><Checkbox checked={hidesRemotes} onChange={(event) => hideRemotes(event.target.checked)} />Hide remotes</label>
             <BranchFilter branches={branches} value={ref} onChange={filter} />
-            <button type="button" className="fetch" disabled={sending || isFetching || !history?.hasRemote} title={history && !history.hasRemote ? "This repository has no remote" : lastFetch ?? "Fetching remote updates"} onClick={fetch}>{isFetching && history?.hasRemote !== false ? "Fetching…" : "Fetch"}</button>
+            <Button type="button" className="fetch" isWorking={isFetching && history?.hasRemote !== false} workingText="Fetching" disabled={sending || isFetching || !history?.hasRemote} title={history && !history.hasRemote ? "This repository has no remote" : lastFetch ?? "Fetching remote updates"} onClick={fetch}>Fetch</Button>
           </div>
           {problem && <p className="commit-problem" role="alert">{repositoryProblems[problem]}</p>}
           {fetchFailed && !problem && <p className="commit-problem" role="alert">Could not fetch. Check your connection and your access to the remote. Local history is still here.</p>}

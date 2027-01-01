@@ -2,6 +2,7 @@ import { Dialog } from "../controls.tsx";
 import { Select } from "../select.tsx";
 import type { Commit, CommitBranch, CommitsResults, PushPreview } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../ui/button.tsx";
 
 interface Props {
   projectId: string;
@@ -97,7 +98,7 @@ function Action({ projectId, repositoryId, name, commit, branch, busy, loadedAt,
           <ol>{(publish ? [commit] : commits).map((item) => <li key={item.hash}>{item.subject} <code>{item.hash.slice(0, 7)}</code></li>)}</ol>
           <div>
             <button disabled={busy} onClick={() => setReview(undefined)}>Cancel</button>
-            <button disabled={busy} onClick={() => void send(review)}>{busy ? publish ? "Publishing…" : "Pushing…" : label}</button>
+            <Button isWorking={busy} workingText={publish ? "Publishing" : "Pushing"} onClick={() => send(review)}>{label}</Button>
           </div>
         </Dialog>
       )}

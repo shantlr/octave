@@ -8,6 +8,7 @@ import { useLaunchRunner } from "../runner-choice.tsx";
 import { ModelFields } from "../model-choice.tsx";
 import { ModelPicker } from "../model-picker.tsx";
 import { Dialog, Icon } from "../controls.tsx";
+import { Form } from "../ui/form.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import "./implementation.css";
 import { Permissions } from "./permissions.tsx";
@@ -101,12 +102,7 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
 
   return (
     <Dialog label={intent.type === "brief" ? "Implement now" : experiment ? "Start experiment" : "Quick fix"} pickers={intent.type === "brief"} className={intent.type === "brief" ? "editor launch brief-launch" : "editor launch"} isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (intent.type === "goal") void start();
-        }}
-      >
+      <Form onSubmit={() => intent.type === "goal" ? start() : undefined}>
         <h2>{intent.type === "brief" ? "Implement now" : experiment ? "Start experiment?" : "Quick fix"}</h2>
         {experiment ? <p className="lead">{experiment}</p> : intent.type === "brief" ? (
           <p className="lead">
@@ -157,11 +153,11 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
-          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} title={intent.type === "brief" ? `Implement “${intent.revision.title}”` : undefined} onClick={intent.type === "brief" ? start : undefined} disabled={!canStart}>
-            {isStarting ? "Starting…" : experiment ? "Start experiment" : "Start"}
+          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} title={intent.type === "brief" ? `Implement “${intent.revision.title}”` : undefined} onClick={intent.type === "brief" ? start : undefined} workingText="Starting" disabled={!canStart}>
+            {experiment ? "Start experiment" : "Start"}
           </SubmitButton>
         </footer>
-      </form>
+      </Form>
     </Dialog>
   );
 }

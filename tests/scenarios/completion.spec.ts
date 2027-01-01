@@ -1569,6 +1569,126 @@ test("conflicts stay on one row beside the agent button, and their paths open be
   await octave.quit();
 });
 
+/** Holds commands to the core, or answers them itself, until the test lets them go on. */
+async function holdCommands({ app }: Instance) {
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...input: unknown[]) => Promise<unknown>> })._invokeHandlers;
+    const original = handlers.get("octave:command")!;
+    const held = new Map<string, { gate: Promise<void>; release: () => void; answer: unknown }>();
+    const seen: string[] = [];
+    Object.assign(globalThis, { commands: { held, seen } });
+    handlers.set("octave:command", async (...input) => {
+      const { type } = input[1] as { type: string };
+      seen.push(type);
+      const hold = held.get(type);
+      await hold?.gate;
+      return hold?.answer ?? original(...input);
+    });
+  });
+  type Commands = { commands: { held: Map<string, { gate: Promise<void>; release: () => void; answer: unknown }>; seen: string[] } };
+  return {
+    hold: (type: string, answer?: object) => app.evaluate((_, [type, answer]) => {
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      (globalThis as unknown as Commands).commands.held.set(type, { gate, release, answer });
+    }, [type, answer] as const),
+    release: (type: string) => app.evaluate((_, type) => {
+      const { held } = (globalThis as unknown as Commands).commands;
+      held.get(type)!.release();
+      held.delete(type);
+    }, type),
+    count: (type: string) => app.evaluate((_, type) => (globalThis as unknown as Commands).commands.seen.filter((other) => other === type).length, type),
+  };
+}
+
+test("asking the agent answers at once, and the button never comes back before the review knows better", async ({ lab, agents }) => {
+  test.setTimeout(120_000);
+  const { octave, page, row, ask, resize, capture } = await openConflict(lab, agents);
+  const request = "completion.ask-resolution";
+  const { hold, release, count } = await holdCommands(octave);
+  const button = completion(page).locator(".ask-agent");
+  const askKeys = "ControlOrMeta+Shift+C";
+  await expect(ask).toBeEnabled();
+  const height = (await row.boundingBox())!.height;
+  // Every state of the button, also the ones that nobody would see in time.
+  await page.evaluate(`{
+    const bar = document.querySelector(".ask-agent").closest("section, .completion");
+    window.askStates = [];
+    const note = () => {
+      const button = bar.querySelector(".ask-agent");
+      const state = !button ? "gone" : button.ariaLabel + (button.disabled ? " off" : " on");
+      if (askStates.at(-1) !== state) askStates.push(state);
+    };
+    note();
+    new MutationObserver(note).observe(bar, { subtree: true, childList: true, attributes: true });
+  }`);
+  const states = () => page.evaluate<string[]>(`askStates.splice(0)`);
+  const expectFits = async (name: string) => {
+    for (const width of [760, 600, 490, 430, 360, 330, 280]) {
+      await resize(width);
+      expect((await row.boundingBox())!.height, String(width)).toBeCloseTo(height, 0);
+      await expect(button).toBeInViewport({ ratio: 1 });
+      // The light lies on the border, which is outside of what a button counts as its own.
+      expect(await completion(page).evaluate((bar) => [bar, ...bar.querySelectorAll(".notice-row, .ask-agent")].filter((part) => part.scrollWidth > part.clientWidth + (part.matches("[data-lit]") ? 1 : 0)).map((part) => part.className)), String(width)).toEqual([]);
+      if ([760, 490, 330].includes(width)) await capture(`${name}-${width}`);
+    }
+    await resize(490);
+  };
+
+  await test.step("the click shows the light and the words at once, and nothing sends it twice", async () => {
+    await hold(request);
+    const place = await button.boundingBox();
+    await button.click();
+    await expect(button).toHaveAttribute("data-lit", "true", { timeout: 150 });
+    await expect(button).toHaveAccessibleName("Sending");
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    expectNear(await button.boundingBox(), place);
+    await page.keyboard.press(askKeys);
+    await button.dispatchEvent("click");
+    await expectFits("asking");
+    await expect(completion(page).page().getByText("The branches have changed.")).toHaveCount(0);
+    expect(await count(request)).toBe(1);
+  });
+
+  await test.step("it stays through every look that began too early, and then makes room for the agent", async () => {
+    await hold("completion.look");
+    await release(request);
+    await expect(button).toHaveAccessibleName("Prompt sent");
+    await expect(button).toBeDisabled();
+    await expectFits("asked");
+    await page.keyboard.press(askKeys);
+    const claude = await agents.claude("Do not push or switch branches.");
+    const message = await claude.message(1);
+    claude.takes(message);
+    claude.init();
+    await release("completion.look");
+    await expect(completion(page)).toContainText("Agent working");
+    expect(await count(request)).toBe(1);
+    expect(await states()).toEqual(["Ask agent to resolve conflicts on", "Sending off", "Prompt sent off", "gone"]);
+    // It gives up without a merge, so the conflicts are still there.
+    claude.says("I could not decide.");
+    claude.result([message], 200);
+    claude.idle();
+    await expect(ask).toBeEnabled();
+    await expect(button).not.toHaveAttribute("data-lit", "true");
+  });
+
+  await test.step("a request that was refused leaves the button as it was", async () => {
+    await hold(request, { status: "rejected", reason: "stale" });
+    await states();
+    await completion(page).locator(".merge-row").click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press(askKeys);
+    await expect(button).toHaveAccessibleName("Sending");
+    await release(request);
+    await expect(ask).toBeEnabled();
+    await expect(page.getByText("The branches have changed.", { exact: false })).toBeVisible();
+    // It can still be off for the one drawing in which the answer arrives.
+    expect((await states()).filter((state) => state !== "Ask agent to resolve conflicts off")).toEqual(["Sending off", "Ask agent to resolve conflicts on"]);
+  });
+
+  await octave.quit();
+});
+
 test("the keys of the review press its buttons, once and only there", async ({ lab, agents }) => {
   test.setTimeout(120_000);
   const { root, folder, pages, octave, page, pane, notice, row, toggle, ask, merge, resize, capture, expectFits } = await openConflict(lab, agents);
@@ -2098,7 +2218,7 @@ test("a squash is reviewed with the message of the agent, and becomes one commit
       claude.takes(request!);
       claude.init();
       await expect(dialog.getByRole("status")).toHaveText("Drafting message…");
-      await expect(button(dialog, "Drafting…")).toBeDisabled();
+      await expect(button(dialog, "Drafting")).toBeDisabled();
       await expect(message).toBeDisabled();
       await expect(confirm).toBeDisabled();
       await expect(generation).toBeVisible();

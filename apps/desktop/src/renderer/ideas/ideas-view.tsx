@@ -4,6 +4,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
 import { ariaKeys, label, newIdeaKey } from "../shortcuts.ts";
 import { useShortcuts } from "../ui/keys.ts";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { notesOf, pendingOf, type IdeasPlace } from "./ideas-state.ts";
 import { DiscussionLink, Sources } from "./links.tsx";
@@ -126,18 +127,18 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
         {({ text, status, submit }) => (
           <div className="idea-actions">
             {note ? (
-              <button className="quiet" disabled={coreStopped} onClick={() => void remove(note)}>
+              <Button className="quiet" disabled={coreStopped} onClick={() => remove(note)}>
                 Delete
-              </button>
+              </Button>
             ) : (
               <button className="quiet" disabled={coreStopped || (draft?.isSent && text.trim() !== "")} onClick={() => setOpen(undefined)}>
                 Delete
               </button>
             )}
             {status}
-            <button className="outline" disabled={coreStopped || text.trim() === ""} onClick={() => void control.start(project.id, [openId])}>
+            <Button className="outline" disabled={coreStopped || text.trim() === ""} onClick={() => control.start(project.id, [openId])}>
               Start discussion
-            </button>
+            </Button>
             <SubmitButton anywhere disabled={coreStopped || text.trim() === ""} onClick={submit}>
               Done
             </SubmitButton>
@@ -233,9 +234,9 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
                 {removed && (
                   <div role="status">
                     <span>Deleted “{ideaTitle(removed.text)}”</span>
-                    <button className="quiet" disabled={coreStopped} onClick={() => void restore(removed)}>
+                    <Button className="quiet" disabled={coreStopped} onClick={() => restore(removed)}>
                       Undo
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {checked.length > 0 && (
@@ -246,7 +247,7 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
                     </button>
                     {/* In the order of the list, which is the order on screen. */}
                     {/* While a note is open, the keys belong to its Done. They must never start a discussion by surprise. */}
-                    <SubmitButton anywhere shortcut={!openId} disabled={coreStopped} onClick={() => void control.start(project.id, checked.map(({ id }) => id))}>
+                    <SubmitButton anywhere shortcut={!openId} disabled={coreStopped} onClick={() => control.start(project.id, checked.map(({ id }) => id))}>
                       Discuss selected
                     </SubmitButton>
                   </div>

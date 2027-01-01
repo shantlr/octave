@@ -12,6 +12,7 @@ import { InlineSetup, StartingBranch, explainRepository } from "./implementation
 import { useLaunchRepository } from "./implementation/launch-repository.tsx";
 import { explainLaunch } from "./implementation/words.ts";
 import { ariaKeys, newDiscussion } from "./shortcuts.ts";
+import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import "./new-discussion.css";
 
@@ -115,7 +116,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
         ...projects.slice(0, 9).map(({ id }, index) => ({ key: String(index + 1), mod: true, editing: true, disabled: saving, run: () => pick(id) })),
       ]}
       onClose={() => !saving && onClose()}>
-      <form inert={saving} {...attachments.events} onSubmit={(event) => { event.preventDefault(); void start(); }}>
+      <Form inert={saving} {...attachments.events} onSubmit={start}>
         <DiscussionProjects projects={projects} selected={projectId} onPick={pick} />
         <div className="writing">
           <div className="mode-row">
@@ -159,7 +160,7 @@ export function NewDiscussionDialog({ workspace, initialProjectId, problem, core
             <SubmitButton disabled={disabled}>{action}</SubmitButton>
           </footer>
         </div>
-      </form>
+      </Form>
     </Dialog>
   );
 }

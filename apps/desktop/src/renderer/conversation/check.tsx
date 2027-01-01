@@ -2,6 +2,7 @@ import { RunDuration } from "./run-duration.tsx";
 import { isLive, type BackgroundCheck, type Run } from "@octave/contracts";
 import { useEffect, useState } from "react";
 import { explainRejection } from "../agent-choice.tsx";
+import { Button } from "../ui/button.tsx";
 
 export function Elapsed({ check }: { check: BackgroundCheck }) {
   const [now, setNow] = useState(Date.now);
@@ -42,7 +43,7 @@ export function Check({ check, run, showDuration, canRetry }: { check: Backgroun
       </details>
       {unknown && canRetry && check.command && (
         <div className="status">
-          <button className="quiet" disabled={sending} onClick={() => void retry()}>Run check again</button>
+          <Button className="quiet" isWorking={sending} onClick={() => retry()}>Run check again</Button>
           {problem}
         </div>
       )}

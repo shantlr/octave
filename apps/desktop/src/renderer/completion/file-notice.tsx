@@ -1,5 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
+import { Icon } from "../controls.tsx";
 import { ariaKeys, label, reviewKeys } from "../shortcuts.ts";
+import { Button } from "../ui/button.tsx";
+import type { AskState } from "./asked.ts";
 
 /** The same words for a wide, a smaller and a narrow pane. The first ones are always the accessible name. */
 type Labels = readonly [wide: string, middle: string, narrow: ReactNode];
@@ -12,13 +15,22 @@ const Fitting = ({ labels: [wide, middle, narrow] }: { labels: Labels }) => (
   </>
 );
 
+interface AskAgentProps {
+  labels: Labels;
+  disabled: boolean;
+  /** What became of the request, until the review knows what the agent does. */
+  asked: AskState | undefined;
+  onClick: () => unknown;
+}
+
 /** A review shows at most one of them at a time, because they share a key. */
-export function AskAgent({ labels, disabled, onClick }: { labels: Labels; disabled: boolean; onClick: () => void }) {
+export function AskAgent({ labels, disabled, asked, onClick }: AskAgentProps) {
+  const words = asked && { sending: "Sending", sent: "Prompt sent" }[asked];
   return (
-    <button type="button" className="outline ask-agent" aria-label={labels[0]} title={labels[0]} data-shortcut={reviewKeys.ask.key} aria-keyshortcuts={ariaKeys(reviewKeys.ask)} disabled={disabled} onClick={onClick}>
+    <Button type="button" className="outline ask-agent" aria-label={words ?? labels[0]} isInstant isWorking={asked !== undefined} workingText={asked === "sent" ? <><Icon name="check" small /> {words}</> : words ?? ""} room="✓ Prompt sent" title={labels[0]} data-shortcut={reviewKeys.ask.key} aria-keyshortcuts={ariaKeys(reviewKeys.ask)} disabled={disabled} onClick={onClick}>
       <Fitting labels={labels} />
       <kbd aria-hidden>{label(reviewKeys.ask)}</kbd>
-    </button>
+    </Button>
   );
 }
 

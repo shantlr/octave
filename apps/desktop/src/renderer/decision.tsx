@@ -1,6 +1,8 @@
 import { maxMessageLength, type DecisionRecord } from "@octave/contracts";
 import { useState } from "react";
 import { Dialog } from "./controls.tsx";
+import { Form } from "./ui/form.tsx";
+import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 export interface DecisionDraft {
@@ -20,12 +22,7 @@ export function DecisionDialog({ draft, problem, onSave, onClose }: { draft: Dec
   };
   return (
     <Dialog label="Decision" className="editor" isChanged={text !== draft.record.text || rationale !== draft.record.rationale} onClose={onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (text.trim()) void save({ ...draft.record, text, rationale, status: "active" });
-        }}
-      >
+      <Form onSubmit={() => text.trim() ? save({ ...draft.record, text, rationale, status: "active" }) : undefined}>
         <h2>{draft.isNew ? "Add a decision" : "Decision"}</h2>
         <p className="lead">Write down what was settled. It joins the handoff.</p>
         <label className="field-label" htmlFor="decision-text">
@@ -39,13 +36,13 @@ export function DecisionDialog({ draft, problem, onSave, onClose }: { draft: Dec
         <footer>
           <span role="alert">{problem}</span>
           {!draft.isNew && (
-            <button type="button" className="quiet" disabled={isSaving} onClick={() => void save({ ...draft.record, status: "withdrawn" })}>
+            <Button type="button" className="quiet" disabled={isSaving} onClick={() => save({ ...draft.record, status: "withdrawn" })}>
               Withdraw
-            </button>
+            </Button>
           )}
           <SubmitButton disabled={isSaving || text.trim() === ""}>{draft.isNew ? "Add decision" : "Save changes"}</SubmitButton>
         </footer>
-      </form>
+      </Form>
     </Dialog>
   );
 }

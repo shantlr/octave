@@ -114,7 +114,7 @@ test("the Git tab fetches by itself, follows branches and shows a commit", async
     await tab(page, "Git").click();
     await expect(page.getByRole("region", { name: "Commit history" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Choose branch" })).toHaveText("All branches");
-    await expect(fetchButton(page)).toHaveText("Fetching…");
+    await expect(fetchButton(page)).toHaveAccessibleName("Fetching");
     await expect(subjects(page)).toHaveCount(9);
     await expect(page.getByRole("button", { name: "main compared with origin/main, 1 ahead, 0 behind" })).toHaveText("↑1 ↓0");
     // Without a selection, the list has the whole width.

@@ -37,6 +37,7 @@ import { MessageThread } from "./message-thread.tsx";
 import { useDiscussionActivity } from "./activity.ts";
 
 import { OpenQuestions, ThreadTabs, type QuestionList } from "./questions.tsx";
+import { Button } from "../ui/button.tsx";
 
 interface ConversationProps {
   main?: Discussion;
@@ -137,9 +138,9 @@ export function Conversation({ discussion, main = discussion, onThread, project,
               experiment ? <h1>{experiment.started ? "Implementation" : "Experiment"} · {implementation.scope.title}</h1> : <ImplementationIntroduction implementation={implementation} disabled={coreStopped} isUnderway={runs.length > 0} panes={panes} onFold={thread.preserveDuring} onScope={actions.onScope} onPlanning={onPlanning} />
             ) : <h1>{discussion.focus?.question ?? discussion.title}</h1>
           ) : (
-            <button className="quiet earlier" onClick={() => void thread.loadOlder()}>
+            <Button className="quiet earlier" onClick={() => thread.loadOlder()}>
               Show earlier messages
-            </button>
+            </Button>
           )}
           {isUnreadable && <p className="status interrupted" role="alert">Octave cannot read the messages of this discussion. They are still saved, and Octave leaves them as they are. Your draft and all other discussions work as usual.</p>}
           {!isUnreadable && runs.length === 0 && !implementation && discussion.isTitleProvisional && <p className="first-thought">Start with your first thought. The agent will suggest a title you can change at any time.</p>}

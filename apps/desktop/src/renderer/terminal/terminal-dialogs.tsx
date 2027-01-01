@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Dialog, DialogPresence, focusFirst } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { CommandEditor } from "./command-editor.tsx";
 import { answerPort, closeTab, dismissQuestion, keepTab, useTerminalEvents, useTerminalStore, type PortQuestion } from "./store.ts";
@@ -50,10 +51,10 @@ function PortDialog({ start, port, holder, problem, isBusy }: PortQuestion) {
           Cancel
         </button>
         <span />
-        <button type="button" className="outline" ref={focusFirst} disabled={isBusy} onClick={() => void answerPort({ type: "free" })}>
+        <Button type="button" className="outline" ref={focusFirst} disabled={isBusy} onClick={() => answerPort({ type: "free" })}>
           Use a free port
-        </button>
-        <SubmitButton type="button" disabled={isBusy} onClick={() => void answerPort({ type: "stop", holderId: holder.id })}>
+        </Button>
+        <SubmitButton type="button" disabled={isBusy} onClick={() => answerPort({ type: "stop", holderId: holder.id })}>
           Stop it and start
         </SubmitButton>
       </footer>
@@ -75,7 +76,7 @@ function CloseDialog({ tab, programs }: { tab: TerminalTab; programs: readonly s
         <button type="button" className="quiet" ref={focusFirst} onClick={keepTab}>
           Keep it open
         </button>
-        <SubmitButton type="button" onClick={() => void closeTab(tab, true)}>
+        <SubmitButton type="button" onClick={() => closeTab(tab, true)}>
           Close shell
         </SubmitButton>
       </footer>

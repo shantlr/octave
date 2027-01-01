@@ -35,7 +35,7 @@ interface ReviewPanelProps {
   said: ReadonlySet<string>;
   disabled: boolean;
   /** Missing where the message is in sight, and while nothing waits. */
-  onSend: (() => void) | undefined;
+  onSend: (() => Promise<unknown>) | undefined;
   hasSendKey: boolean;
   actions: PanelActions;
 }

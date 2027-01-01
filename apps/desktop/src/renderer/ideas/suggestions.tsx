@@ -1,4 +1,5 @@
 import { Checkbox } from "../controls.tsx";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { matchesSearch, type IdeaSuggestion, type Project } from "@octave/contracts";
@@ -67,8 +68,8 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
                 setStatus("");
                 control.choose(suggestion.id);
               }}
-              onDismiss={() => void dismiss(suggestion.id)}
-              onRestore={() => void restore(suggestion.id)}
+              onDismiss={() => dismiss(suggestion.id)}
+              onRestore={() => restore(suggestion.id)}
               onGoTo={(source) => void control.goTo(source)}
             />
           ))}
@@ -79,7 +80,7 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
             <summary>Dismissed earlier · {dismissed.length}</summary>
             <ul aria-label="Dismissed earlier">
               {dismissed.map(({ id, text }) => (
-                <Dismissed key={id} row={`earlier-${id}`} text={text} disabled={coreStopped} onRestore={() => void restore(id)} />
+                <Dismissed key={id} row={`earlier-${id}`} text={text} disabled={coreStopped} onRestore={() => restore(id)} />
               ))}
             </ul>
           </details>
@@ -87,7 +88,7 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
       </div>
       <footer>
         <span role="status">{status || `${chosen.length} selected`}</span>
-        <SubmitButton type="button" anywhere disabled={coreStopped || isSaving || chosen.length === 0} onClick={() => void save()}>
+        <SubmitButton type="button" anywhere disabled={coreStopped || isSaving || chosen.length === 0} onClick={save}>
           {chosen.length < 2 ? "Save idea" : `Save ${chosen.length} ideas`}
         </SubmitButton>
       </footer>
@@ -101,8 +102,8 @@ interface RowProps {
   disabled: boolean;
   workspace: WorkspaceData;
   onChoose: () => void;
-  onDismiss: () => void;
-  onRestore: () => void;
+  onDismiss: () => Promise<void>;
+  onRestore: () => Promise<void>;
   onGoTo: Parameters<typeof Sources>[0]["onGoTo"];
 }
 
@@ -115,9 +116,9 @@ function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, o
         <Checkbox checked={isChosen} disabled={disabled} onChange={onChoose} />
         <span>{text}</span>
       </label>
-      <button type="button" className="quiet" aria-label={`Dismiss ${text}`} disabled={disabled} onClick={onDismiss}>
+      <Button type="button" className="quiet" aria-label={`Dismiss ${text}`} disabled={disabled} onClick={onDismiss}>
         Dismiss
-      </button>
+      </Button>
       <details data-fold={id}>
         <summary>
           Where this was said · {sources.length} {sources.length === 1 ? "passage" : "passages"}
@@ -128,13 +129,13 @@ function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, o
   );
 }
 
-function Dismissed({ row, text, disabled, onRestore }: { row: string; text: string; disabled: boolean; onRestore: () => void }) {
+function Dismissed({ row, text, disabled, onRestore }: { row: string; text: string; disabled: boolean; onRestore: () => Promise<void> }) {
   return (
     <li className="suggestion dismissed" data-row={row}>
       <span>{text}</span>
-      <button type="button" className="quiet" aria-label={`Undo dismissing ${text}`} disabled={disabled} onClick={onRestore}>
+      <Button type="button" className="quiet" aria-label={`Undo dismissing ${text}`} disabled={disabled} onClick={onRestore}>
         Undo
-      </button>
+      </Button>
     </li>
   );
 }

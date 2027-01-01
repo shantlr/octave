@@ -6,12 +6,15 @@ import { useRepeatedLook } from "../looking.ts";
 export function useCompletion(discussionId: string, isWanted: boolean) {
   const [found, setFound] = useState<{ discussionId: string; look: CompletionLook }>();
   const [answeredId, setAnsweredId] = useState<string>();
+  const [lookedAt, setLookedAt] = useState(0);
   const lookNow = useRepeatedLook(isWanted ? discussionId : null, async () => {
+    const startedAt = performance.now();
     const result = await window.octave.completion.look(discussionId).catch(() => undefined);
     return () => {
       setAnsweredId(discussionId);
       // Without an answer, the last one stays. A merge compares everything again anyway.
       if (result?.status !== "found") return;
+      setLookedAt(startedAt);
       setFound((last) => (last?.discussionId === discussionId && JSON.stringify(last.look) === JSON.stringify(result.look) ? last : { discussionId, look: result.look }));
     };
   });
@@ -30,5 +33,5 @@ export function useCompletion(discussionId: string, isWanted: boolean) {
   }, [discussionId, isWanted, lookNow]);
   /** Also after a look that failed, so nobody waits for more than the first answer. */
   const hasAnswered = answeredId === discussionId;
-  return { hasAnswered, look: isWanted && found?.discussionId === discussionId ? found.look : undefined, lookNow };
+  return { hasAnswered, look: isWanted && found?.discussionId === discussionId ? found.look : undefined, /** When the check began that `look` comes from. */ lookedAt, lookNow };
 }

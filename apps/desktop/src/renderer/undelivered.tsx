@@ -3,6 +3,7 @@ import { useState } from "react";
 import { explainReturned, explainSteer } from "./agent-choice.tsx";
 import { MessageText } from "./review/message-text.tsx";
 import { forgetSubmission } from "./submissions.ts";
+import { Button } from "./ui/button.tsx";
 
 /** On their way to the agent. They stand where they will be when the agent reads them. */
 export function PendingMessages({ steers, isWaiting, agentName }: { steers: Steer[]; /** The agent waits for a permission. */ isWaiting: boolean; agentName: string }) {
@@ -70,16 +71,16 @@ function Queued({ steer, live, agent, isBlocked, coreStopped, onEditing, onEdite
       <MessageText text={steer.text} />
       <small role="status">{problem || why}</small>
       <div className="choices">
-        <button className="quiet" disabled={isOff} onClick={() => void attempt(() => window.octave.resolveSteer(steer.id, "discard"))}>
+        <Button className="quiet" disabled={isOff} onClick={() => attempt(() => window.octave.resolveSteer(steer.id, "discard"))}>
           Cancel message
-        </button>
-        <button className="quiet" disabled={isOff} onClick={() => void edit()}>
+        </Button>
+        <Button className="quiet" disabled={isOff} onClick={edit}>
           Edit
-        </button>
+        </Button>
         {steer.hold && !live && !isBlocked && (
-          <button className="outline" disabled={isOff} onClick={() => void attempt(() => window.octave.resendSteer(steer.id, agent))}>
+          <Button className="outline" disabled={isOff} onClick={() => attempt(() => window.octave.resendSteer(steer.id, agent))}>
             Send now
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -142,20 +143,20 @@ function Undelivered({ steer, live, agent, disabled, nameOf, onEditing, onEdited
         {problem || (isReturned ? explainReturned(steer, name) : `Nobody knows whether ${name} read this. Sending it again can repeat it.`)}
       </p>
       <div className="choices">
-        <button className="quiet" disabled={isOff} onClick={() => void attempt(() => window.octave.resolveSteer(steer.id, "discard"))}>
+        <Button className="quiet" disabled={isOff} onClick={() => attempt(() => window.octave.resolveSteer(steer.id, "discard"))}>
           Discard
-        </button>
-        <button className="quiet" disabled={isOff} onClick={() => void edit()}>
+        </Button>
+        <Button className="quiet" disabled={isOff} onClick={edit}>
           Edit
-        </button>
-        <button
+        </Button>
+        <Button
           className="outline"
           disabled={isOff || live?.status === "stopping" || (!live && !agent)}
           title={live || agent ? undefined : "Choose a model below first"}
-          onClick={() => void attempt(() => window.octave.resendSteer(steer.id, agent))}
+          onClick={() => attempt(() => window.octave.resendSteer(steer.id, agent))}
         >
           {isReturned ? "Send now" : "Send again"}
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import { briefPlugin } from "./brief/marks.ts";
 import { foldPlugin } from "./fold-plugin.ts";
 import { usePassageHighlights } from "./comments.tsx";
+import { Button } from "./ui/button.tsx";
 
 export const OpenSession = createContext<((id: string) => void) | null>(null);
 const IsInLink = createContext(false);
@@ -287,9 +288,9 @@ function useLinkAddress() {
       <Popover ref={card} className="popover address" role="dialog" aria-label="Link address">
         <code>{address}</code>
         <div>
-          <button type="button" className="primary" onClick={() => void open()}>
+          <Button type="button" className="primary" onClick={open}>
             {address.startsWith("mailto:") ? "Open in mail app" : "Open in browser"}
-          </button>
+          </Button>
           <button type="button" className="outline" onClick={() => void copy()}>
             Copy address
           </button>

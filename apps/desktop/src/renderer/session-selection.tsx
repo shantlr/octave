@@ -9,6 +9,7 @@ import { DialogPresence, Icon } from "./controls.tsx";
 import { closeSession } from "./session-close.tsx";
 import { isMac } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
+import { Button } from "./ui/button.tsx";
 
 export type SessionButton = (id: string, open: () => void) => {
   "data-session": string;
@@ -105,10 +106,11 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
     setPending(false);
   }
 
-  const actions = count > 1 && (
+  // While it closes them, the button keeps the count that it had.
+  const actions = (pending || count > 1) && (
     <div className="selection-actions">
-      <button className="primary close-selected" disabled={stopped} onClick={request}>Close {count} sessions</button>
-      <button className="clear-selection" aria-label="Clear selection" title="Clear selection" onClick={clear}><Icon name="close" /></button>
+      <Button className="primary close-selected" isWorking={pending} disabled={stopped} onClick={request}>Close {count} sessions</Button>
+      <button className="clear-selection" aria-label="Clear selection" title="Clear selection" disabled={pending} onClick={clear}><Icon name="close" /></button>
     </div>
   );
   const footer = notice && <div role="status" className="close-notice">{notice}</div>;

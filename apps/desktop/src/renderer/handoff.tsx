@@ -1,4 +1,5 @@
 import type { WorkspaceData } from "./workspace-state.ts";
+import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
@@ -125,7 +126,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
       () => setStatus("Could not copy the brief."),
     );
   const save = (name: string, text: string) =>
-    void window.octave.exportBrief(name, text).then(
+    window.octave.exportBrief(name, text).then(
       (result) => setStatus({ saved: "Saved", cancelled: "", failed: "Could not write the file. Choose another folder." }[result.status]),
       () => setStatus("Could not save the brief."),
     );
@@ -209,8 +210,8 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
           openCount={openCount}
           problem={drafting.problem}
           isStarting={drafting.isStarting}
-          onDraft={() => { show("preview"); void drafting.start(); }}
-          onStop={() => void drafting.stop()}
+          onDraft={() => { show("preview"); return drafting.start(); }}
+          onStop={drafting.stop}
           onReview={() => show("suggestions")}
         />
       </div>
@@ -224,7 +225,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
           ))}
         </div>
         {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={addAll} onShow={onShow} />}
-        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={(id) => void saveFolder(id)} onImplement={onImplement} onOpen={onOpen} />}
+        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={saveFolder} onImplement={onImplement} onOpen={onOpen} />}
         {shown === "preview" && (
           <>
             {busy ? (
@@ -244,13 +245,13 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
               {busy ? "Generating brief…" : status || readyState}
             </p>
             <footer>
-              <button className="outline" onClick={() => save(briefFileName(discussion.title), markdown)}>
+              <Button className="outline" workingText="Save as" onClick={() => save(briefFileName(discussion.title), markdown)}>
                 Save as…
-              </button>
+              </Button>
               <button className="outline" onClick={() => copy(markdown)}>
                 Copy Markdown
               </button>
-              <SubmitButton disabled={!canApprove} onClick={() => void approve()}>
+              <SubmitButton disabled={!canApprove} isWorking={!!pending} onClick={() => approve()}>
                 {isApproved ? "Implement now" : "Approve & implement"}
               </SubmitButton>
             </footer>

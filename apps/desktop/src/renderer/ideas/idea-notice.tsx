@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useWorkspaceStore } from "../workspace.ts";
 import type { IdeaNotice, IdeasControl } from "./use-ideas.ts";
+import { Button } from "../ui/button.tsx";
 
 interface NoticeProps {
   notice: IdeaNotice;
@@ -33,9 +34,9 @@ export function NoticeLine({ notice, projectId, coreStopped, onOpenIdea, onRetry
       <button type="button" className="quiet" onClick={() => onOpenIdea(notice.ideaId)}>
         Open
       </button>
-      <button type="button" className="quiet" disabled={coreStopped} onClick={() => void window.octave.ideas.remove(notice.ideaId).catch(() => {})}>
+      <Button type="button" className="quiet" disabled={coreStopped} onClick={() => window.octave.ideas.remove(notice.ideaId).catch(() => {})}>
         Undo
-      </button>
+      </Button>
     </span>
   );
 }

@@ -167,6 +167,7 @@
 .notice-row .result { flex: none; }
 .completion .notice-row .ask-agent { position: relative; z-index: 1; flex: none; height: var(--action); margin-left: auto; padding: 0 12px; gap: 8px; font-weight: 600; }
 .completion .notice-row .ask-agent:disabled { opacity: 1; color: var(--sub); }
+.ask-agent [data-icon="check"] { color: #1c7a4b; }
 .completion [data-shortcut] kbd { padding: 0; border: 0; background: none; font: 500 11px/1.3 system-ui; opacity: .76; }
 .completion .merge-row kbd { margin-left: 8px; }
 .at-middle, .at-narrow, .file-notice .detail { display: none; }

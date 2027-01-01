@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { commentStates } from "./review-text.ts";
 import { useCommentStates } from "./use-review.ts";
+import { Button } from "../ui/button.tsx";
 
 /** Files change while nobody looks at them here, so the marks are renewed now and then. */
 const pause = 5000;
@@ -45,9 +46,9 @@ export function CodeCommentChips({ discussionId, comments, disabled, onOpen }: {
             {place}: {comment.text}
           </span>
         </button>
-        <button type="button" aria-label={`Remove comment on ${place}: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => void window.octave.review.removeComment(discussionId, comment.id).catch(() => {})}>
+        <Button type="button" aria-label={`Remove comment on ${place}: ${comment.text}`} title="Remove comment" disabled={disabled} onClick={() => window.octave.review.removeComment(discussionId, comment.id).catch(() => {})}>
           <Icon name="close" small />
-        </button>
+        </Button>
       </li>
     );
   });

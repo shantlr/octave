@@ -9,6 +9,7 @@ import { useShortcuts } from "./ui/keys.ts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Checkbox, Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
 import { ariaKeys, closeKey, label, noteKey } from "./shortcuts.ts";
+import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 export async function closeSession(id: string, childIds: string[] = []) {
@@ -149,7 +150,7 @@ export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Optio
   const choices = { setSelection, stopped, error, dismiss };
   function warning(parent: Discussion, place: string) {
     if (selection?.parent.id !== parent.id || selection.place !== place) return null;
-    return <CloseWarning key={generation.current} {...choices} selection={selection} close={(session, childIds) => void close(session, childIds, true)} />;
+    return <CloseWarning key={generation.current} {...choices} selection={selection} close={(session, childIds) => close(session, childIds, true)} />;
   }
 
   const key = generation.current;
@@ -160,11 +161,11 @@ export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Optio
       setError("");
       setLeaving(false);
     }}>
-      <CloseDialog {...choices} selection={selection} close={(parent, childIds) => void close(parent, childIds)} />
+      <CloseDialog {...choices} selection={selection} close={(parent, childIds) => close(parent, childIds)} />
     </DialogPresence>
   );
   const notice = closed && !isReopened && (
-    <div role="status" className="close-notice">{closed.problem ?? "Discussion closed."} <button disabled={stopped} onClick={() => void undo()}>Undo</button></div>
+    <div role="status" className="close-notice">{closed.problem ?? "Discussion closed."} <Button disabled={stopped} onClick={undo}>Undo</Button></div>
   );
   return { actions, warning, dialog, notice };
 }
@@ -187,7 +188,7 @@ interface ChoiceProps {
   stopped: boolean;
   error: string;
   dismiss: () => void;
-  close: (parent: Discussion, childIds: string[]) => void;
+  close: (parent: Discussion, childIds: string[]) => Promise<void>;
 }
 
 function useCloseChoices({ selection, setSelection, stopped, close }: ChoiceProps) {
@@ -211,8 +212,8 @@ function useCloseChoices({ selection, setSelection, stopped, close }: ChoiceProp
     disabled,
     isRunning,
     action: selected.length ? `Close ${selected.length + 1} sessions` : "Close discussion only",
-    confirm() {
-      if (!disabled) close(selection.parent, selected);
+    async confirm() {
+      if (!disabled) await close(selection.parent, selected);
     },
   };
 }

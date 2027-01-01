@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isRunnerFolder, lowRunnerSpace, type RunnerDisk, type RunnerStorage, type RunnerStorageAnswer } from "@octave/contracts";
+import { Button } from "./ui/button.tsx";
+import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 const other = "other";
@@ -83,7 +85,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
     return <section className="runner-storage" aria-label="Storage">
       <div className="setup-line">
         <div><b>Storage</b><small role="status">{storage === null ? "Could not read the disks of this runner." : "Reading disks…"}</small></div>
-        {storage === null && <button type="button" className="outline" onClick={() => { show(undefined); void read(); }}>Try again</button>}
+        {storage === null && <Button type="button" className="outline" onClick={() => { show(undefined); return read(); }}>Try again</Button>}
       </div>
     </section>;
   }
@@ -96,7 +98,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
       {!isOpen && <button type="button" className="outline" onClick={() => open(storage)}>Change</button>}
     </div>
     {warning && !isOpen && <p className="low-space">{warning}</p>}
-    {isOpen && <form noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
+    {isOpen && <Form noValidate onSubmit={save}>
       <fieldset disabled={saving}>
         <legend>Disk</legend>
         <div className="disks">
@@ -119,7 +121,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
         <button type="button" className="outline" disabled={saving} onClick={() => { choose(undefined); setStatus(""); }}>Cancel</button>
         <SubmitButton type="submit" disabled={saving}>Use this folder</SubmitButton>
       </div>
-    </form>}
+    </Form>}
     <p className="storage-status" role="status">{status}</p>
   </section>;
 }

@@ -6,6 +6,7 @@ import type { Designs } from "../studio/studio-state.ts";
 import { useFrameEscape } from "../studio/use-frame-escape.ts";
 import { Popover } from "../ui/popover.tsx";
 import { noticeTitle } from "./mockups.ts";
+import { Button } from "../ui/button.tsx";
 
 /** An approval or its undoing that the workspace does not show yet. A handoff in between would leave with the old state. */
 export function useMockupChoice(designs: Designs) {
@@ -25,7 +26,7 @@ export function useMockupChoice(designs: Designs) {
     setChange(undefined);
     setProblem(isApproved ? "The approval was not saved. Try again." : "The approval is still there. Try again.");
   };
-  return { isPending, chosen, problem, choose };
+  return { isPending, /** The one that it is about. */ pendingId: isPending ? change.id : undefined, chosen, problem, choose };
 }
 
 interface NoticeProps {
@@ -52,9 +53,9 @@ export function MockupNotice({ designs, revisions, isMentioned, disabled, choice
             <li key={revision.id} data-one={isOne || undefined}>
               <span>{!isOne && <strong>{label}</strong>} {revision.title}</span>
               <MockupPreview revision={revision} label={label} />
-              <button type="button" className="outline" disabled={disabled || choice.isPending} onClick={() => void choice.choose(revision, !isIncluded(revision))}>
+              <Button type="button" className="outline" isWorking={choice.pendingId === revision.id} disabled={disabled || choice.isPending} onClick={() => choice.choose(revision, !isIncluded(revision))}>
                 {isIncluded(revision) ? "Undo approval" : `Approve ${label}`}
-              </button>
+              </Button>
             </li>
           );
         })}

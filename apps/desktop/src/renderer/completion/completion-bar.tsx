@@ -7,6 +7,8 @@ import { CommitConfirmation } from "./commit-confirmation.tsx";
 import { SquashConfirmation } from "./squash-confirmation.tsx";
 import { forgetEdit } from "./squash-message.ts";
 import { Select } from "../select.tsx";
+import { Button } from "../ui/button.tsx";
+import { askAgent, useAsked } from "./asked.ts";
 import { mergeRules, type Confirmation } from "./completion-rules.ts";
 import { AskAgent, ConflictNotice, UncommittedNotice } from "./file-notice.tsx";
 import { Names } from "./outcome.tsx";
@@ -17,6 +19,8 @@ export type ReviewSource = "launch" | "result";
 interface CompletionBarProps {
   discussionId: string;
   preview: MergePreview;
+  /** When the check began that `preview` comes from. */
+  lookedAt: number;
   head: string | undefined;
   /** Missing while the review is about something else. */
   source: ReviewSource | undefined;
@@ -31,13 +35,15 @@ const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${am
 const mergeKey = { "data-shortcut": reviewKeys.merge.key, "aria-keyshortcuts": ariaKeys(reviewKeys.merge) };
 
 /** Below the header of a review: where the work goes, what is in the way, and the one button that merges. The discussion beside it says what became of a merge. */
-export function CompletionBar({ discussionId, preview, head, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
+export function CompletionBar({ discussionId, preview, lookedAt, head, source, disabled, onSource, onReport, onChanged }: CompletionBarProps) {
   const { branch, target, branches, result, blocked, uncommitted, checkout } = preview;
   const branchTip = useId();
   const agentTip = useId();
   const working = blocked?.code === "agent-working";
   const name = branchNameOf(target.ref);
   const [isSending, setIsSending] = useState(false);
+  const [isMerging, setIsMerging] = useState(false);
+  const asked = { resolve: useAsked(discussionId, "resolve", lookedAt), commit: useAsked(discussionId, "commit", lookedAt) };
   const [check, setCheck] = useState<{ key: string; sent: boolean }>();
   const checkKey = JSON.stringify([discussionId, checkout, preview.source]);
   // While the agent runs, its progress temporarily replaces the checkout warning.
@@ -63,13 +69,14 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
   };
   const unlessRefused = (text: string) => (answer: { status: string } | undefined) => (answer?.status === "accepted" ? "" : text);
   const bridge = window.octave.completion;
-  const merge = (approval: string, message?: string) => void send(async () => {
-    const answer = await bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout, message);
+  const merge = (approval: string, message?: string) => send(async () => {
+    setIsMerging(true);
+    const answer = await bridge.merge(discussionId, `merge-${crypto.randomUUID()}`, approval, removesCheckout, message).finally(() => setIsMerging(false));
     if (answer.status === "merged") forgetEdit(discussionId);
     recordMerge(discussionId, answer);
     return answer;
   }, explainMerge);
-  const chooseMode = (mode: "local" | "manual") => void send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
+  const chooseMode = (mode: "local" | "manual") => send(() => bridge.chooseMode(discussionId, mode), unlessRefused("That was not saved. Try again."));
   const conflict = preview.conflict;
   const checkoutHead = preview.source;
 
@@ -86,9 +93,10 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
     <AskAgent
       labels={["Ask agent to commit", "Ask to commit", "Ask to commit"]}
       disabled={isOff}
+      asked={disabled ? undefined : asked.commit}
       onClick={() =>
-        void send(
-          () => bridge.askCommit(discussionId, `commit-${crypto.randomUUID()}`, uncommitted.version),
+        send(
+          () => askAgent(discussionId, "commit", () => bridge.askCommit(discussionId, `commit-${crypto.randomUUID()}`, uncommitted.version)),
           (answer) => (answer?.status === "accepted" ? "The agent was asked to commit these edits." : answer?.reason === "stale" ? "The edits have changed. Look at them again." : answer?.reason === "no-agent" ? "Choose a model in the discussion first." : "The agent was not asked. Try again."),
         )
       }
@@ -121,14 +129,14 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           </span>
         )}
         {showMerge && isSquash && (
-          <button type="button" className="primary" aria-label={`Squash and merge into ${name}`} title={`Squash and merge into ${name}`} {...mergeKey} disabled={isOff || working || !confirmationNeeded} onClick={() => setConfirmation(confirmationNeeded)}>
+          <Button type="button" className="primary" isWorking={isMerging} aria-label={`Squash and merge into ${name}`} title={`Squash and merge into ${name}`} {...mergeKey} disabled={isOff || working || !confirmationNeeded} onClick={() => setConfirmation(confirmationNeeded)}>
             Squash<kbd aria-hidden>{label(reviewKeys.merge)}</kbd>
-          </button>
+          </Button>
         )}
         {showMerge && !isSquash && (
-          <button type="button" className="primary" aria-label={`Merge into ${name}`} {...mergeKey} disabled={isOff || working || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
+          <Button type="button" className="primary" isWorking={isMerging} aria-label={`Merge into ${name}`} {...mergeKey} disabled={isOff || working || (!direct && !confirmationNeeded)} onClick={() => direct ? merge(direct) : setConfirmation(confirmationNeeded)}>
             Merge<span>into {name}</span><kbd aria-hidden>{label(reviewKeys.merge)}</kbd>
-          </button>
+          </Button>
         )}
       </div>
       {result && (
@@ -160,7 +168,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           onClose={() => setConfirmation(undefined)}
           onConfirm={(message) => {
             setConfirmation(undefined);
-            merge(confirmation.token, message);
+            void merge(confirmation.token, message);
           }}
         />
       )}
@@ -174,7 +182,7 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           onClose={() => setConfirmation(undefined)}
           onConfirm={() => {
             setConfirmation(undefined);
-            merge(confirmation.token);
+            void merge(confirmation.token);
           }}
         />
       )}
@@ -188,7 +196,8 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
             <AskAgent
               labels={["Ask agent to resolve conflicts", "Ask agent to resolve", "Ask agent"]}
               disabled={isOff}
-              onClick={() => void send(() => resolveConflict(discussionId, conflict), explainResolution)}
+              asked={disabled ? undefined : asked.resolve}
+              onClick={() => send(() => askAgent(discussionId, "resolve", () => resolveConflict(discussionId, conflict)), explainResolution)}
             />
           )}
         </ConflictNotice>
@@ -215,24 +224,25 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
           </p>
           {blocked.code === "undecided" && (
             <>
-              <button type="button" className="outline" disabled={isOff} title="Octave merges into a branch on this computer, only when you say so. It never pushes." onClick={() => chooseMode("local")}>
+              <Button type="button" className="outline" disabled={isOff} title="Octave merges into a branch on this computer, only when you say so. It never pushes." onClick={() => chooseMode("local")}>
                 Direct local merge
-              </button>
-              <button type="button" className="outline" disabled={isOff} title="For example with a pull request. Octave changes nothing in the branch." onClick={() => chooseMode("manual")}>
+              </Button>
+              <Button type="button" className="outline" disabled={isOff} title="For example with a pull request. Octave changes nothing in the branch." onClick={() => chooseMode("manual")}>
                 Manual
-              </button>
+              </Button>
             </>
           )}
           {blocked.code === "undecided" && askCommit}
           {blocked.code === "checkout-busy" && checkoutHead && (
-            <button
+            <Button
               type="button"
               className="outline"
               aria-live="polite"
+              workingText="Sending"
               title="Check which Git operation is unfinished in this checkout, explain what happened, and recommend how to proceed. Don’t make any changes yet."
               disabled={isOff || !!check}
               onClick={() =>
-                void send(
+                send(
                   () => {
                     setCheck({ key: checkKey, sent: false });
                     return bridge.askCheck(discussionId, `check-${crypto.randomUUID()}`, checkoutHead);
@@ -251,8 +261,8 @@ export function CompletionBar({ discussionId, preview, head, source, disabled, o
                 )
               }
             >
-              {check?.sent ? <><Icon name="check" small /> Prompt sent</> : check ? "Sending…" : "Ask agent to check"}
-            </button>
+              {check?.sent ? <><Icon name="check" small /> Prompt sent</> : "Ask agent to check"}
+            </Button>
           )}
         </div>
       )}

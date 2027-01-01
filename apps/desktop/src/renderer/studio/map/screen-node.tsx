@@ -9,6 +9,7 @@ import { beforeGap, footOf, frame, isGrouped, thumbsOf, thumbSize, versionTop, t
 import { versionsOf, type MapModel, type MapScreen } from "./map-model.ts";
 import { usePicture } from "./pictures.ts";
 import { pageOf, type FreshVersion, type PageRef, type ReviewPoint } from "./review-items.ts";
+import { Button } from "../../ui/button.tsx";
 
 /** What the parts of the map can do. Always the same object, so that only screens that changed are drawn again. */
 export interface MapActions {
@@ -18,7 +19,7 @@ export interface MapActions {
   showFlow: (name: string) => void;
   unfold: (screenId: string, revision: DesignRevision | undefined) => void;
   toggleAside: (screenId: string) => void;
-  setAside: (screen: MapScreen, revision: DesignRevision, isSetAside: boolean) => void;
+  setAside: (screen: MapScreen, revision: DesignRevision, isSetAside: boolean) => Promise<unknown>;
   draft: (screen: MapScreen) => void;
   comment: (screen: MapScreen) => void;
   loaded: (revisionId: string, live: LiveFrame | undefined) => void;
@@ -236,11 +237,11 @@ export const ScreenNode = memo(function ScreenNode({ screen, model, designs, act
                 <span>{state}{revision.about?.review?.tradeoff ?? revision.title}</span>
                 {isUnfolded ? (
                   <>
-                    <button type="button" className="quiet" title="Compare it again" disabled={disabled} onClick={() => actions.setAside(screen, revision, false)}>Bring back</button>
+                    <Button type="button" className="quiet" title="Compare it again" disabled={disabled} onClick={() => actions.setAside(screen, revision, false)}>Bring back</Button>
                     <button type="button" className="quiet" title="Make it small again" onClick={() => actions.unfold(id, undefined)}>Make small</button>
                   </>
                 ) : comparable.length > 1 && !designs.approvedIds.has(revision.id) && (
-                  <button type="button" className="quiet" aria-label={`Set aside ${labelOf(revision)}`} title="Make it small and go on with the others. You can bring it back." disabled={disabled} onClick={() => actions.setAside(screen, revision, true)}>Set aside</button>
+                  <Button type="button" className="quiet" aria-label={`Set aside ${labelOf(revision)}`} title="Make it small and go on with the others. You can bring it back." disabled={disabled} onClick={() => actions.setAside(screen, revision, true)}>Set aside</Button>
                 )}
               </div>
             )}

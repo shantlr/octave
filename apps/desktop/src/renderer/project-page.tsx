@@ -12,6 +12,7 @@ import { repositoryProblems } from "./review/review-text.ts";
 import { HistoryTab } from "./history/history-tab.tsx";
 import type { ProjectPlace } from "./workspace-state.ts";
 import type { useProjectChanges } from "./project-changes.ts";
+import { Button } from "./ui/button.tsx";
 import "./project-page.css";
 
 interface Props {
@@ -149,7 +150,7 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
                     currentTarget.value = repo.path;
                     if (path !== repo.path) void choose(index, path);
                   }} />
-                <button type="button" className="outline" onClick={() => void choose(index, repo.path)}>Browse…</button>
+                <Button type="button" className="outline" workingText="Browse" onClick={() => choose(index, repo.path)}>Browse…</Button>
                 <button type="button" className="quiet" aria-label="Remove repository" onClick={() => saveList(repositories.filter((_, i) => i !== index))}><Icon name="close" /></button>
               </div>
               {repo.id && <DeliveryFields key={repo.id} repositoryId={repo.id} name={repo.name} delivery={repo.delivery ?? defaultDelivery}
@@ -157,7 +158,7 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
             </div>
           ))}
           {problem && <div role="alert">{problem}</div>}
-          <button type="button" className="add-path" onClick={() => void choose(repositories.length)}><Icon name="plus" />Add repository</button>
+          <Button type="button" className="add-path" onClick={() => choose(repositories.length)}><Icon name="plus" />Add repository</Button>
         </fieldset>
         <h2>Implementation</h2>
         <SetupCommand key={project.id} saved={project.setupCommand} repositories={repositories}

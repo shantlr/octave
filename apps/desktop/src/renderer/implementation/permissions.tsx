@@ -1,6 +1,7 @@
 import type { Project, Run } from "@octave/contracts";
 import { useState } from "react";
 import { Select } from "../select.tsx";
+import { Button } from "../ui/button.tsx";
 
 interface PermissionsProps {
   project: Project;
@@ -38,7 +39,7 @@ export function Permissions({ project, disabled, active, draft, onDraft }: Permi
       {active?.permissionChange === "next-run" && active.autoPermissions !== !!project.autoPermissions && (
         <small role="status">
           {project.autoPermissions ? "Auto" : "Standard"} applies next run.{" "}
-          <button type="button" className="quiet" disabled={disabled || saving} onClick={() => void change(active.autoPermissions ? "auto" : "ask")}>Undo</button>
+          <Button type="button" className="quiet" disabled={disabled || saving} onClick={() => change(active.autoPermissions ? "auto" : "ask")}>Undo</Button>
         </small>
       )}
       {failed && <small role="alert">Couldn’t save permissions. Try again.</small>}

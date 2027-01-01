@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
+import { Button } from "./ui/button.tsx";
 import "@xterm/xterm/css/xterm.css";
 import { findLinks, type FoundLink } from "./terminal/links.ts";
 import type { RunnerAgent, RunnerRequirements, SetupReply, SetupRequest } from "@octave/contracts";
@@ -160,7 +161,7 @@ export function MachineSetupGuide({ id, requirements, unconfirmed, recheck }: {
       <div><b>{title}</b><small role="status">{terminal ? "Installing " + names + "… Check the terminal for prompts." :
         starting ? "Rechecking installed packages…" : "Missing " + names}</small></div>
       {terminal ? <button className="outline" type="button" onClick={terminal.finished}>Cancel</button> :
-        installer === "apt" && <button className="outline" type="button" disabled={starting} onClick={() => void install()}>Install {requirements.forClaude ? "packages" : names}</button>}
+        installer === "apt" && <Button className="outline" type="button" isWorking={starting} onClick={install}>Install {requirements.forClaude ? "packages" : names}</Button>}
     </div>
     <div className="setup-guide">
       {installer === "apt" ? <>

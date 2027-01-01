@@ -304,7 +304,7 @@ export function App() {
           workspace={detail}
           coreStopped={coreStopped}
           onChange={newProject.change}
-          onCreate={() => void createProject()}
+          onCreate={createProject}
           onCancel={() => {
             newProject.discard();
             dispatch({ type: "new-project-closed" });

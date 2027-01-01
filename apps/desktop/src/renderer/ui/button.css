@@ -1,0 +1,28 @@
+/* Without specificity, so a button with a place of its own keeps it. */
+:where(button:has(> .button-light)) { position: relative; }
+/* Until the light shows, nothing changes. Its neighbors are dimmed as every button that is off. */
+button[aria-busy="true"] { opacity: 1 !important; }
+
+/* From the outer edge, over a border that the button may have. It leaves the layout only after its fade. */
+.button-light { position: absolute; inset: calc(-1 * var(--edge)); display: none; opacity: 0; pointer-events: none; transition: opacity 350ms ease-in-out, display 350ms allow-discrete; }
+[data-lit] > .button-light { display: block; opacity: 1; transition: opacity 150ms ease-out, display 150ms allow-discrete; }
+@starting-style {
+  [data-lit] > .button-light { opacity: 0; }
+}
+
+/* Pale instead of dimmed, so the words stay readable and the light keeps its strength. Every button that waits looks like this, whatever its place says about buttons that are off. */
+button[data-lit] { color: color-mix(in srgb, var(--ink), white 25%) !important; }
+[data-lit][data-outlined] { background: var(--side) !important; }
+.quiet[data-lit] { color: color-mix(in srgb, var(--sub), white 25%) !important; }
+:is(.primary, .send, .save, .filled)[data-lit] { color: #716a9c !important; background: #efedfa !important; border-color: #efedfa !important; }
+:is(.primary, .send, .save, .filled)[data-lit] kbd { border-color: #716a9c33; background: #ffffff80; }
+
+/* Both words share one cell, so the button is as wide as the longer one from the start. */
+.button-label { display: inline-grid; align-items: center; justify-items: center; gap: inherit; }
+.button-label > span, .button-label::after { grid-area: 1 / 1; }
+.button-label > span { display: inline-flex; align-items: center; justify-content: center; gap: inherit; white-space: nowrap; }
+.button-label::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+.button-label > [data-hidden="true"] { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .button-light, [data-lit] > .button-light { transition: none; }
+}

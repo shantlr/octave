@@ -3,6 +3,7 @@ import { useState } from "react";
 import { DeliveryFields } from "../completion/delivery-fields.tsx";
 import { Icon } from "../controls.tsx";
 import { repositoryProblems } from "./review-text.ts";
+import { Button } from "../ui/button.tsx";
 
 export type RepositoryChoice = Pick<ProjectRepository, "path" | "name"> & Partial<Pick<ProjectRepository, "id" | "delivery">>;
 
@@ -48,9 +49,9 @@ export function RepositoriesField({ repositories, onChange }: { repositories: Re
         </ul>
       )}
       {problem && <p role="alert">{problem}</p>}
-      <button type="button" className="outline" disabled={isChoosing} onClick={() => void add()}>
+      <Button type="button" className="outline" isWorking={isChoosing} workingText={<><Icon name="plus" /> Add repository</>} onClick={add}>
         <Icon name="plus" /> Add repository…
-      </button>
+      </Button>
     </section>
   );
 }

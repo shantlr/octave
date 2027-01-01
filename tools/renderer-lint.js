@@ -28,7 +28,26 @@ export const submitsNothing = {
   "updates/updates-page.tsx": ["Rebuild &amp; Restart"],
 };
 
+/** Buttons whose click nobody waits for, although it starts something, by file. Each entry is a part of what the click does. */
+export const waitsForNothing = {
+  "files/path-tip.tsx": ["copy()"],
+  "implementation/approved-brief.tsx": ["copy()"],
+  "markdown.tsx": ["copy()"],
+  "model-picker.tsx": ["pin(option"],
+  "review/local-snapshot.tsx": ["copyText(path)"],
+  "runner-settings.tsx": ['select(open ? "" : id)'],
+  "studio/comment-chips.tsx": ["comments.reveal(comment)"],
+  "studio/comment-layer.tsx": ["control.open(comment)"],
+};
+
+const buttons = new Set(["button", "Button", "SubmitButton"]);
+
 const renderer = "/apps/desktop/src/renderer/";
+
+const allowedIn = (list, context) => {
+  const path = context.filename.replaceAll("\\", "/");
+  return list[path.slice(path.lastIndexOf(renderer) + renderer.length)] ?? [];
+};
 
 export default {
   meta: { name: "octave" },
@@ -49,17 +68,30 @@ export default {
     },
     "submit-button": {
       create(context) {
-        const path = context.filename.replaceAll("\\", "/");
-        const allowed = submitsNothing[path.slice(path.lastIndexOf(renderer) + renderer.length)] ?? [];
+        const allowed = allowedIn(submitsNothing, context);
         return {
           JSXElement(node) {
             const { name, attributes } = node.openingElement;
-            if (name.name !== "button") return;
+            if (name.name !== "button" && name.name !== "Button") return;
             const className = attributes.find(attribute => attribute.name?.name === "className");
             if (!className || !/(?<![\w.-])primary(?![\w-])/.test(context.sourceCode.getText(className))) return;
             const source = context.sourceCode.getText(node);
             if (allowed.some(part => source.includes(part))) return;
             context.report({ node: node.openingElement, message: "Use SubmitButton from apps/desktop/src/renderer/ui/submit-button.tsx, which adds Cmd+Enter and shows it. If this button submits nothing, add it to submitsNothing in tools/renderer-lint.js." });
+          },
+        };
+      },
+    },
+    "waiting-button": {
+      create(context) {
+        const allowed = allowedIn(waitsForNothing, context);
+        return {
+          JSXOpeningElement(node) {
+            if (!buttons.has(node.name.name)) return;
+            const click = node.attributes.find(attribute => attribute.name?.name === "onClick");
+            const source = click ? context.sourceCode.getText(click) : "";
+            if (!/(?<![\w.])void\s/.test(source) || allowed.some(part => source.includes(part))) return;
+            context.report({ node, message: "Return the promise to Button from apps/desktop/src/renderer/ui/button.tsx, which then turns off and shows the light until that ends. If nobody waits for this click, add it to waitsForNothing in tools/renderer-lint.js." });
           },
         };
       },

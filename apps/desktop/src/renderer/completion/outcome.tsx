@@ -2,6 +2,7 @@ import { branchNameOf, type Completion } from "@octave/contracts";
 import { useState, type ReactNode } from "react";
 import { Icon } from "../controls.tsx";
 import { shortCommit } from "../implementation/words.ts";
+import { Button } from "../ui/button.tsx";
 import "./completion.css";
 
 interface OutcomeProps {
@@ -54,30 +55,30 @@ export function Outcome({ discussionId, completion, disabled, children }: Outcom
       <div className="outcome-actions">
         {status === "uncertain" && (
           <>
-            <button type="button" className="primary" disabled={isOff} onClick={() => void send(() => bridge.check(discussionId))}>
+            <Button type="button" className="primary" disabled={isOff} onClick={() => send(() => bridge.check(discussionId))}>
               Check again
-            </button>
-            <button type="button" className="outline" disabled={isOff} title="Only when you have looked at the branch. Then you can merge again." onClick={() => void send(() => bridge.discard(discussionId))}>
+            </Button>
+            <Button type="button" className="outline" disabled={isOff} title="Only when you have looked at the branch. Then you can merge again." onClick={() => send(() => bridge.discard(discussionId))}>
               It was not merged
-            </button>
+            </Button>
           </>
         )}
         {status === "merged" && (isBlocked || cleanup.state === "none" || cleanup.state === "kept") && (
           <>
-            <button type="button" className={isBlocked ? "primary" : "outline"} disabled={isOff} onClick={() => void send(() => bridge.cleanUp(discussionId))}>
+            <Button type="button" className={isBlocked ? "primary" : "outline"} disabled={isOff} onClick={() => send(() => bridge.cleanUp(discussionId))}>
               {isBlocked ? "Retry cleanup" : "Remove worktree"}
-            </button>
+            </Button>
             {isBlocked && (
-              <button type="button" className="outline" disabled={isOff} onClick={() => void send(() => bridge.keep(discussionId))}>
+              <Button type="button" className="outline" disabled={isOff} onClick={() => send(() => bridge.keep(discussionId))}>
                 Keep worktree
-              </button>
+              </Button>
             )}
           </>
         )}
         {status === "merged" && cleanup.state === "removed" && (
-          <button type="button" className="outline" disabled={isOff} title="Brings the worktree back, with its branch as it was at the merge." onClick={() => void send(() => bridge.restore(discussionId))}>
+          <Button type="button" className="outline" disabled={isOff} title="Brings the worktree back, with its branch as it was at the merge." onClick={() => send(() => bridge.restore(discussionId))}>
             Make it again
-          </button>
+          </Button>
         )}
         {children}
       </div>

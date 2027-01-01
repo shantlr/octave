@@ -5,6 +5,7 @@ import { RunnerDefaults } from "./runner-choice.tsx";
 import { Checkbox, Dialog, Tile } from "./controls.tsx";
 import { ModelFields } from "./model-choice.tsx";
 import { defaultName } from "./model-options.ts";
+import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 const palette = {
@@ -65,10 +66,8 @@ export function LinksDialog({ discussion, projects, problem, onSave, onClose }: 
   const others = projects.filter(({ id }) => id !== discussion.homeProjectId);
   return (
     <Dialog label="Show in other projects" className="editor" isChanged={isChanged} onClose={onClose}>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (isSaving) return;
+      <Form
+        onSubmit={async () => {
           setIsSaving(true);
           await onSave(linked, research);
           setIsSaving(false);
@@ -104,7 +103,7 @@ export function LinksDialog({ discussion, projects, problem, onSave, onClose }: 
           </button>
           <SubmitButton disabled={isSaving || others.length === 0}>Save</SubmitButton>
         </footer>
-      </form>
+      </Form>
     </Dialog>
   );
 }

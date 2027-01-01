@@ -85,7 +85,7 @@ test("Settings compares the build with main, follows a rebuild, and the new app 
   await octave.screenshot("update-available");
 
   await dialog.getByRole("button", { name: /Rebuild & Restart/ }).click();
-  await expect(dialog.getByRole("button", { name: "Rebuilding…" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Rebuilding" })).toBeDisabled();
   await expect(dialog.getByText("Preparing dependencies…")).toBeVisible();
   expect(await canRebuild(octave)).toBe(false);
   demo.go("building");
@@ -193,7 +193,7 @@ test("a slow check keeps the last result, runs the line of Review and leaves the
   await release();
   await expect(status).toContainText("Preparing dependencies…");
   for (const step of ["building", "verifying", "restarting", "end"] as const) demo.go(step);
-  await expect(dialog.getByRole("button", { name: "Rebuilding…" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Rebuilding" })).toHaveCount(0);
   await expect(busy).toBeVisible();
   await release();
   await expect(busy).toHaveCount(0);

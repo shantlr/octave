@@ -3,7 +3,7 @@ import { useAttachments } from "../attachments.tsx";
 import { InventoryButton } from "../inventory/inventory-popover.tsx";
 import { Permissions } from "../implementation/permissions.tsx";
 import { findSelectionProblem, maxMessageLength, renderMessage, withSelectedDesign, type AgentCatalog, type AgentDefault, type AgentQuota, type CodeComment, type Discussion, type ModelRef, type SelectedDesign, type WorkspaceSnapshot } from "@octave/contracts";
-import { useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { explainNoAgents, explainRejection, explainSteer, problems } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
 import { ModelChoice } from "../model-choice.tsx";
@@ -16,6 +16,8 @@ import type { StudioReply } from "../studio/use-studio.ts";
 import { QuickReplies, SelectedReplies } from "./quick-replies.tsx";
 import { withReplies } from "./selected-replies.ts";
 import { useSelectedReplies } from "./selectors.ts";
+import { Form } from "../ui/form.tsx";
+import { Button } from "../ui/button.tsx";
 
 interface ComposerProps {
   replySlot: HTMLDivElement | null;
@@ -72,8 +74,8 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   const whole = comments ? renderMessage(own, comments, codeComments) : "";
   // A page that does not fit stays out, and leaves this note instead.
   const isTooLong = (selected ? withSelectedDesign(selected, whole, selected.path === null ? "too-long" : undefined) : whole).length > maxMessageLength;
-  /** The page may have to be read first. A second key press meanwhile is not a second message. */
-  const isSending = useRef(false);
+  /** The page may have to be read first. A second key press meanwhile is not a second message, because the form sends one at a time. */
+  const form = useRef<HTMLFormElement>(null);
   /** A message to a working agent goes to that agent, whatever is chosen for the next reply. */
   const hasReceiver = live ? live.status !== "stopping" : blocked === undefined && !isSettling && agent !== null && !selectionProblem;
   const available = !attachments.saving && !coreStopped && !isEditing && hasReceiver;
@@ -89,8 +91,7 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
   };
   const send = async () => {
     const backendId = (live?.agent ?? agent)?.backendId;
-    if (!canSend || isSending.current || backendId === undefined) return;
-    isSending.current = true;
+    if (!canSend || backendId === undefined) return;
     try {
       // A comment can still be open there, and goes along as well.
       const extra = await studio.collect();
@@ -118,8 +119,6 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     } catch {
       holdDraft(discussionId, draft);
       setProblem("Your message was not sent.");
-    } finally {
-      isSending.current = false;
     }
   };
 
@@ -153,17 +152,11 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
     if (!isSendShortcut(event)) return;
     event.preventDefault();
     // A key that is still down from saving a comment must not send it as well.
-    if (!event.repeat) void send();
+    if (!event.repeat) form.current!.requestSubmit();
   };
 
   return (
-    <form
-      className="composer"
-      onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        void send();
-      }}
-    >
+    <Form ref={form} className="composer" onSubmit={send}>
       {replySlot && !!choices?.length && (
         <QuickReplies slot={replySlot} choices={choices} selected={selectedReplies} disabled={coreStopped} onKeyDown={sendOnShortcut} onSelect={select} onCleared={() => message.current?.focus()} />
       )}
@@ -201,18 +194,18 @@ export function Composer({ replySlot, permissions, discussion, agent, projectAge
         <InventoryButton discussion={discussion} agent={agent} catalog={catalog} lastRun={latest} disabled={coreStopped} />
         {permissions && <Permissions project={permissions} active={live} disabled={coreStopped || live?.status === "stopping" || isSettling} />}
         {/* Its own place, so a click on Stop can never land on Send when the reply ends at that moment. */}
-        <button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} disabled={coreStopped || live?.status === "stopping"} onClick={() => stoppable && void stop(stoppable)}>
+        <Button type="button" className="outline stop" style={{ visibility: live || isSettling ? "visible" : "hidden" }} isWorking={live?.status === "stopping"} disabled={coreStopped} onClick={() => stoppable && stop(stoppable)}>
           {live?.outage?.state === "unsent" ? "Cancel" : "Stop"}
-        </button>
+        </Button>
         <span role="status" className={problem ? "problem" : undefined} title={status}>
           {status}
         </span>
-        <button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={ariaKeys(sendShortcut)} disabled={!canSend}>
+        <Button className="send" aria-label="Send" title={`Send (${sendKey})`} aria-keyshortcuts={ariaKeys(sendShortcut)} disabled={!canSend}>
           <Icon name="send" />
           <kbd>{sendKey}</kbd>
-        </button>
+        </Button>
       </div>
-    </form>
+    </Form>
   );
 }
 

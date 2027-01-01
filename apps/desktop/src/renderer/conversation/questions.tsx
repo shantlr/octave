@@ -10,6 +10,7 @@ import { Popover } from "../ui/popover.tsx";
 import { questionGroups, type QuestionGroup } from "./question-groups.ts";
 import { topicOf } from "./question-topic.ts";
 import { openThreads } from "./threads.ts";
+import { Button } from "../ui/button.tsx";
 import "./questions.css";
 
 interface Props {
@@ -224,15 +225,15 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
       <summary><div>{question}<small className={thread && "active"}>{thread?.title ?? topicOf(question)} · {state}{notes.length > 0 && ` · ${notes.length} saved`}{home && <> · <span className="question-badge">Queued in {nameOf(home)}</span></>}</small></div></summary>
       {notes.map(({ text }, i) => <div className="question-note" key={i}><small>You · Saved on question</small>{text}</div>)}
       {isEditing ? <CommentEditor key={edited?.id} id={keyOf(question)} saved={edited?.text ?? ""} pending={pending} action={edited ? "Update comment" : `Queue in ${nameOf(target)}`}
-        cancel={() => edit(undefined)} submit={text => void attempt(() => queue(row, target, edited, text), "Your comment was not queued. Try again.")} /> : <>
+        cancel={() => edit(undefined)} submit={text => attempt(() => queue(row, target, edited, text), "Your comment was not queued. Try again.")} /> : <>
         {own.map(({ id, text }) => <div className="question-note" key={id}>{text}</div>)}
         <div className="focus-actions" role="group" aria-label="Question actions">
           {(isOpen || last) && <button onClick={() => openEditor(row, last)}>{last ? "Edit comment" : "Comment"}</button>}
-          {last && <button disabled={pending} onClick={() => void attempt(() => remove(question, last), "The comment was not removed. Try again.")}>Remove</button>}
+          {last && <Button disabled={pending} onClick={() => attempt(() => remove(question, last), "The comment was not removed. Try again.")}>Remove</Button>}
           {isOpen && <>
-            <button disabled={pending} onClick={() => thread ? go(thread.id) : void attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</button>
-            {!thread && <button disabled={pending} onClick={() => void attempt(() => send(main, question))}>Discuss in Main</button>}
-            {!group.isLocked && <button disabled={pending} onClick={() => void attempt(() => park(question, group.briefId))}>Park for later</button>}
+            <Button disabled={pending} onClick={() => thread ? go(thread.id) : attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</Button>
+            {!thread && <Button disabled={pending} onClick={() => attempt(() => send(main, question))}>Discuss in Main</Button>}
+            {!group.isLocked && <Button disabled={pending} onClick={() => attempt(() => park(question, group.briefId))}>Park for later</Button>}
           </>}
         </div>
       </>}
@@ -268,7 +269,7 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
     {children(count)}
     {(settled || inRow) && <div className="question-tray">
       {settled && <div className="focus-actions" role="group" aria-label="Suggested replies">
-        <button onClick={() => void attempt(finish)} disabled={pending}>Finish thread</button>
+        <Button onClick={() => attempt(finish)} disabled={pending}>Finish thread</Button>
         {continued !== latest.id && <button onClick={event => { keep(latest.id); event.currentTarget.closest("main")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(); }}>Keep discussing</button>}
       </div>}
       {inRow && alert}
@@ -277,9 +278,10 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
 }
 
 function CommentEditor({ id, saved, action, pending, submit, cancel }: {
-  id: string; /** The queued words, or none yet. */ saved: string; action: string; pending: boolean; submit: (text: string) => void; cancel: () => void;
+  id: string; /** The queued words, or none yet. */ saved: string; action: string; pending: boolean; submit: (text: string) => Promise<void>; cancel: () => void;
 }) {
   const [value, set] = useState(drafts.get(id) ?? saved);
+  const button = useRef<HTMLButtonElement>(null);
   const disabled = pending || !value.trim();
   return <div className="question-editor">
     <textarea autoFocus aria-label="Comment" rows={2} maxLength={maxMessageLength} placeholder="Add a comment…" value={value} disabled={pending}
@@ -287,11 +289,11 @@ function CommentEditor({ id, saved, action, pending, submit, cancel }: {
       onKeyDown={event => {
         if (!isSendShortcut(event)) return;
         event.preventDefault();
-        if (!disabled && !event.repeat) submit(value.trim());
+        if (!event.repeat) button.current!.click();
       }} />
     <div>
       <button disabled={pending} onClick={() => { drafts.delete(id); cancel(); }}>Cancel</button>
-      <button disabled={disabled} onClick={() => submit(value.trim())}>{action}</button>
+      <Button ref={button} disabled={disabled} onClick={() => submit(value.trim())}>{action}</Button>
     </div>
   </div>;
 }

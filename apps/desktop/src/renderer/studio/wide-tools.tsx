@@ -46,7 +46,7 @@ export function SendWaiting({ discussionId, control, disabled, waiting, shortcut
   const { comments, lines, count } = waiting;
   return (
     <div className="send-waiting" role="group" aria-label="Not sent yet">
-      <SubmitButton type="button" className="outline" shortcut={shortcut} disabled={disabled} title={`Send your answers, notes and comments (${sendKey})`} onClick={() => void control.send(discussionId)}>
+      <SubmitButton type="button" className="outline" shortcut={shortcut} disabled={disabled} title={`Send your answers, notes and comments (${sendKey})`} onClick={() => control.send(discussionId)}>
         Send <b>{count}</b>
       </SubmitButton>
       <button type="button" className="outline" aria-label="Show what is not sent yet" title="Show what is not sent yet" popoverTarget={id}><Icon name="down" small /></button>

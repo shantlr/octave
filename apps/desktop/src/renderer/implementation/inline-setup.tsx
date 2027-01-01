@@ -3,6 +3,7 @@ import { Icon } from "../controls.tsx";
 import { repositoryProblems } from "../review/review-text.ts";
 import { Select } from "../select.tsx";
 import { nameOf, noRepository, useAddRepository, type useLaunchRepository } from "./launch-repository.tsx";
+import { Button } from "../ui/button.tsx";
 
 interface Props {
   choice: ReturnType<typeof useLaunchRepository>;
@@ -19,9 +20,9 @@ export function InlineSetup({ project, choice, onChosen }: Props & { project: Pr
   if (repositories.length === 0) {
     return (
       <div className="inline-setup">
-        <button type="button" className="outline" onClick={() => void add()}>
+        <Button type="button" className="outline" workingText={<><Icon name="repository" /> Choose repository</>} onClick={add}>
           <Icon name="repository" /> Choose repository…
-        </button>
+        </Button>
         <p role={problem ? "alert" : undefined}>{problem || noRepository}</p>
       </div>
     );
@@ -79,7 +80,7 @@ export function StartingBranch({ choice: { repository, look, base, branch, choos
         compact={{}}
         disabled={!base}
         value={branch?.ref ?? ""}
-        options={[...(branch ? [] : [unchosen(base ? "Choose branch…" : "Checking…")]), ...(base?.branches ?? []).map(({ ref, name, subject }) => ({ value: ref, label: name, description: subject }))]}
+        options={[...(branch ? [] : [unchosen(base ? "Choose branch…" : "Checking")]), ...(base?.branches ?? []).map(({ ref, name, subject }) => ({ value: ref, label: name, description: subject }))]}
         onChange={(start) => {
           choose({ start });
           onChosen();

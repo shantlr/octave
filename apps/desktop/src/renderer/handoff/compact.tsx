@@ -1,4 +1,5 @@
 import type { WorkspaceData } from "../workspace-state.ts";
+import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { branchNameOf, briefLines, documentText, findSelectionProblem, includedDecisions, type AgentSelection, type Brief, type BriefDraft, type BriefRevision, type Discussion } from "@octave/contracts";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -124,11 +125,11 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
     setProblem("");
   };
   const submit = () => {
-    if (cannotSubmit) return;
+    if (cannotSubmit) return undefined;
     setProblem("");
     if (editing) {
       setSaving(true);
-      void saveDocument(discussion.id, brief, text, startedFrom.current).then((result) => {
+      return saveDocument(discussion.id, brief, text, startedFrom.current).then((result) => {
         setSaving(false);
         if (result.status === "saved") {
           onBrief(result.brief);
@@ -138,9 +139,9 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         setProblem(result.status === "conflict" ? conflictText : result.problem);
       });
     } else if (empty) {
-      void drafting.start();
+      return drafting.start();
     } else {
-      void onApprove(async (revision) => {
+      return onApprove(async (revision) => {
         if (!launch || !selection || configure) return setSetup(revision);
         setStarting(true);
         const result = await window.octave.implementations.launch({
@@ -179,7 +180,7 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         {lists.map((key) => briefLines(brief[key]).length > 0 && <Fragment key={key}>
           {key === "openQuestions" ? <h2 ref={questions} tabIndex={-1}>{sectionNames[key]}</h2> : <h2>{sectionNames[key]}</h2>}
           <ul ref={key === "openQuestions" ? questionList : undefined}>{briefLines(brief[key]).map((line, i) => <li key={i}>{line}
-            {key === "openQuestions" && <button className="quiet" disabled={locked} onClick={() => void park(line, i)}>Park for later</button>}
+            {key === "openQuestions" && <Button className="quiet" disabled={locked} onClick={() => park(line, i)}>Park for later</Button>}
           </li>)}</ul>
         </Fragment>)}
       </div>}
@@ -196,11 +197,11 @@ export function CompactHandoff({ discussion, workspace, brief, agent, designs, l
         if (empty && !busy) drafting.choose(value);
       }} auto={permissions ?? !!project?.autoPermissions} permissions={(auto) => project && setPermissions({ projectId: project.id, auto })}>{runner.picker}</Settings></fieldset>}
       {canImplement && (runner.problem || runner.note) && <p id={runnerNoteId} className="runner-note" role={runner.problem ? "alert" : "status"}>{runner.problem || runner.note}</p>}
-      {busy ? <><small>Drafting…</small><button className="quiet" disabled={drafting.isStarting || latest?.status === "stopping"} onClick={() => void drafting.stop()}>Stop</button></> : <>
+      {busy ? <><small>Drafting…</small><Button className="quiet" isWorking={latest?.status === "stopping"} disabled={drafting.isStarting} onClick={drafting.stop}>Stop</Button></> : <>
         {canTellMockups && <small className="handoff-summary" role="status" aria-label="Goes to Implementation">{summaryOf(approved.length)}</small>}
         {editing && <><small>Esc to cancel</small><button className="quiet" onClick={cancel}>Cancel</button></>}
-        <SubmitButton ref={submitButton} title={!editing && !empty ? `Implement “${discussion.title}”` : undefined} aria-describedby={isBlockedByQuestions ? noticeId : canImplement && runner.problem ? runnerNoteId : undefined} disabled={cannotSubmit} onClick={submit}>
-          {editing ? saving ? "Saving…" : "Save changes" : empty ? "Generate handoff" : locked ? "Starting…" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}
+        <SubmitButton ref={submitButton} title={!editing && !empty ? `Implement “${discussion.title}”` : undefined} aria-describedby={isBlockedByQuestions ? noticeId : canImplement && runner.problem ? runnerNoteId : undefined} disabled={cannotSubmit} isWorking={starting || pending} workingText={editing ? "Saving" : empty ? undefined : "Starting"} onClick={submit}>
+          {editing ? "Save changes" : empty ? "Generate handoff" : configure && !ready ? "Approve & configure" : canTellMockups && approved.length === 0 ? "Start with brief only" : ready ? "Start implementation" : "Approve & start"}
         </SubmitButton>
       </>}
     </footer>

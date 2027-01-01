@@ -4,6 +4,7 @@ import { ariaKeys, isMac, label, rebuildKey } from "../shortcuts.ts";
 import { useSlow } from "../use-slow.ts";
 import { describeUpdate, progress, shortRevision } from "./update-words.ts";
 import type { UpdatesControl } from "./use-updates.ts";
+import { Button } from "../ui/button.tsx";
 
 export function UpdatesPage({ updates }: { updates: UpdatesControl }) {
   const { state, comparison, hasCheckFailed, look, start } = updates;
@@ -49,10 +50,10 @@ export function UpdatesPage({ updates }: { updates: UpdatesControl }) {
           </div>
         </div>
         <div className="update-actions">
-          <button className="primary" aria-keyshortcuts={isMac ? ariaKeys(rebuildKey) : undefined} disabled={isRunning} onClick={start}>
-            {isRunning ? "Rebuilding…" : <>Rebuild &amp; Restart {isMac && <kbd>{label(rebuildKey)}</kbd>}</>}
-          </button>
-          {state.status === "failed" && state.hasLog && <button className="outline" onClick={() => void openLog()}>Open log</button>}
+          <Button className="primary" aria-keyshortcuts={isMac ? ariaKeys(rebuildKey) : undefined} isWorking={isRunning} workingText="Rebuilding" onClick={start}>
+            Rebuild &amp; Restart {isMac && <kbd>{label(rebuildKey)}</kbd>}
+          </Button>
+          {state.status === "failed" && state.hasLog && <Button className="outline" onClick={openLog}>Open log</Button>}
         </div>
       </section>
       {problem && <p className="update-problem" role="alert">{problem}</p>}

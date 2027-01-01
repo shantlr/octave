@@ -7,6 +7,7 @@ import type { Notes } from "./notes.tsx";
 import { nameOf } from "../file-tree/tree.ts";
 import { explainContent, notices, repositoryProblems, statuses } from "./review-text.ts";
 import type { ShownFile, useCommentStates } from "./use-review.ts";
+import { Button } from "../ui/button.tsx";
 
 interface OpenFileProps {
   shown: ShownFile;
@@ -77,9 +78,9 @@ export function OpenFile({ shown, comparedWith, view, problem, outdated, comment
           <span>
             {outdated === "changed" ? "This file changed on disk." : "This file has no changes any more."} You are still reading the version from {readAt}.
           </span>
-          <button className="outline" onClick={() => void onRefresh()}>
+          <Button className="outline" onClick={onRefresh}>
             {outdated === "changed" ? "Show the latest" : "Close this version"}
-          </button>
+          </Button>
         </p>
       )}
       <CodeView lines={lines} view={view} comments={all} states={states} notes={notes} onSelect={(range, excerpt) => (file ? onSelect(file, range, excerpt) : undefined)}>

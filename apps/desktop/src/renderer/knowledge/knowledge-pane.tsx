@@ -7,6 +7,7 @@ import { RightPane } from "../right-pane.tsx";
 import { KnowledgeEntry, type ItemActions } from "./knowledge-item.tsx";
 import { useEdits, usePreview, type KnowledgeControl } from "./use-knowledge.ts";
 import { describeSession, pastUses, uses, whyNot } from "./words.ts";
+import { Button } from "../ui/button.tsx";
 
 const paneWidths = { min: 280, max: 560, initial: 360 };
 
@@ -67,9 +68,9 @@ export function KnowledgePane({ discussion, agent, memoryVersion, control, coreS
         <p className="knowledge-notice" role={notice.isProblem ? "alert" : "status"}>
           <span>{notice.text}</span>
           {undo && (
-            <button type="button" className="quiet" disabled={actions.disabled} onClick={undo}>
+            <Button type="button" className="quiet" disabled={actions.disabled} onClick={undo}>
               Undo
-            </button>
+            </Button>
           )}
         </p>
       )}

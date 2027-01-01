@@ -103,8 +103,8 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
         {!isPast && lastByAgent && <button type="button" className="quiet" aria-pressed={shown !== undefined} disabled={edit !== undefined} onClick={() => change(id, { updateId: shown ? undefined : lastByAgent.id })}>Changes</button>}
         {edit && <button type="button" className="quiet" disabled={saving} onClick={() => change(id, { edit: undefined })}>Cancel</button>}
         {!isPast && (
-          <SubmitButton type="button" className="quiet" shortcut={edit !== undefined} disabled={isLocked || (edit !== undefined && !edit.text.trim())} onClick={() => (edit ? void save() : change(id, { updateId: undefined, edit: { text, agentVersion: brief.agentVersion, problem: "" } }))}>
-            {edit ? (saving ? "Saving…" : "Save") : "Edit"}
+          <SubmitButton type="button" className="quiet" shortcut={edit !== undefined} disabled={isLocked || (edit !== undefined && !edit.text.trim())} isWorking={saving} workingText={edit && "Saving"} onClick={() => (edit ? save() : change(id, { updateId: undefined, edit: { text, agentVersion: brief.agentVersion, problem: "" } }))}>
+            {edit ? "Save" : "Edit"}
           </SubmitButton>
         )}
         <button type="button" className="quiet" aria-label="Close brief" title="Close brief (Esc)" onClick={() => control.close(id)}><Icon name="close" /></button>
