@@ -50,7 +50,7 @@ import type { ResendSteerResult, ResolveSteerResult, Steer, SteerChange, SteerCh
 import type { UpdateCommand, UpdateResults, UpdatesBridge } from "./updates.ts";
 import type { ReplyUsage } from "./usage.ts";
 
-export const scenarioNames = ["empty", "busy-workspace", "project-knowledge", "interrupted-agent", "long-history"] as const;
+export const scenarioNames = ["empty", "busy-workspace", "project-knowledge", "knowledge-topics", "interrupted-agent", "long-history"] as const;
 export type ScenarioName = (typeof scenarioNames)[number];
 
 export function isScenarioName(value: unknown): value is ScenarioName {

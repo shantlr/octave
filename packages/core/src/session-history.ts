@@ -111,8 +111,8 @@ export function historyTools(db: DatabaseSync, current: string, active: () => bo
       { runIds: { type: "array", items: string, minItems: 1, maxItems: 10 }, section: choice("summary", "timeline", "tools", "context", "permissions", "usage", "errors"), ...paging },
       ["runIds"], ({ runIds, section = "summary", offset = 0, skip = 0 }) => inspect(db, current, runIds!, section, offset, skip)),
     tool("search_knowledge", "Search project knowledge",
-      "Find project knowledge and superseded decisions. Filter by revision date, falling back to source run date. " + range,
-      { ...search, topic: string, kind: choice("decision", "preference", "problem", "proposal", "observation"),
+      "Find project knowledge and superseded decisions. Filter by revision date, falling back to source run date. session keeps only what was first said in that session, its implementations or its threads. " + range,
+      { ...search, topic: string, session: string, kind: choice("decision", "preference", "problem", "proposal", "observation"),
         status: choice("active", "tentative", "deferred", "abandoned", "superseded", "resolved", "withdrawn") },
       [], args => knowledge(db, current, args)),
   ];

@@ -246,7 +246,7 @@ test("a handoff to another agent carried the source, so that session starts over
 
 test("knowledge that is not visible any more counts as taken back", () => {
   const { memory, submit, answer, last, prompt } = start();
-  memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Tickets use UTC" }, { discussionId: checkout });
+  memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, topic: "Tickets", text: "Tickets use UTC" }, { discussionId: checkout });
   submit("one", "First the tickets");
   answer("UTC it is");
   memory.unshare("s", octave);
@@ -286,8 +286,8 @@ test("a shared fact crosses alone: no source, no name and no ID of another proje
   expect(prompt()).toContain("missing type");
   const { discussionId, runId, submissionId, session, ...payload } = last().run;
   expect(JSON.stringify(payload)).not.toMatch(/PRIVATE|eginald|private-design|compat/);
-  expect(JSON.stringify(preview("bookings"))).not.toMatch(/PRIVATE|eginald|private-design|source-/);
-  expect(preview("bookings").used[0]!.item).toMatchObject({ scope: { kind: "shared" }, hasSource: false });
+  expect(JSON.stringify(preview("bookings API"))).not.toMatch(/PRIVATE|eginald|private-design|source-/);
+  expect(preview("bookings API").used[0]!.item).toMatchObject({ scope: { kind: "shared" }, hasSource: false });
   expect(handle({ type: "memory.source", discussionId: diagnostics, ref: { id: "compat", revision: 1 } })).toEqual({ status: "rejected", reason: "hidden" });
 });
 
@@ -299,13 +299,13 @@ test("a personal preference applies in every project", () => {
   expect(prompt()).toContain("all projects");
 });
 
-test("decisions, knowledge and messages share one limit, and decisions are never refused because of knowledge", () => {
+test("knowledge takes no room from the decisions and messages of the discussion", () => {
   const { memory, submit, prompt, handle, answer } = start();
   const decide = (id: string, length: number) => handle({ type: "decision.save", decision: { id, discussionId: diagnostics, sourceEntryId: null, text: id.repeat(length), rationale: "", status: "active" } });
   memory.put({ id: "k", scope: inOctave, text: "Use Grid" });
   decide("d", 11_950);
   expect(submit("one", "First grid")).toMatchObject({ status: "accepted" });
-  expect(prompt()).not.toContain("Use Grid");
+  expect(prompt()).toContain("Use Grid");
   answer("a".repeat(20_000));
   decide("d", 6000);
   submit("two", `grid ${"x".repeat(50_000)}`, "codex");
@@ -342,14 +342,15 @@ test("a past message says what it brought, and hides what was taken back since",
 });
 
 test("an old view cannot change anything, and a denied change says so", () => {
-  const { memory, preview, handle, edit, events } = start();
+  const { memory, preview, handle, events } = start();
   memory.put({ id: "a", scope: inOctave, text: "Rule A" });
   memory.put({ id: "s", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Shared" }, { discussionId: checkout });
   const { version } = preview("");
   memory.put({ id: "c", scope: inOctave, text: "Rule C" });
   const before = events.length;
   expect(handle({ type: "memory.edit", discussionId: diagnostics, version, ref: { id: "a", revision: 1 }, edit: { action: "exclude" } })).toEqual({ status: "rejected", reason: "stale" });
-  expect(edit("s", { action: "correct", text: "Mine" })).toEqual({ status: "rejected", reason: "denied" });
+  const shared = { id: "s", revision: 1 };
+  expect(handle({ type: "memory.edit", discussionId: diagnostics, version: preview("").version, ref: shared, edit: { action: "correct", text: "Mine" } })).toEqual({ status: "rejected", reason: "denied" });
   expect(events).toHaveLength(before);
 });
 
@@ -391,20 +392,21 @@ test("an approved scope stays word for word, and a later change of the project o
 
 test("corrections that do not fit start a session over, and what has no room there leaves no old words behind", () => {
   const { memory, submit, answer, prompt, last } = start();
-  const names = ["apple", "birch", "cedar"];
+  const names = Array.from({ length: 45 }, (_, index) => `tree${String.fromCharCode(97 + Math.floor(index / 26), 97 + (index % 26))}`);
+  const all = names.join(", ");
   for (const name of names) memory.put({ id: name, scope: inOctave, topic: name, text: `Old ${name}` });
-  submit("one", "First question on apple, birch and cedar");
-  answer("I follow Old apple, Old birch and Old cedar");
+  submit("one", `First question on ${all}`);
+  answer(`I follow ${names.map((name) => `Old ${name}`).join(", ")}`);
   for (const name of names) memory.put({ id: name, scope: inOctave, text: `New ${name} ${"x".repeat(900)}` });
   submit("two", "Second question");
   expect(last().run.session.providerSessionId).toBeNull();
   expect(prompt()).toContain("New ");
-  expect(prompt()).toContain("First question on apple, birch and cedar");
+  expect(prompt()).toContain(`First question on ${all}`);
   expect(prompt()).not.toContain("Old ");
   // The rest follows with the next message.
   const first = names.filter((name) => prompt().includes(`New ${name}`));
   answer("OK", "claude-code-2");
-  submit("three", "Third, on apple, birch and cedar");
+  submit("three", `Third, on ${all}`);
   expect(last().run.session.providerSessionId).toBe("claude-code-2");
   expect(names.filter((name) => prompt().includes(`New ${name}`) && !first.includes(name)).length).toBeGreaterThan(0);
 });
@@ -459,9 +461,9 @@ test("what was dropped can be looked at whatever the message says, and never goe
   const { memory, preview, submit, prompt } = start();
   memory.put({ id: "panel", scope: inOctave, topic: "Blocked work", kind: "proposal", state: "abandoned", text: "Show a panel for it" });
   memory.put({ id: "sort", scope: inOctave, topic: "Order", kind: "proposal", text: "Sort by activity" });
-  memory.put({ id: "slow", scope: inOctave, topic: "Speed", kind: "problem", text: "Exports take minutes" });
+  memory.put({ id: "slow", scope: inOctave, topic: "Speed", kind: "problem", text: "Exports take minutes" }, { discussionId: checkout });
   const { related, before } = preview("Paint the header");
-  expect(related.map(({ item, reason }) => [item.id, reason]).toSorted()).toEqual([["panel", "state"], ["slow", "unrelated"], ["sort", "state"]]);
+  expect(related.map(({ item, reason }) => [item.id, reason]).toSorted()).toEqual([["panel", "state"], ["sort", "state"]]);
   expect(before).toBe("");
   submit("one", "Paint the header");
   expect(prompt()).toBe("Paint the header");
@@ -473,15 +475,6 @@ test("a correction may be as long as its field allows", () => {
   const text = "grid ".padEnd(maxKnowledgeLength, "x");
   expect(edit("grid", { action: "correct", text })).toEqual({ status: "accepted" });
   expect(preview("Hello grid").used).toMatchObject([{ item: { text } }]);
-});
-
-test("the project page lists only active knowledge scoped to that project", () => {
-  const { memory, handle } = start();
-  memory.put({ id: "local", scope: inOctave, text: "Use a compact list" });
-  memory.put({ id: "old", scope: inOctave, state: "withdrawn", text: "Use cards" });
-  memory.put({ id: "shared", scope: { kind: "shared", projectIds: [octave, oes] }, text: "Use short names" });
-  expect(handle({ type: "memory.project", projectId: octave })).toEqual([{ id: "local", text: "Use a compact list" }]);
-  expect(handle({ type: "memory.project", projectId: oes })).toEqual([]);
 });
 
 test("a follow-up stays with the topic of the talk, and an implementation with the title of its brief", () => {

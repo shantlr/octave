@@ -139,7 +139,11 @@ const bridge: OctaveBridge = {
   },
   memory: {
     saveSettings: (settings) => send({ type: "memory.save-settings", settings }),
-    project: (projectId) => send({ type: "memory.project", projectId }),
+    project: (projectId, topic, query) => send({ type: "memory.project", projectId, topic, query }),
+    getProjectSource: (projectId, ref) => send({ type: "memory.project-source", projectId, ref }),
+    editProject: (projectId, ref, edit) => send({ type: "memory.project-edit", projectId, ref, edit }),
+    addRule: (projectId, text) => send({ type: "memory.add-rule", projectId, text }),
+    request: (discussionId, ids, isWanted) => send({ type: "memory.request", discussionId, ids, isWanted }),
     getUsage: () => send({ type: "memory.usage" }),
     preview: (discussionId, text, agent) => send({ type: "memory.preview", discussionId, text, agent }),
     getSource: (discussionId, ref) => send({ type: "memory.source", discussionId, ref }),

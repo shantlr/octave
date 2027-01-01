@@ -1,31 +1,53 @@
-.knowledge { display: flex; flex-direction: column; background: var(--side); font-size: 13px; }
+.knowledge { position: relative; display: flex; flex-direction: column; background: var(--side); font-size: 13px; }
 .knowledge header { flex: none; height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; }
 .knowledge h2 { font-size: 14px; font-weight: 620; }
 .knowledge h3 { margin: 22px 0 6px; font-size: 12px; font-weight: 600; color: var(--sub); }
 .knowledge .viewports { flex: none; margin: 0 16px 10px; }
 .knowledge .viewports button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.knowledge-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 20px; }
+.knowledge-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 72px; }
 .knowledge .lead, .knowledge details > p { margin: 4px 4px 12px; color: var(--sub); }
-.knowledge [role="alert"] { color: var(--warning); }
+.knowledge-body [role="alert"] { color: var(--warning); }
 .knowledge small { font-size: 12px; color: var(--sub); }
-.knowledge .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.knowledge .line > small { min-width: 0; overflow-wrap: anywhere; }
-.knowledge .line > .quiet { flex: none; font-size: 12px; }
-.knowledge-entry { padding: 8px 8px 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.knowledge-entry + .knowledge-entry { margin-top: 8px; }
-.knowledge-entry > p { margin: 2px 4px 4px 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 240px; overflow-y: auto; }
-.knowledge-entry .exception { display: block; margin: 4px 0; }
-.knowledge-entry .menu { max-width: min(320px, 100vw - 24px); }
+.knowledge section { margin-top: 16px; }
+.knowledge-head { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 2px 4px; text-align: left; }
+.knowledge .knowledge-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: inherit; overflow-wrap: anywhere; }
+.knowledge-head span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.knowledge-head svg { flex: none; color: var(--sub); transition: transform .2s; }
+.knowledge-head[aria-expanded="true"] svg { transform: rotate(90deg); }
+button.knowledge-head:hover { background: var(--bubble); }
+.knowledge .why { margin: 0 4px 7px; font-size: 12px; color: var(--sub); }
+.knowledge .nothing-named { margin-top: 16px; }
+.knowledge-part { border-top: 1px solid var(--line); }
+.knowledge-part .knowledge-head { min-height: 36px; }
+.knowledge-part > ul { margin: 2px 0 4px; }
+.knowledge-part .knowledge-link { margin-bottom: 8px; }
+.knowledge-link { margin-top: 5px; padding: 4px 6px; font-size: 12px; font-weight: 550; color: var(--accent); }
+.knowledge-link:hover:enabled { background: var(--bubble); }
+.knowledge-entry { position: relative; padding: 9px 8px 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.knowledge-entry + .knowledge-entry { margin-top: 7px; }
+.knowledge-entry > p { padding-right: 34px; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.knowledge-entry > small { display: block; overflow-wrap: anywhere; }
+.knowledge-entry .entry-menu { position: absolute; top: 6px; right: 6px; }
+.entry-menu:hover { background: var(--bubble); }
+.knowledge-entry .menu { width: 230px; position-area: bottom span-left; }
 .knowledge-entry .menu button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.knowledge-entry textarea { display: block; width: 100%; margin: 4px 0 6px; padding: 8px 10px; resize: none; border: 1px solid #d9daea; border-radius: 9px; font-size: 14px; line-height: 1.45; field-sizing: content; min-height: 64px; max-height: 200px; }
-.knowledge-entry form .line { margin-top: 8px; }
-.knowledge-entry .primary { height: 30px; font-size: 12px; }
-.entry-source blockquote { max-height: 160px; margin: 6px 4px 4px 0; padding-left: 10px; overflow-y: auto; border-left: 3px solid var(--line); color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; }
+.statement-form textarea { display: block; width: 100%; padding: 8px 10px; resize: none; border: 1px solid #d9daea; border-radius: 9px; font-size: 14px; line-height: 1.45; field-sizing: content; min-height: 64px; max-height: 200px; }
+.statement-form .line { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.statement-form small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.statement-form .quiet { flex: none; font-size: 12px; }
+.statement-form .primary { flex: none; height: 30px; font-size: 12px; }
+.entry-source blockquote { max-height: 160px; margin: 6px 6px 2px 0; padding-left: 10px; overflow-y: auto; border-left: 3px solid var(--line); color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; }
 .entry-source .quiet { font-size: 12px; color: var(--accent); }
-.knowledge details { margin-top: 8px; }
+.knowledge details { margin-top: 16px; }
+.knowledge details + details { margin-top: 8px; }
 .knowledge summary { padding: 4px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); cursor: pointer; }
 .knowledge summary:hover { background: var(--bubble); }
 .knowledge pre { margin: 6px 0 0; padding: 12px; max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.knowledge-notice { flex: none; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 20px; border-top: 1px solid var(--line); }
+.knowledge-notice { position: absolute; z-index: 2; right: 12px; bottom: 12px; left: 12px; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--ink); font-size: 13px; color: white; }
 .knowledge-notice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.knowledge-notice .quiet { flex: none; font-weight: 550; color: var(--accent); }
+.knowledge-notice button { flex: none; padding: 3px 9px; font-weight: 600; color: #cfc6ff; }
+.knowledge-notice button:hover:enabled { background: #ffffff1c; }
+/* A button that waits gets dark words, which nobody could read here. */
+.knowledge-notice button[data-lit] { color: #cfc6ff !important; }
+.knowledge-tab .knowledge-notice { inset: auto auto 18px 50%; width: max-content; max-width: calc(100% - 24px); translate: -50% 0; padding-left: 16px; box-shadow: 0 8px 24px #20213940; }
+@media (prefers-reduced-motion: reduce) { .knowledge-head svg { transition: none; } }

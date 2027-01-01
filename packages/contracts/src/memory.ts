@@ -20,6 +20,8 @@ export interface KnowledgeItem extends KnowledgeRef {
   hasSource: boolean;
   /** Octave made it from approvals and Git. It can be left out of a discussion, and nothing else. */
   isEvidence?: true;
+  /** When a problem was first said, in milliseconds. */
+  reportedAt?: number;
 }
 
 /**
@@ -38,15 +40,42 @@ export interface UsedKnowledge {
   hasException: boolean;
 }
 
+/** Why it goes along: a rule for all work, said in this discussion or where it was planned, about a topic that the message names, or anything else. */
+export type KnowledgePart = "rule" | "discussion" | "topic" | "other";
+
+export interface PlannedKnowledge extends UsedKnowledge {
+  part: KnowledgePart;
+  /** The name of the topic that brought it. */
+  topic?: string;
+  /** The words of the message that it matches, when only the best of a big topic go along. */
+  matches?: string[];
+}
+
+export interface NamedKnowledge {
+  name: string;
+  /** Everything about it that could go along. */
+  total: number;
+  /** The message only goes on with it. An earlier one has the name. */
+  isEarlier: boolean;
+  /** The session has these titles already. */
+  isListed: boolean;
+  /** What goes along only as a title, by the discussion that it comes from. `null` when that one must not be named here. */
+  more: { title: string | null; items: KnowledgeItem[] }[];
+}
+
 /** What the next message would bring along, from the same code that sends it. */
 export interface KnowledgePreview {
   /** Pass it on with a change. */
   version: string;
   /** `renewed`: the agent had read something that was taken back since, so the next message starts it over without that. */
   session: "new" | "continued" | "renewed";
-  used: UsedKnowledge[];
-  /** `state`: its own state keeps it out. `unrelated`: it has nothing to do with this message. `no-room`: other knowledge came first. */
-  related: { item: KnowledgeItem; reason: "state" | "unrelated" | "no-room" }[];
+  used: PlannedKnowledge[];
+  /** The topics whose whole name is in the message, or in the one that a short follow-up belongs to. */
+  topics: NamedKnowledge[];
+  /** What the person asked for in full. It goes along once. */
+  requestedIds: string[];
+  /** `state`: its own state keeps it out. `no-room`: other knowledge came first. */
+  related: { item: KnowledgeItem; reason: "state" | "no-room" }[];
   excluded: KnowledgeItem[];
   /** Exactly what is added in front of the message. Empty when nothing is. */
   context: string;
@@ -58,6 +87,48 @@ export interface KnowledgePreview {
 }
 
 export type KnowledgeEdit = { action: "correct"; text: string } | { action: "exclude" | "include" | "withdraw" | "undo" };
+
+/** Where the person can put a record. It stays there, whatever becomes of the work. */
+export type KnowledgePlace = "rule" | "work" | "past";
+
+export interface ProjectRecord extends KnowledgeRef {
+  /** `dropped`: its work was given up, so agents do not get it. `replaced`: something newer holds instead. */
+  group: KnowledgePlace | "dropped" | "replaced";
+  topic: string;
+  text: string;
+  isProblem: boolean;
+  /** The discussion that it comes from. `null` when it was written here, or in a project that must not be named. */
+  from: string | null;
+  /** When it was first said, in milliseconds. */
+  at: number | null;
+  /** Octave took it for a rule by itself. */
+  isAutomatic: boolean;
+  isMoved: boolean;
+  isEverywhere: boolean;
+  hasSource: boolean;
+  /** The words that hold instead. */
+  replacement: string | null;
+}
+
+/** The records of one topic, or the rules, with a list of everything else to choose from. A search leaves out what does not match. */
+export interface ProjectKnowledge {
+  ruleCount: number;
+  topics: { name: string; count: number; /** Some of it is about work that goes on. */ isCurrent: boolean }[];
+  /** What `records` are about: the wanted topic, or the first one that has a match. `null` for the rules. */
+  topic: string | null;
+  records: ProjectRecord[];
+}
+
+/** Only an undo moves something to `null`, which gives it back to the sorting. */
+export type ProjectKnowledgeEdit = { action: "correct"; text: string } | { action: "withdraw" | "undo" } | { action: "move"; to: KnowledgePlace | null };
+
+/** Takes a change back. */
+export interface ProjectKnowledgeUndo {
+  ref: KnowledgeRef;
+  edit: ProjectKnowledgeEdit;
+}
+
+export type ProjectKnowledgeResult = { status: "accepted"; undo: ProjectKnowledgeUndo | null } | { status: "rejected"; reason: "stale" | "denied" };
 
 /** What a message brought along. A run from before Octave had project knowledge has no record. */
 export type PastKnowledge =
@@ -123,7 +194,12 @@ export interface MemoryUsage {
 export type MemoryCommand =
   | { type: "memory.save-settings"; settings: MemorySettings }
   | { type: "memory.usage" }
-  | { type: "memory.project"; projectId: string }
+  | { type: "memory.project"; projectId: string; topic: string | null; query: string }
+  | { type: "memory.project-source"; projectId: string; ref: KnowledgeRef }
+  | { type: "memory.project-edit"; projectId: string; ref: KnowledgeRef; edit: ProjectKnowledgeEdit }
+  | { type: "memory.add-rule"; projectId: string; text: string }
+  /** Asks for records in full with the next message, or takes that back. */
+  | { type: "memory.request"; discussionId: string; ids: string[]; isWanted: boolean }
   /** Reads only. `text` is the message as it would be sent now. */
   | { type: "memory.preview"; discussionId: string; text: string; agent: AgentDefault }
   | { type: "memory.source"; discussionId: string; ref: KnowledgeRef }
@@ -134,7 +210,11 @@ export type MemoryCommand =
 export interface MemoryResults {
   "memory.save-settings": { status: "accepted" };
   "memory.usage": MemoryUsage;
-  "memory.project": { id: string; text: string }[];
+  "memory.project": ProjectKnowledge;
+  "memory.project-source": { status: "loaded"; excerpt: string } | { status: "rejected"; reason: "hidden" };
+  "memory.project-edit": ProjectKnowledgeResult;
+  "memory.add-rule": ProjectKnowledgeResult;
+  "memory.request": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
   "memory.preview":
     | { status: "loaded"; preview: KnowledgePreview }
     | { status: "rejected"; reason: "unknown-discussion" }
@@ -151,7 +231,12 @@ export interface MemoryResults {
 
 export interface MemoryBridge {
   saveSettings(settings: MemorySettings): Promise<MemoryResults["memory.save-settings"]>;
-  project(projectId: string): Promise<MemoryResults["memory.project"]>;
+  /** `topic`: `null` for the rules. */
+  project(projectId: string, topic: string | null, query: string): Promise<ProjectKnowledge>;
+  getProjectSource(projectId: string, ref: KnowledgeRef): Promise<MemoryResults["memory.project-source"]>;
+  editProject(projectId: string, ref: KnowledgeRef, edit: ProjectKnowledgeEdit): Promise<ProjectKnowledgeResult>;
+  addRule(projectId: string, text: string): Promise<ProjectKnowledgeResult>;
+  request(discussionId: string, ids: string[], isWanted: boolean): Promise<MemoryResults["memory.request"]>;
   getUsage(): Promise<MemoryUsage>;
   preview(discussionId: string, text: string, agent: AgentDefault): Promise<MemoryResults["memory.preview"]>;
   getSource(discussionId: string, ref: KnowledgeRef): Promise<MemoryResults["memory.source"]>;
@@ -169,6 +254,7 @@ export const maxKnowledgeLength = 1000;
 /** Undefined when the command belongs to another part of Octave. */
 export function parseMemoryCommand(input: Record<string, unknown>, read: CommandReader, parseAgent: (value: unknown) => AgentDefault): MemoryCommand | undefined {
   const discussionId = () => read.id(input["discussionId"], "discussionId");
+  const projectId = () => read.id(input["projectId"], "projectId");
   const ref = () => {
     const { id, revision } = read.object(input["ref"], "id", "revision");
     return { id: read.id(id, "id"), revision: read.count(revision, "revision", 0) };
@@ -182,8 +268,23 @@ export function parseMemoryCommand(input: Record<string, unknown>, read: Command
       return { type: "memory.save-settings", settings: { isCapturing, backgroundTokens: tokens } };
     }
     case "memory.project":
-      read.fields("projectId");
-      return { type: "memory.project", projectId: read.id(input["projectId"], "projectId") };
+      read.fields("projectId", "topic", "query");
+      return { type: "memory.project", projectId: projectId(), topic: input["topic"] === null ? null : read.text(input["topic"], "topic"), query: read.text(input["query"], "query") };
+    case "memory.project-source":
+      read.fields("projectId", "ref");
+      return { type: "memory.project-source", projectId: projectId(), ref: ref() };
+    case "memory.project-edit":
+      read.fields("projectId", "ref", "edit");
+      return { type: "memory.project-edit", projectId: projectId(), ref: ref(), edit: parseProjectEdit(input["edit"], read) };
+    case "memory.add-rule":
+      read.fields("projectId", "text");
+      return { type: "memory.add-rule", projectId: projectId(), text: parseStatement(input["text"], read) };
+    case "memory.request": {
+      read.fields("discussionId", "ids", "isWanted");
+      const { ids, isWanted } = input;
+      if (!Array.isArray(ids) || ids.length > maxRequested || typeof isWanted !== "boolean") return read.refuse("Invalid request");
+      return { type: "memory.request", discussionId: discussionId(), ids: ids.map((id) => read.id(id, "id")), isWanted };
+    }
     case "memory.usage":
       read.fields();
       return { type: "memory.usage" };
@@ -207,12 +308,27 @@ export function parseMemoryCommand(input: Record<string, unknown>, read: Command
   }
 }
 
+/** More than anyone wants in one message. */
+const maxRequested = 200;
+
+function parseStatement(value: unknown, read: CommandReader) {
+  const statement = read.text(value, "text").trim();
+  return statement === "" || statement.length > maxKnowledgeLength ? read.refuse("Invalid text") : statement;
+}
+
+function parseProjectEdit(value: unknown, read: CommandReader): ProjectKnowledgeEdit {
+  const { action, text, to } = read.object(value, "action", "text", "to");
+  if (action === "correct" && to === undefined) return { action, text: parseStatement(text, read) };
+  if (text !== undefined) return read.refuse("Invalid edit");
+  if (action === "move" && (to === null || to === "rule" || to === "work" || to === "past")) return { action, to };
+  if (to !== undefined || (action !== "withdraw" && action !== "undo")) return read.refuse("Invalid edit");
+  return { action };
+}
+
 function parseEdit(value: unknown, read: CommandReader): KnowledgeEdit {
   const { action, text } = read.object(value, "action", "text");
   if (action === "correct") {
-    const statement = read.text(text, "text").trim();
-    if (statement === "" || statement.length > maxKnowledgeLength) read.refuse("Invalid text");
-    return { action, text: statement };
+    return { action, text: parseStatement(text, read) };
   }
   if (text !== undefined || (action !== "exclude" && action !== "include" && action !== "withdraw" && action !== "undo")) return read.refuse("Invalid edit");
   return { action };

@@ -31,11 +31,13 @@ interface Props {
   onBrief: (brief: Brief) => void;
   onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
   knowledge: KnowledgeControl;
+  /** Opens the knowledge of the project: a topic, or the rules. */
+  onKnowledge: (topic?: string) => void;
   replyKnowledge: KnowledgeByReply;
   onOpenIdea: (id: string) => void;
 }
 
-export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, replyKnowledge, onOpenIdea }: Props) {
+export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onKnowledge, replyKnowledge, onOpenIdea }: Props) {
   const defaults = useWorkspaceFields(({ catalog, defaultAgent, implementations }) => ({ catalog, defaultAgent, exploring: experimentOf(implementations.find(item => item.discussionId === discussion.id))?.started === false }));
   const { id } = discussion;
   const pane = panes.active(id);
@@ -95,6 +97,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
           agent={resolveAgent(defaults, project, discussion)}
           memoryVersion={memoryVersion}
           control={knowledge}
+          onShowAll={onKnowledge}
           coreStopped={coreStopped}
           onShow={({ discussionId, entryId }, excerpt) => void ideas.goTo({ discussionId, entryId, quote: excerpt, start: null })}
         />

@@ -1,13 +1,19 @@
-import type { DecisionRecord, KnowledgeUse } from "@octave/contracts";
+import type { DecisionRecord, KnowledgePart, KnowledgeUse } from "@octave/contracts";
 import type { MemoryItem } from "../contract.ts";
-import { renderKnowledge } from "./render.ts";
-import { recordTermsOf, type Subject } from "./terms.ts";
+import { groupOf, isGuidance, isNeverBuilt, type StateOf } from "../groups.ts";
+import { renderKnowledge, type TitleList } from "./render.ts";
+import { rankMatches, recordTermsOf, type NamedTopic, type Subject } from "./terms.ts";
 
-/** UTF-16 units of everything that is added for knowledge, with its labels and quotes. */
-export const knowledgeLimit = 2000;
-/** More records than this are a dump and no selection. */
-const maxItems = 12;
-/** The outcomes of a project grow in number, and must not take the room of its rules. A question about earlier work gets more. */
+/**
+ * UTF-16 units of everything that is added for knowledge. Rules and what was said here always go along, so this only stops
+ * something that has gone wrong. It is apart from the limit of a handoff, and so knowledge pushes no message out of that.
+ */
+export const knowledgeLimit = 40_000;
+/** Of one topic, in full. From a bigger one, only the best matches. */
+export const maxOfTopic = 6;
+/** A long message can name many topics. What comes after these is only listed. */
+const maxTopics = 4;
+/** Outcomes grow in number with every piece of work. A question about earlier work gets more. */
 const maxEvidence = { none: 2, topic: 6, work: 6 } as const;
 /** A long message shares some word with almost everything, so then one in the text of a record proves nothing. */
 const manyTerms = 20;
@@ -21,8 +27,20 @@ export interface SelectionSource {
   decisions: readonly DecisionRecord[];
   /** The decisions that go out with the same message. None in a session that continues. */
   handedOver: readonly DecisionRecord[];
-  /** What the message is about. */
+  /** The topics that the message names, and its words. */
+  topics: readonly NamedTopic[];
+  words: ReadonlyMap<string, string>;
+  /** Only for outcomes of earlier work. */
   subject: Subject;
+  /** Discussions whose records always go along. */
+  family: ReadonlySet<string>;
+  stateOf: StateOf;
+  /** Where the work of a discussion was planned. Missing for one of another project, which must not be named. */
+  rootOf: (discussionId: string) => { id: string; title: string } | undefined;
+  /** Topics whose titles this session has. */
+  listed?: ReadonlySet<string>;
+  /** What the person wants in full. */
+  requested?: ReadonlySet<string>;
   /** The discussion was told an older version, which its old messages can repeat. These go first. */
   corrected?: ReadonlySet<string>;
   /** This session was started without these, and the person let them in again. */
@@ -34,18 +52,33 @@ export interface SelectionSource {
 export interface Selected {
   item: MemoryItem;
   use: KnowledgeUse;
+  part: KnowledgePart;
+  /** The named topic that brought it. */
+  topic?: string;
+  /** The words of the message that it matches. Missing where the whole topic goes along. */
+  matches?: string[];
+}
+
+export interface TopicSelection {
+  name: string;
+  /** Everything about it that could go along. */
+  total: number;
+  /** What only goes along as a title, by the discussion that it comes from. That can be nowhere that may be named. */
+  more: { id: string | null; title: string | null; items: MemoryItem[] }[];
+  /** Whether these titles go along now, or the session has them already. */
+  titles: "new" | "known" | "none";
 }
 
 export interface Selection {
   used: Selected[];
-  related: { item: MemoryItem; reason: "state" | "unrelated" | "no-room" }[];
+  topics: TopicSelection[];
+  related: { item: MemoryItem; reason: "state" | "no-room" }[];
   /** At most `limit` long. */
   text: string;
   /** An older version of these was told, and the news about them does not fit. Nothing with the old version may stand then. */
   untold: MemoryItem[];
 }
 
-const isGuidance = ({ kind }: MemoryItem) => kind === "decision" || kind === "preference";
 const subjectOf = ({ topic }: MemoryItem) => topic.trim().toLowerCase().replace(/\s+/g, " ");
 const same = (one: string, other: string) => one.trim().replace(/\s+/g, " ").toLowerCase() === other.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -64,17 +97,14 @@ export function hasException(item: MemoryItem, items: readonly MemoryItem[], hom
 /** The decision that says what `item` says. */
 export const decisionOf = (item: MemoryItem, decisions: readonly DecisionRecord[]) => decisions.find(({ id }) => id === item.decisionId) ?? decisions.find(({ text }) => same(text, item.text));
 
-/** 0 for a record that has nothing to do with the message. Its topic says more than the words of its text. */
+/** How much an outcome has to do with a question about earlier work. Its sentences are always the same, so only its topic counts. */
 function relevanceOf(item: MemoryItem, { own, names, weak }: Subject) {
   const topic = recordTermsOf(item.topic);
-  // The sentences of evidence are always the same, so only its topic says what it is about.
-  const text = item.isEvidence ? new Set<string>() : recordTermsOf(item.text);
-  const count = (terms: ReadonlySet<string>, wanted: ReadonlySet<string>) => [...terms].filter((term) => wanted.has(term)).length;
-  const all = new Set([...topic, ...text]);
-  const [inTopic, inText] = [count(topic, own), count(text, own)];
-  const named = names.filter((name) => name.every((word) => all.has(word))).length;
-  if (inTopic + named === 0 && inText < (own.size > manyTerms ? 2 : 1)) return 0;
-  return 3 * inTopic + inText + 2 * named + 0.5 * count(all, weak);
+  const count = (wanted: ReadonlySet<string>) => [...topic].filter((term) => wanted.has(term)).length;
+  const inTopic = count(own);
+  const named = names.filter((name) => name.every((word) => topic.has(word))).length;
+  if (inTopic + named === 0 || (named === 0 && own.size > manyTerms && inTopic < 2)) return 0;
+  return 3 * inTopic + 2 * named + 0.5 * count(weak);
 }
 
 /** What took the place of these, also in several steps. */
@@ -91,17 +121,26 @@ function successorsOf(items: readonly MemoryItem[], ids: ReadonlySet<string>) {
   return found;
 }
 
+const newestFirst = (one: MemoryItem, other: MemoryItem) => (other.position ?? 0) - (one.position ?? 0);
+
 /** The same source always gives the same result, whatever the order of the candidates. Asks no model. */
-export function selectKnowledge({ candidates, excludedIds, sent, decisions, handedOver, subject, corrected = new Set(), returned = new Set(), homeProjectId, limit }: SelectionSource): Selection {
-  const read = new Map(candidates.map((item) => [item, relevanceOf(item, subject)]));
-  const relevance = (item: MemoryItem) => read.get(item)!;
+export function selectKnowledge(source: SelectionSource): Selection {
+  const { candidates, excludedIds, sent, decisions, handedOver, topics, words, subject, family, stateOf, rootOf, listed = new Set(), requested = new Set(), corrected = new Set(), returned = new Set(), homeProjectId, limit } = source;
   const withdrawnDecisions = new Set(decisions.filter(({ status }) => status === "withdrawn").map(({ id }) => id));
+  const isOwn = ({ scope, origin, place }: MemoryItem) => (origin !== undefined && family.has(origin)) || (scope.kind === "discussion" && place !== "rule");
+  const topicOf = (item: MemoryItem) => topics.find(({ spellings }) => spellings.includes(item.topic));
+  const partOf = (item: MemoryItem): Pick<Selected, "part" | "topic"> => {
+    if (groupOf(item, stateOf) === "rule") return { part: "rule" };
+    if (isOwn(item)) return { part: "discussion" };
+    const topic = item.isEvidence ? undefined : topicOf(item)?.name;
+    return topic === undefined ? { part: "other" } : { part: "topic", topic };
+  };
 
   const used: Selected[] = [];
   const related: Selection["related"] = [];
   const news = { changed: [] as MemoryItem[], ended: [] as MemoryItem[] };
   const pool: MemoryItem[] = [];
-  const visible = [...new Map(candidates.map((item) => [item.id, item])).values()].filter(({ id, state }) => !excludedIds.has(id) && state !== "withdrawn").sort((one, other) => (one.id < other.id ? -1 : 1));
+  const visible = [...new Map(candidates.map((item) => [item.id, item])).values()].filter(({ id, state }) => !excludedIds.has(id) && state !== "withdrawn").sort((one, other) => newestFirst(one, other) || (one.id < other.id ? -1 : 1));
   for (const item of visible) {
     const known = sent.get(item.id);
     // A proposal is something to talk about, also while nobody has dropped it.
@@ -109,10 +148,10 @@ export function selectKnowledge({ candidates, excludedIds, sent, decisions, hand
     if (!holds) {
       if (known !== undefined && known !== item.revision) news.ended.push(item);
       related.push({ item, reason: "state" });
-    } else if (known === item.revision) used.push({ item, use: "known" });
+    } else if (known === item.revision) used.push({ item, use: "known", ...partOf(item) });
     else if (known !== undefined) news.changed.push(item);
     else if (item.decisionId !== undefined && withdrawnDecisions.has(item.decisionId)) related.push({ item, reason: "state" });
-    else if (decisionOf(item, handedOver)) used.push({ item, use: "handoff" });
+    else if (decisionOf(item, handedOver)) used.push({ item, use: "handoff", ...partOf(item) });
     else pool.push(item);
   }
   // A dropped implementation holds no longer, and still is the answer to what became of it.
@@ -123,58 +162,81 @@ export function selectKnowledge({ candidates, excludedIds, sent, decisions, hand
     }
   }
 
-  const taken = { fresh: [] as MemoryItem[], changed: [] as MemoryItem[], ended: [] as MemoryItem[] };
+  const taken = { fresh: [] as MemoryItem[], rules: [] as MemoryItem[], changed: [] as MemoryItem[], ended: [] as MemoryItem[], lists: [] as TitleList[] };
   const untold: MemoryItem[] = [];
-  const fits = (list: keyof typeof taken, item: MemoryItem) => {
+  let length = 0;
+  const fits = <List extends keyof typeof taken>(list: List, item: (typeof taken)[List][number]) => {
     const next = { ...taken, [list]: [...taken[list], item] };
-    if (renderKnowledge(next, homeProjectId).length > limit) return false;
-    taken[list].push(item);
+    const after = renderKnowledge(next, homeProjectId).length;
+    if (after > limit) return false;
+    (taken[list] as unknown[]).push(item);
+    length = after;
     return true;
   };
   // Before anything new, because the agent would otherwise go on with something wrong.
   for (const item of news.ended) if (!fits("ended", item)) untold.push(item);
   for (const item of news.changed) if (!fits("changed", item)) untold.push(item);
 
-  // The agent hears that these end, or can read their old words, so it also has to hear what holds instead.
-  const successors = successorsOf(visible, new Set([...sent.keys(), ...corrected]));
-  const isPrior = (item: MemoryItem) => corrected.has(item.id) || successors.has(item.id) || returned.has(item.id);
-  const told = used.map(({ item }) => item);
-  const isException = (item: MemoryItem) => told.some((rule) => hasException(rule, [item], homeProjectId));
-  // Said here, or about how the person works everywhere. Anything else needs a connection with the message.
-  const isStanding = ({ scope, kind }: MemoryItem) => scope.kind === "discussion" || (scope.kind === "personal" && (kind === "decision" || kind === "preference"));
-  const isWanted = (item: MemoryItem) => isPrior(item) || isException(item) || isStanding(item) || relevance(item) > 0 || (item.isEvidence === true && subject.history === "work");
-
-  const score = new Map(pool.map((item) => [item, 2 * Math.min(relevance(item), 8) + specificity(item, homeProjectId) + (isGuidance(item) ? 1 : 0)]));
-  const rank = (item: MemoryItem) => (isPrior(item) ? 3 : item.isEvidence ? (subject.history === "none" ? 0 : 2) : 1);
-  const newest = ({ position = 0 }: MemoryItem) => position;
-  pool.sort((one, other) => rank(other) - rank(one) || score.get(other)! - score.get(one)! || specificity(other, homeProjectId) - specificity(one, homeProjectId) || newest(other) - newest(one));
-  const decided = new Map<MemoryItem, boolean>();
-  const take = (item: MemoryItem): boolean => {
-    const earlier = decided.get(item);
-    if (earlier !== undefined) return earlier;
-    // The general rule without its exception would be wrong here, so the exception goes first, and without it neither goes.
-    const exceptions = pool.filter((other) => hasException(item, [other], homeProjectId));
-    const isTaken = exceptions.map(take).every(Boolean) && taken.fresh.length < maxItems && fits("fresh", item);
-    decided.set(item, isTaken);
-    if (!isTaken) {
+  const decided = new Set<MemoryItem>();
+  const take = (item: MemoryItem, how: Omit<Selected, "item" | "use"> = partOf(item)) => {
+    if (decided.has(item)) return;
+    decided.add(item);
+    if (fits(how.part === "rule" ? "rules" : "fresh", item)) used.push({ item, use: "new", ...how });
+    else {
       related.push({ item, reason: "no-room" });
       if (corrected.has(item.id)) untold.push(item);
     }
-    return isTaken;
   };
-  const wanted = pool.filter(isWanted);
-  const extra = new Set(wanted.filter((item) => item.isEvidence && !isPrior(item)).slice(maxEvidence[subject.history]));
-  for (const item of wanted) {
-    if (extra.has(item)) related.push({ item, reason: "no-room" });
-    else take(item);
-  }
-  // An exception can have gone along with its rule.
-  for (const item of pool) if (!wanted.includes(item) && !decided.has(item)) related.push({ item, reason: "unrelated" });
 
+  // The agent hears that these end, or can read their old words, so it also has to hear what holds instead.
+  const successors = successorsOf(visible, new Set([...sent.keys(), ...corrected]));
+  for (const item of pool) if (corrected.has(item.id) || successors.has(item.id) || returned.has(item.id)) take(item);
+  for (const item of pool) if (!item.isEvidence && partOf(item).part === "rule") take(item);
+  for (const item of pool) if (!item.isEvidence && partOf(item).part === "discussion") take(item);
+
+  // Whatever the message names by now.
+  for (const item of pool) if (requested.has(item.id)) take(item, isOwn(item) || item.isEvidence ? partOf(item) : { part: "topic", topic: topicOf(item)?.name ?? item.topic });
+
+  const chosen: TopicSelection[] = [];
+  const isElsewhere = (item: MemoryItem) => item.state === "active" && item.kind !== "proposal" && !item.isEvidence && !isOwn(item) && groupOf(item, stateOf) !== "rule" && !isNeverBuilt(item, stateOf);
+  for (const [index, topic] of topics.entries()) {
+    const all = visible.filter((item) => isElsewhere(item) && topicOf(item) === topic && !used.some((entry) => entry.item === item && entry.use === "handoff"));
+    if (all.length === 0) continue;
+    const isWhole = all.length <= maxOfTopic && index < maxTopics;
+    const matches = isWhole ? all.map((item) => ({ item, words: undefined })) : index < maxTopics ? rankMatches(all, topic, words).slice(0, maxOfTopic) : [];
+    const part = { part: "topic", topic: topic.name } as const;
+    for (const { item, words: found } of matches) {
+      const known = used.find((entry) => entry.item === item);
+      if (known) Object.assign(known, part, found && { matches: found });
+      else if (pool.includes(item)) take(item, { ...part, ...(found && { matches: found }) });
+    }
+
+    // A record that the session has, or that goes along in full, needs no title.
+    const rest = all.filter((item) => !used.some((entry) => entry.item === item) && !taken.changed.includes(item));
+    const placeOf = ({ origin }: MemoryItem) => (origin === undefined ? undefined : rootOf(origin));
+    const more = [...Map.groupBy(rest, (item) => placeOf(item)?.id ?? null)].map(([id, items]) => ({ id, title: placeOf(items[0]!)?.title ?? null, items }));
+    const isGoing = more.length > 0 && !listed.has(topic.name) && fits("lists", { topic: topic.name, sessions: more.map(({ id, title, items }) => ({ id, title, count: items.length })) });
+    chosen.push({ name: topic.name, total: all.length, more, titles: isGoing ? "new" : listed.has(topic.name) ? "known" : "none" });
+  }
+
+  // Outcomes of earlier work: for a question about that, or when the message has the whole title.
+  const outcomes = pool.filter((item) => item.isEvidence && !decided.has(item)).map((item) => ({ item, score: subject.history === "none" ? (topicOf(item) ? 1 : 0) : relevanceOf(item, subject) }));
+  const wanted = outcomes.filter(({ score }) => score > 0 || subject.history === "work").toSorted((one, other) => other.score - one.score || newestFirst(one.item, other.item));
+  for (const [index, { item }] of wanted.entries()) {
+    if (index < maxEvidence[subject.history]) take(item);
+    else related.push({ item, reason: "no-room" });
+  }
+
+  for (const item of taken.changed) used.push({ item, use: "changed", ...partOf(item) });
+  for (const item of taken.ended) used.push({ item, use: "ended", ...partOf(item) });
+  // The best match of a topic comes first, and otherwise what is new.
+  const uses: KnowledgeUse[] = ["new", "changed", "ended", "handoff", "known"];
+  used.sort((one, other) => uses.indexOf(one.use) - uses.indexOf(other.use));
   return {
-    used: [...taken.fresh.map((item) => ({ item, use: "new" as const })), ...taken.changed.map((item) => ({ item, use: "changed" as const })), ...taken.ended.map((item) => ({ item, use: "ended" as const })), ...used],
+    used,
+    topics: chosen,
     related: related.filter(({ item }) => !taken.ended.includes(item)),
-    text: renderKnowledge(taken, homeProjectId),
+    text: length === 0 ? "" : renderKnowledge(taken, homeProjectId),
     untold,
   };
 }

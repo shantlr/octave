@@ -2528,8 +2528,7 @@ test("project pages and independent folding keep linked discussions and Ideas se
   await button("Edited").click();
   await expect(title).toHaveValue("Edited");
   await button("Knowledge").click();
-  await expect(page.locator(".project-page .none, .project-page li").first()).toBeVisible();
-  await expect(page.locator(".project-page")).not.toContainText("Loading…");
+  await expect(page.getByRole("heading", { name: /^Rules/ })).toBeVisible();
   await octave.screenshot("project-knowledge");
   await button("Edited ideas").click();
   await expect(page.locator(".ideas header")).toContainText("Edited");
@@ -2711,7 +2710,7 @@ test.describe("New project page", () => {
       await everything();
       await expect(name).toHaveValue("");
       await cancel.click();
-      await expect(page.getByRole("heading", { name: "Knowledge", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: /^Rules/ })).toBeVisible();
 
       await page.getByRole("button", { name: "Octave ideas" }).click();
       await plus.click();

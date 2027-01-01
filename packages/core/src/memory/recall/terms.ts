@@ -78,6 +78,8 @@ const agreeing = /^\W*(?:yes|yep|yup|yeah|ok|okay|sure|right|great|good|nice|coo
 
 function readWords(text: string, ignored: ReadonlySet<string>) {
   const own = new Set<string>();
+  /** As the person wrote each of them. */
+  const typed = new Map<string, string>();
   const weak = new Set<string>();
   const search = new Set<string>();
   const names: [string, string][] = [];
@@ -89,6 +91,7 @@ function readWords(text: string, ignored: ReadonlySet<string>) {
     const isRequest = requests.has(term) && !(nameable.has(term) && determiners.has(words[index - 1] ?? ""));
     if (!isRequest && !generic.has(term)) {
       own.add(shared(term));
+      if (!typed.has(shared(term))) typed.set(shared(term), word);
       for (const other of alikeByStem.get(term) ?? [word]) search.add(other);
       continue;
     }
@@ -96,13 +99,69 @@ function readWords(text: string, ignored: ReadonlySet<string>) {
     const next = stem(words[index + 1] ?? "");
     if ((nameable.has(term) || generic.has(term)) && places.has(next) && next !== term) names.push([term, next]);
   }
-  return { own, weak, names, search };
+  return { own, typed, weak, names, search };
 }
 
 const isAsking = (message: string) => message.includes("?") || /^\W*(?:what|when|which|who|why|how|did|do|does|has|have|was|were|is|are|show|list|tell|summari[sz]e|remind)\b/i.test(message);
 /** What happens to work on its way. A question with one of these is about work, whatever else it names. */
 const outcome = /\b(?:histor(?:y|ical)|previously|shipp?(?:ed)?|released?|merged|landed|reverted|approved|approvals?|implemented|implementations?|built|delivered|so far|yesterday|recently|lately|last (?:week|month|time|year))\b/i;
 const outcomeWords = stemsOf("history historical previous previously ship shipped release released merge merged land landed revert reverted approve approved approval approvals implement implemented implementation implementations build built deliver delivered far yesterday recent recently late lately week month time year already work brief briefs done happen happened status any main branch");
+
+/** Names that stand for no topic at all. */
+const placeholders = new Set(["decision", "general", "rules"]);
+/** One and several of the same are one name. Any other form is another word, because “merge this” is not about a topic called Merging. */
+export const nameOf = (text: string) => text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "").map((word) => (word.length > 3 ? word.replace(/(?<!s)s$/, "") : word)).join(" ");
+
+export interface NamedTopic {
+  /** As it is written most often. */
+  name: string;
+  /** Every way in which records write it. */
+  spellings: readonly string[];
+}
+
+/** The topics whose whole name is in the text. Where one name has another one in it, both count. */
+export function topicsIn(text: string, topics: readonly string[]): NamedTopic[] {
+  const words = ` ${nameOf(text)} `;
+  const known = Map.groupBy(topics, nameOf);
+  return [...known].filter(([name]) => name !== "" && !placeholders.has(name) && words.includes(` ${name} `)).map(([, spellings]) => ({ name: spellings[0]!, spellings }));
+}
+
+/** What the message is about: the topics that it names, and the words that say more than those. A short follow-up keeps the topics of the message before it. */
+export function lookupOf({ message, earlier = [], projectName = "" }: Request, topics: readonly string[]): { topics: NamedTopic[]; words: ReadonlyMap<string, string>; isEarlier: boolean } {
+  const ignored = new Set(wordsOf(projectName).map(stem));
+  const typed = readWords(message, ignored);
+  const named = topicsIn(message, topics);
+  if (named.length > 0 || !isFollowUp(message, typed.own.size)) return { topics: named, words: typed.typed, isEarlier: false };
+  for (const text of earlier.slice(0, lookBack)) {
+    const before = readWords(text, ignored);
+    const found = topicsIn(text, topics);
+    if (found.length > 0) return { topics: found, words: typed.own.size > 0 ? typed.typed : before.typed, isEarlier: true };
+    if (!isFollowUp(text, before.own.size)) break;
+  }
+  return { topics: [], words: typed.typed, isEarlier: false };
+}
+
+export interface Match<Item> {
+  item: Item;
+  /** Words of the message that are also in the record, the rarest first. */
+  words: string[];
+}
+
+/** The records of one topic that share the most with the message. A word counts the more, the fewer of them have it. The name of the topic says nothing here, because all of them are about it. */
+export function rankMatches<Item extends { text: string }>(items: readonly Item[], { spellings }: NamedTopic, words: ReadonlyMap<string, string>): Match<Item>[] {
+  const own = new Set(spellings.flatMap((name) => [...recordTermsOf(name)]));
+  const said = [...words].filter(([term]) => !own.has(term));
+  const terms = new Map(items.map((item) => [item, recordTermsOf(item.text)]));
+  const worth = new Map(said.map(([term]) => [term, Math.log(1 + items.length / Math.max(1, items.filter((item) => terms.get(item)!.has(term)).length))]));
+  return items
+    .map((item) => {
+      const found = said.filter(([term]) => terms.get(item)!.has(term)).toSorted(([one], [other]) => worth.get(other)! - worth.get(one)!);
+      return { item, words: found.map(([, word]) => word), score: found.reduce((sum, [term]) => sum + worth.get(term)!, 0) };
+    })
+    .filter(({ score }) => score > 0)
+    .toSorted((one, other) => other.score - one.score)
+    .map(({ item, words: matched }) => ({ item, words: matched }));
+}
 
 /** Asks no model. Knows only English, and a word that it does not know counts as a subject. */
 export function subjectOf({ message, title = "", earlier = [], projectName = "", isJoining = false }: Request): Subject {

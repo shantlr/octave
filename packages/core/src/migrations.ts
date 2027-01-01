@@ -14,6 +14,7 @@ import { implementationsMigration, projectToolsMigration } from "./implementatio
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
 import { memoryMigration } from "./memory/capture/migration.ts";
 import { memorySettingsMigration } from "./memory/capture/settings-migration.ts";
+import { groupsMigration } from "./memory/capture/groups-migration.ts";
 import { resolvedMigration } from "./memory/capture/resolved-migration.ts";
 import { reviewMigration } from "./review/migration.ts";
 
@@ -484,6 +485,7 @@ export const migrations: readonly string[] = [
   `-- JSON. Why an agent on a runner did not start, without account details and keys.
    ALTER TABLE runs ADD COLUMN start_error TEXT;`,
   projectToolsMigration,
+  groupsMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

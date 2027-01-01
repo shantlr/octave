@@ -48,6 +48,14 @@ export function clearMatch<Item extends { text: string }>(description: string, i
   return best && best.score >= 2 && best.score * 2 >= words.length && best.score > (next?.score ?? 0) ? best.item : undefined;
 }
 
+/** Whether two rules say the same in other words. Each has to share most of what the other one says, because two rules about tests are still two. */
+export function saysTheSame(one: string, other: string) {
+  const [words, others] = [one, other].map((text) => [...new Set(contentWords(text))]);
+  const isCovered = (these: string[], those: string[]) => these.filter((word) => those.some((candidate) => isAkin(word, candidate))).length >= Math.max(2, these.length * 0.6);
+  const denies = (these: string[]) => these.some((word) => negations.has(word) || /n't$/.test(word));
+  return denies(words!) === denies(others!) && isCovered(words!, others!) && isCovered(others!, words!);
+}
+
 /** As a whole word, whatever is around it. */
 export function mentions(text: string, name: string) {
   const words = plain(name);
@@ -62,6 +70,11 @@ export const isAboutWork = (text: string, names: readonly string[]) => place.tes
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const standing = /\b(?:always|never|generally|in general|as a rule|from now on|in (?:the )?future|every project|(?:whole|entire|all of the) project|project[- ]wide|for (?:the|this) project|(?:other|all|later|future) discussions)\b/i;
 const passing = /\b(?:for now|this time|this once|just once|(?:for|in|on) this (?:change|fix|branch|commit|task|step|implementation|pull request|pr|one))\b/i;
+/** Whether these words are about the step at hand, so no rule can come from them. Only knows English. */
+export const isPassing = (text: string) => passing.test(text);
+const oneProject = /\b(?:in|for|of) (?:this|the|our) (?:project|repo(?:sitory)?|app)\b/i;
+/** Whether they hold for one project, and leave every other one as it is. */
+export const isForProject = (text: string) => oneProject.test(text);
 const taste = /\bI (?:(?:really|usually|also) )?(?:prefer|like|dislike|hate|don['’]t like)\b/i;
 
 /**

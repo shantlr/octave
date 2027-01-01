@@ -1,10 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import type { MemoryFrame } from "../../src/memory/contract.ts";
 import { migrations } from "../../src/migrations.ts";
 import { Store } from "../../src/store.ts";
 import { claim, folder, refsIn, start } from "./support.ts";
 
+/** Without where it was said. Only the core sorts by that, and names it nowhere. */
+const stated = ({ candidates, ...frame }: MemoryFrame) => ({ ...frame, candidates: candidates.map(({ origin: _origin, ...item }) => item) });
 const path = () => join(folder, "octave.db");
 
 test("a preference reaches every project without its private example, and one that names work does not leave", () => {
@@ -13,7 +16,7 @@ test("a preference reaches every project without its private example, and one th
   app.turn(words, (ref) => [claim(ref, words, { kind: "preference", reach: "personal", topic: "Octave composer", statement: "Cmd+Enter sends a message" })]);
   const [item] = app.items("roses");
   expect(item).toMatchObject({ scope: { kind: "personal" }, text: "Cmd+Enter sends a message", topic: "General" });
-  expect(JSON.stringify(app.core.knowledge.read("roses", null))).not.toMatch(/octave|sidebar|composer/i);
+  expect(JSON.stringify(stated(app.core.knowledge.read("roses", null)))).not.toMatch(/octave|sidebar|composer/i);
   expect(app.core.knowledge.source("roses", item!)).toBeNull();
   expect(app.core.knowledge.source("redesign", item!)).toMatchObject({ excerpt: words });
 
@@ -31,7 +34,7 @@ test("OES shares one decision with Reginald, and nothing around it", () => {
   app.turn(words, (ref) => [say(ref)], { discussionId: "rail" });
   const frame = app.core.knowledge.read("api", null, "dates");
   expect(frame.candidates).toMatchObject([{ scope: { kind: "shared", projectIds: ["oes", "reginald"] }, topic: "General", text: "Dates are always sent as ISO strings" }]);
-  expect(JSON.stringify(frame)).not.toMatch(/rail|secret|For OES/i);
+  expect(JSON.stringify(stated(frame))).not.toMatch(/rail|secret|For OES/i);
   expect(app.core.knowledge.source("api", frame.candidates[0]!)).toBeNull();
   expect(app.items("roses", "dates")).toEqual([]);
   // Whoever only borrows it cannot change it for the others, but can leave it out.

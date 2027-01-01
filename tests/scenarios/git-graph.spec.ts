@@ -568,7 +568,7 @@ test("the details keep their width in every project and after a restart, and the
   });
 
   await test.step("the name and the tabs stay in place on every tab", async () => {
-    const places = () => page.locator(".project-page").locator("h1, nav button").evaluateAll((elements) => elements.map((element) => { const { x, y, width } = element.getBoundingClientRect(); return [x, y, width]; }));
+    const places = () => page.locator(".project-page").locator("h1, .project-bar nav button").evaluateAll((elements) => elements.map((element) => { const { x, y, width } = element.getBoundingClientRect(); return [x, y, width]; }));
     for (const size of [1440, 1000, 760]) {
       await resize(octave, size, 600);
       await tab(page, "Git").click();
@@ -581,7 +581,7 @@ test("the details keep their width in every project and after a restart, and the
       }
       for (const name of ["Settings", "Knowledge", "History"]) {
         await tab(page, name).click();
-        await page.locator(".project-content, .history-list").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        await page.locator(".project-content, .history-list, .topic-detail").evaluate((element) => element.scrollTo(0, element.scrollHeight));
         expectNear(await places(), expected);
         await octave.screenshot(`git-12-${name.toLowerCase()}-${size}`);
       }

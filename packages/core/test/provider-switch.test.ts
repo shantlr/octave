@@ -233,7 +233,11 @@ test("decisions that do not fit stop the switch and lose nothing", () => {
 
   // The old session still works, and so does the same submission once the decisions fit.
   submit("claude-code", "same", "Still here");
-  expect(last().run).toMatchObject({ prompt: "Still here", session: { providerSessionId: "claude-1" } });
+  expect(last().run).toMatchObject({ session: { providerSessionId: "claude-1" } });
+  // It hears of both, because knowledge has a larger limit than a handoff.
+  expect(last().run.prompt).toContain("a".repeat(7000));
+  expect(last().run.prompt).toContain("b".repeat(7000));
+  expect(last().run.prompt).toMatch(/\n\nStill here$/);
   finish("completed", null, "Yes");
   decide("d2", "Short");
   expect(submit("codex", "two")).toMatchObject({ status: "accepted", duplicate: false });

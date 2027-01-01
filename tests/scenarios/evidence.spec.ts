@@ -60,11 +60,11 @@ test("the Knowledge pane follows a quick fix from its commit to a merge and its 
   await test.step("another discussion knows that it is not merged, and only Git can change that", async () => {
     await octave.row("Octave", "Agent diagnostics").click();
     await button(octave, "Memory").click();
-    await octave.message.fill("Which currency do we have?");
+    await octave.message.fill("Was the currency merged?");
     await expect(status(octave)).toContainText("it has commits that main does not have, so Octave knows of no merge.");
-    await expect(status(octave)).toContainText("On record · Octave");
-    await status(octave).getByRole("button", { name: "Actions for Add a currency" }).click();
-    await expect(button(octave, "Exclude here")).toBeVisible();
+    await expect(pane(octave).getByRole("region", { name: "Earlier work" })).toContainText("Implementation of the quick fix");
+    await status(octave).getByRole("button", { name: /^Actions for/ }).click();
+    await expect(button(octave, "Leave out here")).toBeVisible();
     await expect(page.getByRole("button", { name: /^(Correct for|Undo last change)/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await octave.screenshot("evidence-01-not-merged");
@@ -73,9 +73,10 @@ test("the Knowledge pane follows a quick fix from its commit to a merge and its 
   const branch = git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/octave").trim();
   await test.step("a merge in a terminal, and its revert", async () => {
     git(root, "merge", "--quiet", "--no-ff", "--no-edit", branch);
-    await octave.message.fill("Which currency do we have now?");
+    await octave.message.fill("Was the currency merged by now?");
     await expect.poll(async () => { await octave.message.press("End"); await octave.message.pressSequentially("?"); return status(octave).innerText(); }, { intervals: [1000] }).toContain("it is merged into main. Git shows commit");
-    await status(octave).getByRole("button", { name: "Source", exact: true }).click();
+    await status(octave).getByRole("button", { name: /^Actions for/ }).click();
+    await button(octave, "Show where it comes from").click();
     await expect(status(octave)).toContainText(/Git: \w{7} is in main at \w{7}/);
     await octave.screenshot("evidence-02-merged");
     git(root, "revert", "--no-edit", "-m1", "HEAD");
@@ -90,7 +91,9 @@ test("the Knowledge pane follows a quick fix from its commit to a merge and its 
     await button(octave, "Drop this work").click();
     await expect(octave.row("Octave", "Add a currency").filter({ hasText: "Dropped" })).toHaveCount(1);
     await octave.row("Octave", "Agent diagnostics").click();
-    await button(octave, "Related history").click();
+    // A question about it would bring its outcome along.
+    await octave.message.fill("Go on");
+    await button(octave, "Not sent").click();
     await expect(status(octave)).toContainText("Dropped");
     await octave.screenshot("evidence-05-dropped");
     // Without open work, the sessions of a discussion fold away.

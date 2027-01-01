@@ -2,6 +2,8 @@
 
 A message now brings knowledge that has to do with it, or none. A remembered choice says what was chosen. A problem ends when the person says so.
 
+[Rules and topics](Memory-topics-results.md) has replaced how decisions, rules and problems are chosen. What is below about words still holds for the outcomes of earlier work.
+
 ## What goes along with a message
 
 Octave still asks no model for this. It reads what a message is about (`packages/core/src/memory/recall/terms.ts`) and compares that with the records (`select.ts`).

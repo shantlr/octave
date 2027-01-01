@@ -85,6 +85,8 @@ export interface Notice {
   isProblem: boolean;
   /** `revision` is the one that the change made, if it made one. */
   undo?: { id: string; edit: KnowledgeEdit; revision: number | undefined } | undefined;
+  /** What was asked for in full. */
+  requested?: string[];
 }
 
 /** Changes knowledge, and says what happened. */
@@ -105,7 +107,24 @@ export function useEdits({ discussionId, preview, projects, reload }: { discussi
     setNotice({ text, isProblem: false, undo: undo && { id: item.id, edit: undo, revision: edit.action === "correct" ? revision + 1 : undefined } });
     return true;
   };
+  const request = async (ids: string[], isWanted: boolean) => {
+    setIsSaving(true);
+    const result = await window.octave.memory.request(discussionId, ids, isWanted).catch(() => undefined);
+    setIsSaving(false);
+    reload();
+    if (result?.status !== "accepted") return setNotice({ text: "The change was not saved. Try again.", isProblem: true });
+    const one = ids.length === 1;
+    setNotice(isWanted ? { text: `${one ? "This goes" : "These go"} out in full with your message.`, isProblem: false, requested: ids } : { text: "Only the title goes out.", isProblem: false });
+  };
   /** The item as the change left it. Once it has changed again, an undo would take back that instead. */
-  const undone = notice?.undo && [...(preview?.used ?? []), ...(preview?.related ?? [])].map(({ item }) => item).concat(preview?.excluded ?? []).find(({ id, revision }) => id === notice.undo!.id && revision === (notice.undo!.revision ?? revision));
-  return { notice, isSaving, save, undo: undone && notice?.undo ? () => save(undone, notice.undo!.edit) : undefined };
+  const undone = notice?.undo && [...(preview?.used ?? []), ...(preview?.related ?? [])].map(({ item }) => item).concat(preview?.excluded ?? [], preview?.topics.flatMap(({ more }) => more.flatMap(({ items }) => items)) ?? []).find(({ id, revision }) => id === notice.undo!.id && revision === (notice.undo!.revision ?? revision));
+  const asked = notice?.requested;
+  return {
+    notice,
+    dismiss: () => setNotice(undefined),
+    isSaving,
+    save,
+    request,
+    undo: undone && notice?.undo ? () => save(undone, notice.undo!.edit) : asked ? () => request(asked, false) : undefined,
+  };
 }

@@ -117,24 +117,24 @@ const twoQuestions = "Give only the current sidebar decisions, one short line ea
 async function converse() {
   await page.getByRole("button", { name: /^Agent diagnostics/ }).first().click();
   await chooseAgent(claude);
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("button", { name: "Memory", exact: true }).click();
 
   const first = await send("first message", claude, "Sample parcel label: marigold. I want to redesign the sidebar with History and the order of discussions. What is already settled for that? One short line for each point. Do not use any tool.");
   checkAnswer("Claude Code knows what was settled", /history/i.test(first) && /below|reachable/i.test(first) && /stable/i.test(first));
   checkAnswer("a mere proposal and a dropped idea are not presented as settled", !/by activity|needs you/i.test(first));
-  await entry(/^Keep History reachable/).getByText("The agent has it").waitFor();
+  await pane().getByRole("region", { name: "From this discussion" }).getByText("already sent").waitFor();
   await shoot("live-memory-1-first");
 
   await act(/^Keep History reachable/, /^Correct for/);
   await pane().getByRole("textbox", { name: "Correction" }).fill("History goes above the main navigation.");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await entry(/^History goes above/).getByText("Changed, goes with your message").waitFor();
+  await entry(/^History goes above/).getByText("Changed, sent again").waitFor();
   const corrected = await send("after a correction", claude, twoQuestions);
   checkAnswer("Claude Code follows the correction", /above/i.test(corrected) && !/below/i.test(corrected));
   checkAnswer("and still knows the rest", /stable/i.test(corrected));
   check("no fresh session was needed", renewals() === 0);
 
-  await act(/^Discussions keep/, "Exclude here");
+  await act(/^Discussions keep/, "Leave out here");
   await pane().getByText(/starts it fresh/).waitFor();
   await shoot("live-memory-2-excluded");
   const excluded = await send("after an exclusion", claude, twoQuestions);
@@ -146,7 +146,9 @@ async function converse() {
   const switched = await send("after a switch", codex, twoQuestions);
   checkAnswer("Codex knows the correction and not the excluded point", /above/i.test(switched) && /unknown/i.test(switched) && !/stable/i.test(switched));
 
+  await page.getByRole("button", { name: "Not sent", exact: true }).click();
   await act(/^Discussions keep/, "Use here again");
+  await page.getByRole("button", { name: "For the next reply", exact: true }).click();
   const included = await send("after taking the exclusion back", codex, twoQuestions);
   checkAnswer("Codex hears of it now", /stable/i.test(included) && /above/i.test(included));
   check("no other fresh session was needed", renewals() === 1);
@@ -160,23 +162,24 @@ async function converse() {
   // It has a choice of the agent as well.
   await page.getByRole("dialog", { name: "New discussion" }).waitFor({ state: "detached" });
   await chooseAgent(claude);
-  await page.getByRole("button", { name: "Knowledge", exact: true }).click();
+  await page.getByRole("button", { name: "Memory", exact: true }).click();
   // Nothing is written yet, so only what holds everywhere is there.
+  await pane().getByRole("button", { name: /^Rules/ }).click();
   await entry(/^Cmd\+Enter submits/).waitFor();
   const created = (await workspace()).discussions.find(({ id }) => !before.includes(id))!.id;
   await page.evaluate(async (discussionId) => {
     const { octave } = globalThis as unknown as Global;
     await octave.saveDecision({ id: "live-exports", discussionId, sourceEntryId: null, text: "Exports are plain text.", rationale: "", status: "active" });
   }, created);
-  await entry(/^Exports are plain text/).getByText("Goes with the decisions").waitFor();
+  await entry(/^Exports are plain text/).waitFor();
   const colors = "warm grey beside deep violet with pale cream borders soft amber highlights muted teal icons light coral badges dark navy headings faint silver lines bright white cards dusty rose tabs olive tags slate footers indigo links";
-  const quoted = await send("a question below a long quote", claude, `> ${colors}\n\nForget the colors. Which open problem do we have with agents that wait for an answer? One short sentence. Do not use any tool.`);
+  const quoted = await send("a question below a long quote", claude, `> ${colors}\n\nForget the colors. Which open problem do we have with blocked work? One short sentence. Do not use any tool.`);
   checkAnswer("Claude Code got the open problem", /see|notice|know|visib|aware|unclear/i.test(quoted) && !/unknown/i.test(quoted));
 
   await act(/^Exports are plain text/, /^Correct for/);
   await pane().getByRole("textbox", { name: "Correction" }).fill("Exports are Markdown.");
   await page.keyboard.press("ControlOrMeta+Enter");
-  await entry(/^Exports are Markdown/).getByText("Changed, goes with your message").waitFor();
+  await entry(/^Exports are Markdown/).getByText("Changed, sent again").waitFor();
   const changed = await send("after a handed over decision changed", claude, "Which format do exports have now? One short sentence, without past decisions, sources or explanations. Do not use any tool.");
   const history = await send("previous conversation", claude, "Find the sample parcel label in earlier conversations. Use search_sessions and read_session. Use inspect_run on the matching run. Give the label, run status, and a Markdown link to the discussion.");
   checkAnswer("Claude found and cited the other discussion", /marigold/i.test(history) && /completed/i.test(history) && history.includes("#session-discussion-octave-diagnostics"));

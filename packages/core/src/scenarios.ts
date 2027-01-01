@@ -113,10 +113,44 @@ function knownProject(): Scenario {
   };
 }
 
+/** What earlier discussions settled about a project, with one topic that is too big to go along whole. Everything in it is invented. */
+function knownTopics(): Scenario {
+  const { projects, discussions, ...rest } = workspace([...shortReply]);
+  const earlier = (id: string, title: string) => ({ id, title, isTitleProvisional: false, homeProjectId: fixtureIds.octave, linkedProjectIds: [], closedAt: "2026-01-20T10:00:00.000Z", agent: null });
+  const record = (id: string, from: string, topic: string, text: string, excerpt: string, more: Partial<SampleKnowledge> = {}): SampleKnowledge => ({ ...settled, id, scope: inOctave, topic, text, source: said(excerpt, from), ...more });
+  const rule = { kind: "preference", isLasting: true } as const;
+  return {
+    ...rest,
+    projects,
+    discussions: [...discussions, earlier("discussion-exports", "Export of diagnostics"), earlier("discussion-faster", "Faster exports"), earlier("discussion-print", "Print view")],
+    knowledge: [
+      record("r-keys", "discussion-print", "Keyboard", "Every action has a key.", "pls give everything a key", rule),
+      record("r-light", "discussion-exports", "Colors", "Never tell states apart by color alone.", "some of us cannot see that red", rule),
+      { ...record("r-units", fixtureIds.checkout, "Units", "Write sizes in megabytes.", "MB everywhere", rule), scope: { kind: "personal" } },
+      record("d-layout", fixtureIds.diagnostics, "Log list", "The log list shows the newest line first.", "newest on top"),
+      record("d-width", fixtureIds.diagnostics, "Log list", "Long log lines wrap and never scroll sideways.", "wrap them"),
+      record("e-name", "discussion-exports", "Export", "An export is named after the discussion and the day.", "name + day is fine"),
+      record("e-retry", "discussion-exports", "Export", "An export that was cut off goes on from the last finished file after a restart.", "dont start over"),
+      record("e-folder", "discussion-exports", "Export", "Exports go to the folder that was chosen last.", "same folder as before"),
+      record("e-order", "discussion-exports", "Export", "The files of an export keep the order of the discussions.", "keep the order"),
+      record("e-cancel", "discussion-exports", "Export", "Cancelling asks first when more than half is done.", "ask me if its nearly done"),
+      record("e-progress", "discussion-faster", "Export", "The progress counts files and not bytes.", "count files"),
+      record("e-parallel", "discussion-faster", "Export", "Four files are written at the same time.", "4 at once is ok"),
+      record("e-quiet", "discussion-faster", "Export", "A finished export shows no message when the window is in front.", "no popup pls"),
+      record("e-slow", "discussion-faster", "Export", "The first file of an export takes several seconds.", "first one is really slow", { kind: "problem" }),
+      record("p-margin", "discussion-print", "Print view", "Pages have a margin of two centimeters.", "2cm"),
+      record("p-links", "discussion-print", "Print view", "Printed links show their address behind the text.", "show the address too"),
+      record("p-cut", "discussion-print", "Print view", "Long code lines are cut off on paper.", "code is cut off when i print", { kind: "problem" }),
+      record("p-idea", "discussion-print", "Print view", "Print two pages on one sheet.", "maybe 2 per sheet?", { state: "tentative" }),
+    ],
+  };
+}
+
 export const scenarios: Record<ScenarioName, Scenario> = {
   empty: { projects: [], discussions: [], script: (run) => [...(designReply(run.prompt) ?? shortReply)] },
   "busy-workspace": workspace([...checkoutReply, permission]),
   "project-knowledge": knownProject(),
+  "knowledge-topics": knownTopics(),
   /** 250 finished entries, then a live request in the same discussion. */
   "long-history": { ...workspace([...checkoutReply, permission]), history: { discussionId: fixtureIds.checkout, turns: 125 } },
   "interrupted-agent": workspace([...checkoutReply, permission, { type: "disconnected" }]),

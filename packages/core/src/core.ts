@@ -80,6 +80,7 @@ import { runIdFor } from "./ids.ts";
 import type { MemoryPort } from "./memory/contract.ts";
 import { Capture, type MemoryOptions } from "./memory/capture/capture.ts";
 import { Lifecycle, type MergeClaim } from "./memory/lifecycle/lifecycle.ts";
+import { ProjectKnowledgePage } from "./memory/project-knowledge.ts";
 import { Recall, StaleKnowledge, type Context } from "./memory/recall/recall.ts";
 import { bundledRates, updateRates } from "./pricing/litellm.ts";
 import { pickRates, type RateSnapshot } from "./pricing/rates.ts";
@@ -195,6 +196,7 @@ export class Core {
   /** For whoever answers a command about the memory. An edit here is a change like any other, so every window hears of it. */
   readonly knowledge: MemoryPort;
   readonly #recall: Recall;
+  readonly #projectKnowledge: ProjectKnowledgePage;
   readonly #squashMessages: SquashMessages;
   readonly #completions: Completions;
   readonly #features: FeatureBranches;
@@ -249,6 +251,7 @@ export class Core {
       introductionFor: (discussionId) => this.#implementations.introductionFor(discussionId),
       noteFor: (...message) => this.#memory.previewNote(...message),
     });
+    this.#projectKnowledge = new ProjectKnowledgePage({ store: this.#store, change: (work) => this.#change(work) });
     this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
     this.#designs = new Designs({ store: this.#store, projectsFolder: options.projectsFolder, accept: (work) => this.#accept(work) });
     this.#turns = new Turns({
@@ -767,7 +770,10 @@ export class Core {
         this.#memory.saveSettings(command.settings);
         return { status: "accepted" };
       case "memory.project":
-        return this.#store.memory.project(command.projectId);
+      case "memory.project-source":
+      case "memory.project-edit":
+      case "memory.add-rule":
+        return this.#projectKnowledge.handle(command);
       case "memory.usage":
         return this.#memory.usage();
       case "memory.preview":
@@ -776,6 +782,7 @@ export class Core {
       case "memory.source":
       case "memory.edit":
       case "memory.past":
+      case "memory.request":
       case "memory.replies":
         return this.#recall.handle(command);
       case "implementation.experiment":

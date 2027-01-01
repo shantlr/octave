@@ -2,11 +2,12 @@ import type { Entry } from "@octave/contracts";
 import { findEvidence, isSameText, overlaps, validateDecisionReport, type DecisionEvidence, type DecisionRejection, type KnownDecision, type UserMessageDelivery } from "../../decision-evidence.ts";
 import type { Store } from "../../store.ts";
 import type { MemoryScope } from "../contract.ts";
+import { groupOf } from "../groups.ts";
 import { refOf } from "../recall/render.ts";
 import { withOwnWords, type Delivery, type Ledger } from "./ledger.ts";
 import { parseProposal, remarkRefs, type Proposal } from "./proposal.ts";
 import type { KnownItem, MemoryStore } from "./store.ts";
-import { addsNothing, clearMatch, findPointer, holdsInGeneral, isBareChoice, labelsIn, mentions, namesPartOf, plain, restsOn, saysSolved, sharesWords, wordsOf } from "./words.ts";
+import { addsNothing, clearMatch, findPointer, holdsInGeneral, isBareChoice, isForProject, isPassing, labelsIn, mentions, namesPartOf, plain, restsOn, saysSolved, saysTheSame, sharesWords, wordsOf } from "./words.ts";
 
 export type Outcome =
   | "saved"
@@ -153,6 +154,7 @@ export class Checker {
     const isUnclear = isChoice(proposal) && (findPointer(statement, labels) !== undefined || (isPointing && !isBacked));
     if (words.length >= 5 && this.#wasSaidByAgent(replies(), messageId, words)) return "agent-words";
 
+    const isLasting = proposal.lasting && isChoice(proposal) && !isUnclear && proposal.reach !== "discussion" && !isPassing(evidence.excerpt);
     const known = this.#memory.known(discussionId);
     const state = isUnclear ? "tentative" : stateOf[proposal.status];
     const isAbout = (item: KnownItem) => item.places.some((place) => overlaps(place, evidence)) || (item.decisionId !== undefined && item.sourceEntryId === messageId);
@@ -169,7 +171,8 @@ export class Checker {
     const vague = isUnclear || repeated.some((item) => isSameText(item.text, statement)) ? undefined : repeated.find((item) => item.state === "tentative" && item.kind === kind && item.touchedAt === null && findPointer(item.text, labels) !== undefined);
     const same = vague ?? repeated[0];
     // The same words later, and now they are settled, or are not any more.
-    const isNewState = vague !== undefined || (same !== undefined && same.state !== state && same.kind === kind && positionOf(same) < position && !isAbout(same));
+    const isNewRule = same !== undefined && isLasting && same.state === state && same.place === undefined && same.decisionId === undefined && !isRule(same) && positionOf(same) < position && !isAbout(same);
+    const isNewState = isNewRule || vague !== undefined || (same !== undefined && same.state !== state && same.kind === kind && positionOf(same) < position && !isAbout(same));
     if (same && !isNewState) return "duplicate";
     if (known.some((item) => isTouched(item) && isRelated(item))) return "before-edit";
 
@@ -183,10 +186,15 @@ export class Checker {
       if (verdict!.status === "rejected") return verdict!.reason;
     }
 
-    const { scope, topic } = this.#place(discussionId, proposal, evidence, message);
+    const placed = this.#place(discussionId, proposal, evidence, message, isLasting);
     const current = known.filter((item) => !hasEnded(item));
-    const target = proposal.corrects === null ? (isNewState ? same : undefined) : findTarget(proposal, current.filter((item) => item !== vague)) ?? vague;
+    // A rule that is said again in other words is still one rule, also when the agent does not notice.
+    const restated = isLasting ? current.findLast((item) => isRule(item) && item.state === "active" && saysTheSame(item.text, statement)) : undefined;
+    const target = (proposal.corrects === null ? (isNewState ? same : undefined) : (findTarget(proposal, current.filter((item) => item !== vague)) ?? vague)) ?? restated;
     if (!target && proposal.corrects !== null && current.some((item) => sharesWords(`${item.topic} ${item.text}`, `${proposal.topic} ${statement}`))) return "unknown-target";
+    // It goes on for everyone who has it, unless the person speaks of this project.
+    const isWider = target !== undefined && isLasting && isRule(target) && width[placed.scope.kind] < width[target.scope.kind] && !isForProject(evidence.excerpt) && !this.#memory.namesWork(statement, target.scope.kind === "shared" ? target.scope.projectIds : []);
+    const { scope, topic } = isWider ? target : placed;
     let isReplacing = false;
     if (target) {
       if (target.decisionId !== undefined || isTouched(target)) return "manual-decision";
@@ -195,11 +203,13 @@ export class Checker {
       const isException = width[scope.kind] < width[target.scope.kind];
       // A problem stays open while its solution is only decided.
       const isPlan = target.kind === "problem" && kind !== "problem";
-      isReplacing = !isException && !isPlan && !this.#isNeededElsewhere(discussionId, target, scope) && !(target.state === "active" && (state === "tentative" || state === "deferred"));
+      // What one feature does ends no rule for all of them. Only giving the rule up does, or another rule.
+      const isOneCase = isRule(target) && state === "active" && !isLasting && scope.kind !== "personal";
+      isReplacing = !isException && !isPlan && !isOneCase && !this.#isNeededElsewhere(discussionId, target, scope) && !(target.state === "active" && (state === "tentative" || state === "deferred"));
     }
     // Reported late. The newer one was said with this one in mind, so this can only wait beside it.
     const isOvertaken = state === "active" && current.some((item) => item.id !== target?.id && item.state === "active" && item.kind === kind && plain(item.topic) === plain(topic) && positionOf(item) > position);
-    const { id } = this.#memory.add({ scope, topic, kind, state: isOvertaken ? "tentative" : state, text: statement, evidence, position, replaces: current.filter((item) => item === vague || (isReplacing && item === target)) });
+    const { id } = this.#memory.add({ scope, topic, kind, state: isOvertaken ? "tentative" : state, text: statement, isLasting, evidence, position, replaces: current.filter((item) => item === vague || (isReplacing && item === target)) });
     own.add(id);
     return isUnclear ? "unclear" : isReplacing ? "replaced" : "saved";
   }
@@ -231,7 +241,7 @@ export class Checker {
    * Who may see it. An agent only suggests how far it reaches, and whatever is in doubt stays in the project. Where an agent
    * implements something, a message is mostly about that change, so there it stays in the discussion.
    */
-  #place(discussionId: string, { reach, kind, status, topic, statement, sharedWith }: Proposal, { excerpt, start, end }: DecisionEvidence, words: string): { scope: MemoryScope; topic: string } {
+  #place(discussionId: string, { reach, kind, status, topic, statement, sharedWith }: Proposal, { excerpt, start, end }: DecisionEvidence, words: string, isLasting: boolean): { scope: MemoryScope; topic: string } {
     const home = this.#store.findDiscussion(discussionId)!.homeProjectId;
     if (reach === "discussion") return { scope: { kind: "discussion", discussionId }, topic };
     const isLocal = this.#store.implementations.findByDiscussion(discussionId) !== undefined && !holdsInGeneral(words, { start, end }, reach === "personal");
@@ -245,7 +255,7 @@ export class Checker {
       const projectIds = [...new Set([home, ...named.flat().map(({ id }) => id)])];
       if (isClear && projectIds.length > 1 && addsNothing(statement, excerpt) && !this.#memory.namesWork(statement, projectIds)) return { scope: { kind: "shared", projectIds }, topic: safeTopic };
     }
-    return { scope: isLocal ? { kind: "discussion", discussionId } : { kind: "project", projectId: home }, topic };
+    return { scope: isLocal && !isLasting ? { kind: "discussion", discussionId } : { kind: "project", projectId: home }, topic };
   }
 
   /** A shared statement also holds for others. Only its own project can end it, and only with something that reaches all of them. */
@@ -272,6 +282,9 @@ const findTarget = ({ corrects, topic }: Proposal, items: readonly KnownItem[]) 
 
 /** Whether it says what holds from now on. */
 const isChoice = ({ kind, status }: Proposal) => status === "settled" && (kind === "decision" || kind === "preference");
+
+/** Whether it holds for all work, wherever that stands. */
+const isRule = (item: KnownItem) => groupOf(item, () => undefined) === "rule";
 
 const hasEnded = ({ state }: KnownItem) => state === "withdrawn" || state === "superseded" || state === "resolved";
 

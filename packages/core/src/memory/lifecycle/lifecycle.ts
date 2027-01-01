@@ -5,6 +5,7 @@ import { toView, type StoredImplementation } from "../../implementations/store.t
 import type { Store } from "../../store.ts";
 import { standingOf, unmergedIn, type LifecycleEvent, type Merge } from "./events.ts";
 import { contains, countCommits, findEffect, isShallow, readBranches, wasAt } from "./git-evidence.ts";
+import { briefsOf } from "./progress.ts";
 import { describeBrief, describeWork, listEvidence, topicOf } from "./words.ts";
 
 interface Host {
@@ -154,11 +155,12 @@ export class Lifecycle {
       const { merges, seen } = standingOf(this.#host.store.lifecycle.events(implementationId));
       const isKnown = merges.some((merge) => merge.source === source && merge.targetRef === targetRef) || seen.some(({ tip, targetRef: ref }) => tip === source && ref === targetRef);
       const { repositoryPath } = implementation;
-      if (!isKnown && !(await isShallow(repositoryPath)) && !(await contains(repositoryPath, target, source))) {
+      const isWhole = !(await isShallow(repositoryPath));
+      if (!isKnown && isWhole && !(await contains(repositoryPath, target, source))) {
         const commits = await countCommits(repositoryPath, target, source);
         this.#save(implementation, [{ kind: "ahead", detail: { tip: source, targetRef, target, commits } }]);
       }
-      await this.#lookAt(implementation, await readBranches(repositoryPath));
+      await this.#lookAt(implementation, await readBranches(repositoryPath), isWhole);
     });
   }
 
@@ -170,7 +172,9 @@ export class Lifecycle {
       for (const [path, group] of Map.groupBy(works, ({ repositoryPath }) => repositoryPath)) {
         try {
           const branches = await readBranches(path);
-          for (const implementation of group) await this.#lookAt(implementation, branches);
+          // One answer for all of them, because each question starts a process.
+          const isWhole = !(await isShallow(path));
+          for (const implementation of group) await this.#lookAt(implementation, branches, isWhole);
         } catch {
           // The repository was moved or cannot be read. That says nothing about the work, so everything stays as it was.
           if (!this.#isClosed) record("lifecycle.look-failed");
@@ -206,7 +210,8 @@ export class Lifecycle {
     return next;
   }
 
-  async #lookAt(implementation: StoredImplementation, branches: ReadonlyMap<string, string>) {
+  /** `isWhole`: the history of the repository is complete, so what is missing there is really missing. */
+  async #lookAt(implementation: StoredImplementation, branches: ReadonlyMap<string, string>, isWhole: boolean) {
     const { id, branch, base, baseRef, completion, repositoryPath: repository } = implementation;
     const events = this.#host.store.lifecycle.events(id);
     const squash = completion?.status === "merged" && completion.kind === "squash" ? completion : undefined;
@@ -214,7 +219,6 @@ export class Lifecycle {
     const tip = branches.get(`refs/heads/${branch}`);
     const watched = new Set([...standing.merges, ...standing.seen].map(({ targetRef }) => targetRef));
     const targets = watched.size > 0 ? [...watched] : [baseRef];
-    const isWhole = !(await isShallow(repository));
     const subject = JSON.stringify([tip, targets.map((ref) => [ref, branches.get(ref)]), isWhole, events.length]);
     if (this.#looked.get(id) === subject) return;
 
@@ -334,15 +338,18 @@ export class Lifecycle {
     void this.confirmMerge({ implementationId: id, source: kind === "squash" ? result : source, targetRef, target });
   }
 
-  /** The latest approval of a discussion counts. Work that started from an earlier one keeps that one. */
+  /** The latest approval of each brief counts. Another brief of the same discussion leaves it alone, and work that started from an earlier approval keeps that one. */
   #followBriefs(discussionId: string) {
     const { store } = this.#host;
     const { homeProjectId: projectId } = store.findDiscussion(discussionId)!;
-    const revisions = store.lifecycle.approvals(discussionId);
-    for (const { id, title, number, approvedAt } of revisions.toReversed()) {
-      store.lifecycle.addApproval(id, approvedAt);
-      const excerpt = `${approvedAt.slice(0, 16).replace("T", " ")} UTC · “${topicOf(title)}” approved as Ready ${number}`;
-      store.memory.observe({ revisionId: id }, { projectId, discussionId, topic: topicOf(title), state: number === revisions.length ? "active" : "superseded", text: describeBrief({ title, number }), excerpt, replacedBy: revisions[number] });
+    for (const brief of briefsOf(store.lifecycle.approvals(discussionId), store.lifecycle.plan(discussionId)?.originals)) {
+      // The newest first, because an older one names what took its place.
+      for (const [index, { id, title, number, approvedAt }] of [...brief.entries()].toReversed()) {
+        store.lifecycle.addApproval(id, approvedAt);
+        const excerpt = `${approvedAt.slice(0, 16).replace("T", " ")} UTC · “${topicOf(title)}” approved as Ready ${number}`;
+        const next = brief[index + 1];
+        store.memory.observe({ revisionId: id }, { projectId, discussionId, topic: topicOf(title), state: next ? "superseded" : "active", text: describeBrief({ title, number }), excerpt, replacedBy: next });
+      }
     }
   }
 

@@ -27,6 +27,9 @@ const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis a
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
 const pane = (octave: Instance) => octave.page.getByRole("complementary", { name: "Knowledge" });
 const entry = (octave: Instance, text: string | RegExp) => pane(octave).getByRole("listitem", { name: text });
+const part = (octave: Instance, name: string) => pane(octave).getByRole("region", { name, exact: true });
+/** The rules are folded away, because every session has them. */
+const openRules = (octave: Instance) => part(octave, "Rules").getByRole("button", { name: /^Rules/ }).click();
 const act = async (octave: Instance, text: string | RegExp, action: string | RegExp) => {
   await entry(octave, text).getByRole("button", { name: /^Actions for/ }).click();
   await octave.page.getByRole("button", { name: action }).filter({ visible: true }).click();
@@ -71,30 +74,32 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
   const octave = await lab.open("recall", { agents: agents.access, scenario });
   await prepare(octave);
   await button(octave, "Memory").click();
-  await octave.message.fill("Redesign the sidebar with History and the order of bookings");
+  await octave.message.fill("Redesign the sidebar with History and the order of the bookings API");
 
   let shown = { before: "", after: "" };
   await test.step("the preview has what applies, and what was dropped stands apart", async () => {
-    await expect(entry(octave, /^Keep History reachable/)).toContainText("Goes with your message");
+    await expect(part(octave, "From this discussion")).toContainText("Keep History reachable");
+    await expect(part(octave, "From this discussion")).not.toContainText("already sent");
+    await expect(part(octave, "Bookings API")).toContainText("Sent because your message names this topic.");
     await expect(entry(octave, /^Sort discussions/)).toHaveCount(0);
     await pane(octave).getByText(/^Exact text/).click();
-    const part = async (name: string) => (await pane(octave).getByLabel(name).textContent())!;
-    shown = { before: await part("Before your message"), after: await part("After your message") };
+    const text = async (name: string) => (await pane(octave).getByLabel(name).textContent())!;
+    shown = { before: await text("Before your message"), after: await text("After your message") };
     await octave.screenshot("memory-01-next");
-    await button(octave, "Related history").click();
-    await expect(entry(octave, /^Sort discussions/)).toContainText("Only proposed");
+    await button(octave, "Not sent").click();
+    await expect(entry(octave, /^Sort discussions/)).toContainText("Only an idea so far");
     await expect(entry(octave, /^Show a panel/)).toContainText("Dropped");
     await octave.screenshot("memory-02-related");
     await button(octave, "For the next reply").click();
     await expect(pane(octave)).not.toContainText(/PRIVATE|eginald/);
-    await expect(entry(octave, /^A booking without/).getByRole("button", { name: "Source" })).toHaveCount(0);
+    await expect(entry(octave, /^A booking without/).getByRole("button", { name: "Show your words" })).toHaveCount(0);
   });
 
   await test.step("the first message carries exactly that", async () => {
-    const { prompt } = await throughClaude(octave, agents, "Redesign the sidebar with History and the order of bookings", "Here is a plan");
-    expect(withoutContext(prompt)).toBe(`${shown.before}Redesign the sidebar with History and the order of bookings${shown.after}`);
+    const { prompt } = await throughClaude(octave, agents, "Redesign the sidebar with History and the order of the bookings API", "Here is a plan");
+    expect(withoutContext(prompt)).toBe(`${shown.before}Redesign the sidebar with History and the order of the bookings API${shown.after}`);
     expect(prompt).not.toMatch(/PRIVATE|eginald|by activity|Needs you|project-/);
-    await expect(entry(octave, /^Keep History reachable/)).toContainText("The agent has it");
+    await expect(part(octave, "From this discussion")).toContainText("already sent");
   });
 
   await test.step("a correction says where it holds, saves with the usual keys and sends no message", async () => {
@@ -106,7 +111,7 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
     await octave.screenshot("memory-03-correct");
     await field.press("ControlOrMeta+Enter");
     await expect(pane(octave).getByRole("status")).toContainText("Corrected for Octave.");
-    await expect(entry(octave, /^History is less prominent/)).toContainText("Changed, goes with your message");
+    await expect(entry(octave, /^History is less prominent/)).toContainText("Changed, sent again");
     expect((await workspace(octave)).runs.filter(({ discussionId }) => discussionId === fixtureIds.diagnostics)).toHaveLength(1);
     const { claude, prompt } = await throughClaude(octave, agents, "Go on", "Continuing");
     expect(claude.resumed).toBeDefined();
@@ -115,19 +120,21 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
   });
 
   await test.step("an exclusion can be taken back, and otherwise starts the agent fresh", async () => {
-    await act(octave, /^Discussions keep/, "Exclude here");
-    await expect(pane(octave).getByRole("status")).toContainText("Excluded in this discussion.");
+    await act(octave, /^Discussions keep/, "Leave out here");
+    await expect(pane(octave).getByRole("status")).toContainText("Left out of this discussion.");
     await expect(pane(octave)).toContainText("starts it fresh");
     await pane(octave).getByRole("status").getByRole("button", { name: "Undo" }).click();
     await expect(pane(octave)).not.toContainText("starts it fresh");
-    await act(octave, /^Discussions keep/, "Exclude here");
-    await expect(pane(octave).getByRole("region", { name: "Excluded here" })).toContainText("Discussions keep a stable order.");
+    await act(octave, /^Discussions keep/, "Leave out here");
+    await button(octave, "Not sent").click();
+    await expect(part(octave, "Left out here")).toContainText("Discussions keep a stable order.");
     await octave.screenshot("memory-04-excluded");
+    await button(octave, "For the next reply").click();
     const { claude, prompt } = await throughClaude(octave, agents, "Third step", "Fresh");
     expect(claude.resumed).toBeUndefined();
     expect(prompt).toContain("never gone");
     expect(prompt).not.toMatch(/stable order|Here is a plan/);
-    expect(prompt).toContain("Redesign the sidebar with History and the order of bookings");
+    expect(prompt).toContain("Redesign the sidebar with History and the order of the bookings API");
   });
 
   await test.step("another agent gets the same knowledge once", async () => {
@@ -144,18 +151,23 @@ test("the pane shows what the agent gets, and a correction, an exclusion and a s
 
   await test.step("what earlier messages brought can be looked at", async () => {
     const earlier = pane(octave).getByRole("region", { name: "Sent earlier" });
-    await earlier.getByText("Redesign the sidebar with History and the order of bookings").click();
+    await earlier.getByText("Redesign the sidebar with History and the order of the bookings API").click();
     await expect(earlier).toContainText("Changed since. This is how it reads now.");
     await expect(earlier).toContainText("One more was taken back since.");
     await expect(earlier).not.toContainText("stable order");
     await earlier.scrollIntoViewIfNeeded();
     await octave.screenshot("memory-05-earlier");
     // A change elsewhere reads it again, and must not close it.
-    await act(octave, /^Discussions keep/, "Use here again");
-    await expect(pane(octave).getByRole("region", { name: "Excluded here" })).toHaveCount(0);
+    await octave.page.evaluate(async (id) => {
+      const { memory } = (globalThis as unknown as Window).octave;
+      const loaded = await memory.preview(id, "", null);
+      if (loaded.status !== "loaded") throw new Error(loaded.reason);
+      const { version, excluded } = loaded.preview;
+      await memory.edit(id, version, { id: excluded[0]!.id, revision: excluded[0]!.revision }, { action: "include" });
+    }, fixtureIds.diagnostics);
+    await expect(entry(octave, /^Discussions keep/).first()).toBeVisible();
     await expect(earlier).toContainText("Changed since. This is how it reads now.");
     // The list is sorted again when the reply is complete, which closes an open menu.
-    await expect(entry(octave, /^History is less prominent/).first()).toContainText("The agent has it");
     // The same entry is on screen twice, and only the one that was asked for opens.
     await expect(entry(octave, /^History is less prominent/)).toHaveCount(2);
     await entry(octave, /^History is less prominent/).first().getByRole("button", { name: /^Actions for/ }).click();
@@ -177,7 +189,7 @@ test("looking at knowledge uses no agent, in any project, and a source leads to 
   await octave.message.fill("Which passenger type is missing?");
   await expect(entry(octave, /^A missing passenger type/)).toBeVisible();
   await expect(pane(octave)).toContainText("The agent is working.");
-  await entry(octave, /^A missing passenger type/).getByRole("button", { name: "Source" }).click();
+  await act(octave, /^A missing passenger type/, "Show your words");
   await expect(pane(octave).locator("blockquote")).toHaveText("Some fares depend on the passenger type.");
   await button(octave, "Go to the message").click();
   await expect.poll(() => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("source") ?? [])].map(String))).toEqual(["Some fares depend on the passenger type."]);
@@ -185,15 +197,18 @@ test("looking at knowledge uses no agent, in any project, and a source leads to 
   await octave.row("Octave", "Agent diagnostics").click();
   await expect(pane(octave)).toHaveCount(0);
   await button(octave, "Memory").click();
-  // Nothing is written yet, so only what holds everywhere goes along.
-  await expect(entry(octave, /^Cmd\+Enter submits/)).toBeVisible();
-  await expect(entry(octave, /^Keep History/)).toHaveCount(0);
-  await octave.message.fill("Where is History?");
+  // Nothing is written yet, and what was said here goes along anyway.
+  await openRules(octave);
+  await expect(entry(octave, /^Cmd\+Enter submits/)).toContainText("All projects");
   await expect(entry(octave, /^Keep History/)).toBeVisible();
+  await expect(pane(octave)).toContainText("Your message names no other topic");
+  await octave.message.fill("Which passenger types are there?");
+  await expect(pane(octave)).toContainText("Your message names no other topic");
   await expect(entry(octave, /^A missing passenger type/)).toHaveCount(0);
-  await octave.message.fill("What about blocked agents?");
-  await expect(entry(octave, /^Nobody sees which/)).toContainText("Goes with your message");
-  await button(octave, "Related history").click();
+  await octave.message.fill("Show the bookings API");
+  await expect(part(octave, "Bookings API")).toContainText("1 of 1 in full");
+  await expect(entry(octave, /^Nobody sees which/)).toContainText(/Open problem.*may be solved by now/);
+  await button(octave, "Not sent").click();
   await button(octave, "For the next reply").click();
 
   expect(await octave.controlAgent({ type: "stats" })).toEqual(before);
@@ -225,6 +240,7 @@ test("a small window and long text leave the composer free", async ({ lab }) => 
   // It would take back the newer change, and not the one that it stands beside.
   await expect(undo).toHaveCount(0);
   await expect(entry(octave, /^Keep History/)).toHaveCount(0);
+  await expect(entry(octave, /^https:/)).toBeVisible();
   for (const [width, height] of [[1340, 840], [1000, 700], [760, 480]] as const) {
     await resize(octave, width, height);
     await expect(octave.message).toBeVisible();
@@ -285,7 +301,7 @@ test("a solved problem leaves the open ones, and a choice that nobody can follow
   await say("The slow export is fixed now", { kind: "problem", status: "solved", topic: "Export", statement: "The export is fast", corrects: problem });
   expect(await say("Use the first mockup for the export", { kind: "decision", topic: "Export", statement: "Use the first mockup for the export" })).toContain("not settled");
   await octave.message.fill("How is the export?");
-  await button(octave, "Related history").click();
+  await button(octave, "Not sent").click();
   await expect(entry(octave, /^The export takes minutes/)).toContainText("Solved");
   await expect(entry(octave, /^The export takes minutes/)).not.toContainText("Open problem");
   await expect(entry(octave, /^Use the first mockup/)).toContainText("Not settled");

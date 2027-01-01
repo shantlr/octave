@@ -1,10 +1,10 @@
-import { withoutSelectedDesign, type DecisionRecord, type Discussion, type Entry, type KnowledgeItem, type KnowledgePreview, type MemoryCommand, type MemoryResults, type UsedKnowledge, type WorkspaceChange } from "@octave/contracts";
+import { withoutSelectedDesign, type DecisionRecord, type Discussion, type Entry, type KnowledgeItem, type KnowledgePreview, type MemoryCommand, type MemoryResults, type PlannedKnowledge, type UsedKnowledge, type WorkspaceChange } from "@octave/contracts";
 import { buildDiscussionHandoff, defaultHandoffLimits, messageMarker, renderDiscussionHandoff, type HandoffOverflow } from "../../discussion-handoff.ts";
 import type { Store, StoredSession } from "../../store.ts";
 import type { MemoryFrame, MemoryItem, MemoryPort, MemoryRef } from "../contract.ts";
 import { refOf } from "./render.ts";
 import { decisionOf, hasException, knowledgeLimit, selectKnowledge, type Selected, type Selection } from "./select.ts";
-import { buildQuery, subjectOf } from "./terms.ts";
+import { buildQuery, lookupOf, subjectOf } from "./terms.ts";
 import { ownWords } from "../capture/ledger.ts";
 import { titleOfLaunch } from "../../implementations/scope.ts";
 import { withhold, type Revoked } from "./withhold.ts";
@@ -37,6 +37,8 @@ export interface Context {
 
 interface Knowledge extends Selection {
   frame: MemoryFrame;
+  /** The topics come from an earlier message. */
+  isEarlier: boolean;
   /** What a new session never gets to know. */
   revokedIds: ReadonlySet<string>;
 }
@@ -69,12 +71,27 @@ export class Recall {
     const request = { message: words, title, earlier, projectName: store.projects().find(({ id }) => id === discussion.homeProjectId)?.name ?? "" };
     const joining = subjectOf({ ...request, isJoining: true });
     const query = [buildQuery(words, title), ...joining.search].join(" ");
-    const frame = store.memory.read(discussion.id, latest?.id ?? null, query);
+    const { topics, words: said, isEarlier } = lookupOf(request, store.memory.topics(discussion.id));
+    const frame = store.memory.read(discussion.id, latest?.id ?? null, query, topics.flatMap(({ spellings }) => spellings));
+    const states = store.lifecycle.progress();
+    const roots = store.memory.roots();
+    const source = {
+      ...sourceOf(frame),
+      topics,
+      words: said,
+      stateOf: (id: string) => states.get(id),
+      rootOf: (id: string) => {
+        const root = roots.get(id);
+        return root?.projectId === discussion.homeProjectId ? root : undefined;
+      },
+      homeProjectId: discussion.homeProjectId,
+      limit: knowledgeLimit,
+    };
     if (previous && !this.#mustRenew(discussion.id, previous, frame)) {
-      const selection = selectKnowledge({ ...sourceOf(frame), sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], subject: subjectOf(request), returned: new Set(frame.withheld), homeProjectId: discussion.homeProjectId, limit: knowledgeLimit });
+      const selection = selectKnowledge({ ...source, sent: sentOf(frame), decisions: this.#decisionsOf(frame), handedOver: [], subject: subjectOf(request), returned: new Set(frame.withheld), listed: new Set(frame.listed) });
       if (selection.untold.length === 0) {
         const prompt = selection.text === "" ? text : [selection.text, messageMarker, text].join("\n\n");
-        return { status: "ready", session: "continued", previous, prompt, knowledge: { ...selection, frame, revokedIds: new Set() } };
+        return { status: "ready", session: "continued", previous, prompt, knowledge: { ...selection, frame, isEarlier, revokedIds: new Set() } };
       }
     }
 
@@ -83,13 +100,11 @@ export class Recall {
     const revoked = this.#revoked(discussion.id, frame, told, records.entries);
     const { decisions, entries: allowed } = withoutRevoked(records, frame, revoked);
     const handedOver = decisions.filter(({ status }) => status === "active");
-    const required = handedOver.reduce((sum, decision) => sum + decision.text.length + decision.rationale.length, 0);
-    const room = Math.max(0, defaultHandoffLimits.characters - required);
-    const selection = selectKnowledge({ ...sourceOf(frame), sent: new Map(), decisions: records.decisions, handedOver, subject: joining, corrected: correctedIds(frame, told), homeProjectId: discussion.homeProjectId, limit: Math.min(knowledgeLimit, room) });
+    const selection = selectKnowledge({ ...source, sent: new Map(), decisions: records.decisions, handedOver, subject: joining, corrected: correctedIds(frame, told) });
     const knowledge = selection.text;
     const entries = withhold(allowed, selection.untold.map(({ id }) => ({ id, text: undefined, entryId: null, runIds: told.get(id)!.runIds, isCorrected: true })));
-    // Decisions that do not fit are reported against the whole limit. Then there is no room for knowledge either.
-    const handoff = buildDiscussionHandoff({ discussionId: discussion.id, decisions, entries, limits: { characters: defaultHandoffLimits.characters - knowledge.length } });
+    // Knowledge has a limit of its own, so a big topic never takes the place of what was said here.
+    const handoff = buildDiscussionHandoff({ discussionId: discussion.id, decisions, entries });
     if (handoff.status !== "ready") return handoff;
 
     const isWithheld = entries.length < records.entries.length;
@@ -101,13 +116,13 @@ export class Recall {
       session: previous ? "renewed" : "new",
       previous: undefined,
       prompt: [introduction, before, text].filter((part) => part !== undefined).join("\n\n"),
-      knowledge: { ...selection, frame, revokedIds: new Set(revoked.map(({ id }) => id)) },
+      knowledge: { ...selection, frame, isEarlier, revokedIds: new Set(revoked.map(({ id }) => id)) },
     };
   }
 
   /** Belongs into the change that saves the run. */
   stage({ session, knowledge }: Context, { discussionId, sessionId, runId }: { discussionId: string; sessionId: string; runId: string }) {
-    const { used, frame, text } = knowledge;
+    const { used, topics, frame, text } = knowledge;
     const refs = (items: Selected[]) => items.map(({ item: { id, revision } }) => ({ id, revision }));
     const result = this.#host.store.memory.stage({
       discussionId,
@@ -119,6 +134,7 @@ export class Recall {
       // Everything that this message tells the agent, also that something holds no longer.
       injected: refs(used.filter(({ use }) => use !== "known")),
       characters: text.length,
+      listed: topics.filter(({ titles }) => titles === "new").map(({ name }) => name),
       ...(session !== "continued" && { withheld: [...knowledge.revokedIds] }),
     });
     if (result === "stale") throw new StaleKnowledge();
@@ -144,6 +160,13 @@ export class Recall {
         });
         return outcome.result === "saved" ? { status: "accepted" } : { status: "rejected", reason: outcome.result };
       }
+      case "memory.request":
+        if (!discussion) return { status: "rejected", reason: "unknown-discussion" };
+        this.#host.change(() => {
+          port.request(discussion.id, command.ids, command.isWanted);
+          return [];
+        });
+        return { status: "accepted" };
       case "memory.replies":
         return discussion ? port.replies(discussion.id) : [];
       case "memory.past":
@@ -154,7 +177,7 @@ export class Recall {
   #preview(request: ContextRequest): MemoryResults["memory.preview"] {
     const context = this.compose(request);
     if (context.status !== "ready") return { status: "rejected", reason: "decisions-too-long", characters: context.requiredCharacters, limit: context.availableCharacters };
-    const { used, related, text, frame } = context.knowledge;
+    const { used, topics, related, text, frame, isEarlier } = context.knowledge;
     const { discussion, backendId } = request;
     const excluded = new Set(frame.excludedIds);
     return {
@@ -162,7 +185,12 @@ export class Recall {
       preview: {
         version: frame.version,
         session: context.session,
-        used: this.#describe(discussion, used),
+        used: this.#describe(discussion, used).map((entry, index): PlannedKnowledge => {
+          const { part, topic, matches } = used[index]!;
+          return { ...entry, part, ...(topic !== undefined && { topic }), ...(matches && { matches }) };
+        }),
+        topics: topics.map(({ name, total, more, titles }) => ({ name, total, isEarlier, isListed: titles === "known", more: more.map(({ title, items }) => ({ title, items: items.map((item) => this.#view(discussion.id, item)) })) })),
+        requestedIds: [...frame.requestedIds],
         related: related.map(({ item, reason }) => ({ item: this.#view(discussion.id, item), reason })),
         excluded: frame.candidates.filter(({ id, state }) => excluded.has(id) && state !== "withdrawn").map((item) => this.#view(discussion.id, item)),
         context: text,
@@ -199,15 +227,15 @@ export class Recall {
     return { status: "loaded", excerpt: source.excerpt, place: isReachable ? { discussionId: entry.discussionId, entryId: entry.id } : null };
   }
 
-  #describe({ id, homeProjectId }: Discussion, used: readonly Selected[]): UsedKnowledge[] {
+  #describe({ id, homeProjectId }: Discussion, used: readonly Pick<Selected, "item" | "use">[]): UsedKnowledge[] {
     const inForce = used.filter(({ use }) => use !== "ended").map(({ item }) => item);
     return used.map(({ item, use }) => ({ item: this.#view(id, item), use, hasException: use !== "ended" && hasException(item, inForce, homeProjectId) }));
   }
 
   /** Fields are picked one by one, so nothing else that a record carries can reach a window. */
-  #view(discussionId: string, { id, revision, scope, topic, kind, state, text, isEvidence }: MemoryItem): KnowledgeItem {
+  #view(discussionId: string, { id, revision, scope, topic, kind, state, text, isEvidence, reportedAt }: MemoryItem): KnowledgeItem {
     const shown = scope.kind === "project" ? { kind: scope.kind, projectId: scope.projectId } : { kind: scope.kind };
-    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.store.memory.source(discussionId, { id, revision }) !== null, ...(isEvidence && { isEvidence }) };
+    return { id, revision, scope: shown, topic, kind, state, text, hasSource: this.#host.store.memory.source(discussionId, { id, revision }) !== null, ...(isEvidence && { isEvidence }), ...(kind === "problem" && reportedAt !== undefined && { reportedAt }) };
   }
 
   /** Nothing can be taken out of the history that a provider keeps. The only way is a session that never had it. */
@@ -267,7 +295,7 @@ export class Recall {
   }
 }
 
-type KnowledgeCommand = Exclude<MemoryCommand, { type: "memory.save-settings" | "memory.usage" | "memory.project" }>;
+type KnowledgeCommand = Exclude<MemoryCommand, { type: "memory.save-settings" | "memory.usage" | "memory.project" | "memory.project-source" | "memory.project-edit" | "memory.add-rule" }>;
 
 interface Told {
   oldest: number;
@@ -283,7 +311,7 @@ function refsOf(selection: Selection, handedOver: readonly DecisionRecord[]) {
   return new Map([...Map.groupBy(items, (item) => decisionOf(item, handedOver)!.id)].map(([id, same]) => [id, same.map(refOf).join(", ")]));
 }
 
-const sourceOf = ({ candidates, excludedIds }: MemoryFrame) => ({ candidates, excludedIds: new Set(excludedIds) });
+const sourceOf = ({ candidates, excludedIds, family, requestedIds }: MemoryFrame) => ({ candidates, excludedIds: new Set(excludedIds), family: new Set(family), requested: new Set(requestedIds) });
 
 /** The newest version that this session is known to have. */
 function sentOf({ sent }: MemoryFrame) {

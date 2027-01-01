@@ -1,4 +1,4 @@
-import { activeThread, type WorkspaceData } from "./workspace-state.ts";
+import { activeThread, type ProjectPlace, type WorkspaceData } from "./workspace-state.ts";
 import { useProjectChanges } from "./project-changes.ts";
 import { ProjectPage } from "./project-page.tsx";
 import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
@@ -127,10 +127,10 @@ export function App() {
     return isDone;
   };
 
-  const openProject = (projectId: string, tab: "Settings" | "History" = "Settings") => {
+  const openProject = (projectId: string, tab: ProjectPlace["tab"] = "Settings", topic?: string) => {
     ideas.clearJump();
     setProblem("");
-    dispatch({ type: "project-opened", place: { projectId, tab } });
+    dispatch({ type: "project-opened", place: { projectId, tab, ...(topic !== undefined && { topic }) } });
     close();
   };
 
@@ -391,6 +391,7 @@ export function App() {
               ? { type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } }
               : { type: "handoff" })}
             knowledge={knowledge}
+            onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
             replyKnowledge={replyKnowledge}
             onOpenIdea={openIdea}
           />

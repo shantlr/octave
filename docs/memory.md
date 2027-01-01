@@ -45,7 +45,7 @@ If someone says “drop the dark header”, retire D1. Keep the underlying probl
 
 Suppose an agent says “Grid is mandatory for every screen.” Reply “Only use Grid when comparing design variants.” Octave should narrow the preference and retain the reason for the change. The next agent should pick up the correction without needing a separate settings edit.
 
-Use the existing Knowledge action to inspect the few sources used by a reply. Offer **Exclude here** for a local exception and **Correct for project** for a durable correction. A local exception should survive switching agents within that discussion. If an earlier session already received excluded text, start a clean session for a clean restart. Exclusion cannot retract content already sent.
+Use the existing Knowledge action to inspect the few sources used by a reply. Offer **Leave out here** for a local exception and **Correct for project** for a durable correction. A local exception should survive switching agents within that discussion. If an earlier session already received excluded text, start a clean session for a clean restart. Exclusion cannot retract content already sent.
 
 ## Two projects, one decision
 

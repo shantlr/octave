@@ -19,6 +19,7 @@ export interface Filters {
   runStatus?: string;
   sort?: string;
   topic?: string;
+  session?: string;
   kind?: string;
 }
 
@@ -83,13 +84,17 @@ export function sessions(db: DatabaseSync, current: string, filters: Filters) {
 }
 
 export function knowledge(db: DatabaseSync, current: string, filters: Filters) {
-  const { query, topic, kind, status, offset = 0 } = filters;
+  const { query, topic, kind, status, session, offset = 0 } = filters;
   // Even when an item is shared, its source belongs only to its home project.
   const rows = db.prepare(`
     WITH visible AS (
       SELECT m.* FROM memory_current m WHERE
         (m.scope='discussion' AND m.discussion_id IN (SELECT id FROM discussions WHERE home_project_id=${project}))
         OR EXISTS (SELECT 1 FROM memory_item_projects p WHERE p.item_id=m.id AND p.project_id=${project})
+    ), origins(id) AS (
+      SELECT id FROM discussions WHERE id=:session OR json_extract(focus,'$.mainId')=:session
+    ), family(id) AS (
+      SELECT id FROM origins UNION SELECT discussion_id FROM implementations WHERE planning_discussion_id IN (SELECT id FROM origins)
     )
     SELECT m.id,m.revision,m.text,m.topic,m.kind,m.state AS status,m.scope,
       replacement.id AS replacedBy, replacement.text AS replacement,
@@ -102,9 +107,10 @@ export function knowledge(db: DatabaseSync, current: string, filters: Filters) {
     LEFT JOIN runs r ON r.id=coalesce(e.run_id,s.reported_by_run_id) AND r.discussion_id=d.id
     WHERE (:query IS NULL OR instr(lower(m.text||' '||m.topic),lower(:query)))
       AND (:topic IS NULL OR instr(lower(m.topic),lower(:topic)))
+      AND (:session IS NULL OR (SELECT discussion_id FROM memory_sources WHERE item_id=m.id ORDER BY rowid LIMIT 1) IN (SELECT id FROM family))
       AND (:kind IS NULL OR m.kind=:kind) AND (:status IS NULL OR m.state=:status)
       AND (:start IS NULL OR dateMs>=:start) AND (:end IS NULL OR dateMs<:end)
     ORDER BY m.position DESC,m.id LIMIT 11 OFFSET :offset
-  `).all({ current, query: query ?? null, topic: topic ?? null, kind: kind ?? null, status: status ?? null, offset, ...dates(filters) });
+  `).all({ current, query: query ?? null, topic: topic ?? null, session: session ?? null, kind: kind ?? null, status: status ?? null, offset, ...dates(filters) });
   return page(rows, offset);
 }

@@ -1,6 +1,6 @@
 import type { WorkspaceData } from "./workspace-state.ts";
 import { defaultDelivery, maxTitleLength, overrideCleanup, type CleanupKind, type CleanupWait, type Project } from "@octave/contracts";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { DeliveryFields } from "./completion/delivery-fields.tsx";
 import { CleanupOverrideFields } from "./cleanup-fields.tsx";
 import { GitTab } from "./commits/git-tab.tsx";
@@ -10,6 +10,7 @@ import { ProjectOptions } from "./project-editor.tsx";
 import type { RepositoryChoice } from "./review/repositories-field.tsx";
 import { repositoryProblems } from "./review/review-text.ts";
 import { HistoryTab } from "./history/history-tab.tsx";
+import { KnowledgeTab } from "./knowledge/knowledge-tab.tsx";
 import type { ProjectPlace } from "./workspace-state.ts";
 import type { useProjectChanges } from "./project-changes.ts";
 import { Button } from "./ui/button.tsx";
@@ -32,7 +33,7 @@ export function ProjectPage(props: Props) {
   const { project, workspace, memoryVersion, place, onNavigate, onReopen, onOpen, onCommitDetailsWidth } = props;
   const edits = props.changes(project, workspace.repositories.filter(repo => repo.projectId === project.id));
   const content = useRef<HTMLElement>(null);
-  // The Git tab has its controls beside the tabs, and keeps what they do to itself.
+  // The Git and Knowledge tabs have their controls beside the tabs, and keep what they do to themselves.
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => { content.current?.scrollTo(0, 0); }, [place]);
   return (
@@ -53,9 +54,10 @@ export function ProjectPage(props: Props) {
         <GitTab projectId={project.id} repositories={workspace.repositories.filter(repo => repo.projectId === project.id)} toolbar={toolbar} detailsWidth={workspace.commitDetailsWidth} onDetailsWidth={onCommitDetailsWidth} />
       ) : place.tab === "History" ? (
         <HistoryTab project={project} workspace={workspace} coreStopped={props.disabled} onReopen={onReopen} onOpen={onOpen} />
+      ) : place.tab === "Knowledge" ? (
+        <KnowledgeTab project={project} topic={place.topic} memoryVersion={memoryVersion} toolbar={toolbar} disabled={props.disabled} onTopic={topic => onNavigate({ projectId: place.projectId, tab: "Knowledge", ...(topic !== undefined && { topic }) })} />
       ) : <section className="project-content" ref={content}><article>
         {place.tab === "Settings" && <ProjectForm edits={edits} workspace={workspace} disabled={props.disabled} />}
-        {place.tab === "Knowledge" && <ProjectKnowledge id={project.id} version={memoryVersion} />}
       </article></section>}
     </main>
   );
@@ -64,21 +66,6 @@ export function ProjectPage(props: Props) {
 function Saved({ at }: { at: number }) {
   const [visible, setVisible] = useState(() => Date.now() - at < 1600);
   return visible ? <output onAnimationEnd={() => setVisible(false)}><Icon name="check" small /> Saved</output> : null;
-}
-
-function ProjectKnowledge({ id, version }: { id: string; version: number }) {
-  const [items, setItems] = useState<{ id: string; text: string }[] | null>();
-  useEffect(() => {
-    let current = true;
-    void window.octave.memory.project(id).then(result => { if (current) setItems(result); }, () => { if (current) setItems(null); });
-    return () => { current = false; };
-  }, [id, version]);
-  return <>
-    <h2>Knowledge</h2>
-    {items === null ? <p role="alert">Could not load project knowledge.</p> : items?.length ?
-      <ul className="rows">{items.map(item => <li className="row" key={item.id}>{item.text}</li>)}</ul> :
-      <p className="none">{items ? "Nothing here yet." : "Loading…"}</p>}
-  </>;
 }
 
 function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "disabled"> & { edits: ReturnType<Props["changes"]> }) {

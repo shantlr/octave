@@ -14,6 +14,8 @@ export interface Proposal {
   /** The ID or the exact words of what it takes the place of. */
   corrects: string | null;
   reach: "discussion" | "project" | "personal";
+  /** It would still hold for a feature that does not exist yet. */
+  lasting: boolean;
   sharedWith: string[];
 }
 
@@ -36,7 +38,7 @@ export const inputSchema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["message", "quote", "kind", "status", "topic", "statement"],
+        required: ["message", "quote", "kind", "status", "topic", "statement", "lasting"],
         properties: {
           message: { type: "string", description: "The reference that Octave gave to the user's message, or to the one remark in it that you quote." },
           quote: { type: "string", maxLength: proposalLimits.quote, description: "The user's own words, copied exactly from that message. Never your words, and never a passage that the user quoted." },
@@ -44,8 +46,9 @@ export const inputSchema = {
           status: { type: "string", enum: statuses, description: "settled only if the user committed to it. A doubt, a question or an idea is tentative. deferred: a choice for later. A problem that still happens is settled, also while nobody works on it. dropped: the user gave it up. solved: only for a problem, once the user says that it no longer happens. Name the problem in corrects. An approved plan solves nothing yet." },
           topic: { type: "string", maxLength: proposalLimits.topic, description: "One to three words, the same ones as before for the same subject." },
           statement: { type: "string", maxLength: decisionLimits.text, description: "One sentence that a new colleague understands without this discussion. Say what was chosen, by its behavior or its exact words, and never only point at it, as in 'the first mockup', 'option B' or the name of a suggestion. If the conversation does not show what it was, the status is tentative. Keep the user's limits and doubts." },
-          corrects: { type: ["string", "null"], description: "Only if this takes the place of an earlier statement: that statement, or its ref. Several can be known, so repeat what tells it apart." },
+          corrects: { type: ["string", "null"], description: "Only if this takes the place of an earlier statement: that statement, or its ref. Several can be known, so repeat what tells it apart. If this says a lasting rule from the project knowledge again or changes one, always name its ref." },
           reach: { type: "string", enum: reaches, description: "discussion: only for the work at hand. project: the default. personal: how the user likes to work everywhere." },
+          lasting: { type: "boolean", description: "Would this still hold for a feature that does not exist yet? true only for a settled rule about how all work is done, built, tested or handed over. false for how one feature behaves or looks, and for a wish about the feature under discussion, also when the user says always, never or as possible. In doubt false. A changed rule stays true." },
           sharedWith: { type: "array", maxItems: proposalLimits.names, items: { type: "string" }, description: "Other projects by name, only if the user said in the quote that it holds for them too." },
         },
       },
@@ -74,7 +77,7 @@ export function renderReferences(delivery: Pick<Delivery, "ref" | "comments">) {
   return `\n\n<octave-reference>\n${what}${remarks.length === 0 ? "" : "\n"} First check it: does the user state a rule, a choice, a preference, a correction or a dropped idea that still holds in later discussions? If so, call the tool ${toolName} before you answer, also when a short answer is wanted. If not, ignore this. Never mention it.\n</octave-reference>`;
 }
 
-const fields = ["message", "quote", "kind", "status", "topic", "statement", "corrects", "reach", "sharedWith"];
+const fields = ["message", "quote", "kind", "status", "topic", "statement", "corrects", "reach", "lasting", "sharedWith"];
 const isOneOf = <Value extends string>(values: readonly Value[], value: unknown): value is Value => values.some((other) => other === value);
 /** Stored text has no NUL character. */
 const isText = (value: unknown, limit: number): value is string => typeof value === "string" && value.trim() !== "" && value.length <= limit && !value.includes("\0");
@@ -89,12 +92,13 @@ export function parseProposal(value: unknown): Proposal | undefined {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   // An extra field, such as a project ID, would be a claim that nobody checked.
   if (Object.keys(value).some((key) => !fields.includes(key))) return undefined;
-  const { message, quote, kind, status, topic, statement, corrects = null, reach = "project", sharedWith = [] } = value as Record<string, unknown>;
+  const { message, quote, kind, status, topic, statement, corrects = null, reach = "project", lasting = false, sharedWith = [] } = value as Record<string, unknown>;
   if (!isText(message, 100) || !isText(quote, proposalLimits.quote) || !isText(topic, proposalLimits.topic) || !isText(statement, decisionLimits.text)) return undefined;
   if (!isOneOf(kinds, kind) || !isOneOf(statuses, status) || !isOneOf(reaches, reach)) return undefined;
+  if (typeof lasting !== "boolean") return undefined;
   if (status === "solved" && kind !== "problem") return undefined;
   if (corrects !== null && corrects !== "" && !isText(corrects, decisionLimits.text)) return undefined;
   if (!Array.isArray(sharedWith) || sharedWith.length > proposalLimits.names || !sharedWith.every((name) => isText(name, 200))) return undefined;
   const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-  return { message: message.trim(), quote: quote.trim(), kind, status, topic: oneLine(topic), statement: oneLine(statement), corrects: corrects === "" ? null : (corrects as string | null), reach, sharedWith: sharedWith as string[] };
+  return { message: message.trim(), quote: quote.trim(), kind, status, topic: oneLine(topic), statement: oneLine(statement), corrects: corrects === "" ? null : (corrects as string | null), reach, lasting, sharedWith: sharedWith as string[] };
 }

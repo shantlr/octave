@@ -15,8 +15,9 @@ import { forget, settle } from "./agents.ts";
 /**
  * Three short messages for each agent, about a made-up app: something is settled, then corrected in the resumed session, and the
  * last one settles nothing. With `--quality`: a choice among suggestions, a problem, and its end.
+ * With `--rules`: two wishes about one feature, and a rule that is said a second time in another discussion.
  */
-const { values } = parseArgs({ options: { rehearse: { type: "boolean", default: false }, topic: { type: "string", default: "archive" }, /** One message of Claude Code without the tool, and the request that looks at it again. */ gaps: { type: "boolean", default: false }, quality: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { rehearse: { type: "boolean", default: false }, topic: { type: "string", default: "archive" }, /** One message of Claude Code without the tool, and the request that looks at it again. */ gaps: { type: "boolean", default: false }, quality: { type: "boolean", default: false }, rules: { type: "boolean", default: false } } });
 const topics: Record<string, { settled: string; quote: string; first: RegExp; doubt: RegExp; corrected: string; correction: string; second: RegExp }> = {
   archive: {
     settled: "In this app, the archive stays reachable, but it leaves the main sidebar. I am not sure yet whether tags are worth it. Do not look at any files. Answer in one short sentence.",
@@ -47,6 +48,13 @@ const chosen = "Use the even simpler one for that button, from now on. Answer in
 const problem = "By the way, printing a report still cuts off the last line. That is an open problem, do not work on it now. Answer in one short sentence.";
 const over = "The cut off last line in printed reports is fixed now, it no longer happens. Answer in one short sentence.";
 const nothing = "Go. What is two plus two? Answer with one word.";
+/** Neither says of itself what it is: a wish can have “always”, and a rule need not. */
+const rules = {
+  wish: { text: "For the photo import, I prefer this to be as automatic as possible. Answer in one short sentence, without any file.", quote: "I prefer this to be as automatic as possible", statement: "The photo import runs as automatically as possible", lasting: false },
+  look: { text: "The import button should always be green. Answer in one short sentence, without any file.", quote: "The import button should always be green", statement: "The import button is always green", lasting: false },
+  rule: { text: "btw not a fan of putting checklists of manual steps into the readme, pls dont do that. Answer in one short sentence, without any file.", quote: "not a fan of putting checklists of manual steps into the readme", statement: "Do not put checklists of manual steps into the readme", lasting: true },
+  again: { text: "I saw a list of manual steps in the readme again. Those checklists dont belong there. Answer in one short sentence, without any file.", quote: "Those checklists dont belong there", statement: "Checklists of manual steps do not belong into the readme", lasting: true },
+};
 const choices: AgentSelection[] = isLive && values.gaps ? [{ backendId: "claude-code", modelId: "haiku", thinkingId: null }] : isLive ? [{ backendId: "claude-code", modelId: "haiku", thinkingId: null }, { backendId: "codex", modelId: "gpt-6-luna", thinkingId: "low" }] : [sampleSelection];
 
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "octave-live-memory-")));
@@ -57,6 +65,11 @@ const rehearsal = new ScriptedAgent({
   usesTool: true,
   script: ({ prompt }) => {
     // Without a session of its own, it gets the messages before as well.
+    if (values.rules) {
+      const own = Object.values(rules).findLast(({ text }) => prompt.includes(text))!;
+      const known = own === rules.again ? /"ref":"(\w+)"[^\n]*checklists/.exec(prompt)?.[1] : undefined;
+      return [{ type: "tool" as const, input: () => ({ items: [{ message: prompt.match(/m-[0-9a-f]{10}/g)!.at(-1), quote: own.quote, kind: "preference", status: "settled", topic: "Example", statement: own.statement, lasting: own.lasting, corrects: known ?? null }] }) }, { type: "text", text: "Noted." }, { type: "completed" }];
+    }
     if (values.quality) {
       const ref = prompt.match(/m-[0-9a-f]{10}/g)!.at(-1);
       const item = prompt.includes(over)
@@ -91,14 +104,14 @@ async function until(what: string, isDone: () => boolean, time: number) {
   for (const deadline = Date.now() + time; !isDone(); await wait(50)) if (Date.now() > deadline) throw new Error(`${what} took too long`);
 }
 
-async function say(selection: AgentSelection, name: string, text: string) {
+async function say(selection: AgentSelection, name: string, text: string, discussionId: string = selection.backendId) {
   const { backendId } = selection;
   const submissionId = `${backendId}-${name}`;
   const find = () => core.handle({ type: "workspace.get" }).runs.find((run) => run.submissionId === submissionId);
   const attempt = await ledger?.reserve(backendId, `memory: ${name}`, tokenLimit);
   const startedAt = Date.now();
   try {
-    const result = core.handle({ type: "message.submit", discussionId: backendId, submissionId, text, selection });
+    const result = core.handle({ type: "message.submit", discussionId, submissionId, text, selection });
     if (result.status !== "accepted") throw new Error(`${backendId}: ${result.reason}`);
     await until(name, () => ["completed", "failed", "cancelled", "interrupted"].includes(find()!.status), 90_000);
   } finally {
@@ -148,12 +161,32 @@ async function checkQuality(selection: AgentSelection) {
   console.log(`     reported: ${codes.join(", ")}`);
 }
 
+async function checkRules(selection: AgentSelection) {
+  const { backendId } = selection;
+  const now = () => core.handle({ type: "memory.project", projectId: backendId, topic: null, query: "" }).records;
+  const show = () => {
+    known(backendId).forEach(({ kind, state, topic: title, text, isLasting }) => console.log(`     [${state} ${kind}${isLasting ? ", lasting" : ""}] ${title}: ${text}`));
+    console.log(`     reported: ${codes.join(", ")}`);
+  };
+  await say(selection, "a wish about one feature", rules.wish.text);
+  await say(selection, "always, about one feature", rules.look.text);
+  show();
+  check("neither is a rule", now().length === 0);
+  await say(selection, "a rule", rules.rule.text);
+  show();
+  check("it is a rule at once", now().length === 1 && /checklist|manual/i.test(now()[0]!.text) && now()[0]!.isAutomatic);
+  await say(selection, "the rule again", rules.again.text, `${backendId}-another`);
+  show();
+  check("there is still one rule", now().length === 1 && /checklist|manual/i.test(now()[0]!.text));
+}
+
 try {
   if (isLive) {
     live.refreshCatalog();
     await until("The check of the agents", () => live.catalog.backends.every(({ availability }) => !["unchecked", "checking"].includes(availability.status)), 60_000);
   }
   if (values.gaps) await lookAgain(choices[0]!);
+  else if (values.rules) for (const selection of choices) await checkRules(selection);
   else if (values.quality) for (const selection of choices) await checkQuality(selection);
   else for (const selection of choices) {
     const { backendId } = selection;
