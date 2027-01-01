@@ -185,6 +185,7 @@ export class SquashMessages {
         isOver = true;
         clearTimeout(timer);
         this.#requests.delete(close);
+        store.completions.activeRequests.delete(id);
         connection?.close();
         resolve(reason === undefined ? { reply } : { reason });
       };

@@ -71,5 +71,18 @@ export interface UsageTotals {
   providerQuote: { usd: number; runs: number };
 }
 
+export interface UsagePoint {
+  discussionId: string;
+  backendId: string;
+  startedMs: number | null;
+  report: UsageReport;
+  totalTokens: number | null;
+  apiEquivalent: ReplyUsage["apiEquivalent"];
+  input: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+  output: number | null;
+}
+
 /** A project includes the discussions that are linked to it. */
 export type UsageScope = { discussionId: string } | { projectId: string } | "everything";

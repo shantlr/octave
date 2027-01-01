@@ -6,13 +6,13 @@ import { trackedAgents, useQuotaTime } from "./subscriptions.tsx";
 import { AgentLogo } from "./agent-logo.tsx";
 import "./subscription-row.css";
 
-export function SubscriptionRow({ catalog, quotas }: { catalog: AgentCatalog; quotas: AgentQuota[] }) {
+export function SubscriptionRow({ catalog, quotas, active, onUsage }: { active: boolean; onUsage: () => void; catalog: AgentCatalog; quotas: AgentQuota[] }) {
   const [open, setOpen] = useState<string>();
   const now = useQuotaTime();
   useShortcuts("interaction", open ? [{ key: "Escape", editing: true, run: () => setOpen(undefined) }] : []);
 
   const providers = trackedAgents(catalog, quotas).sort((a, b) => a.id === "codex" ? -1 : b.id === "codex" ? 1 : 0);
-  if (!providers.length) return null;
+
   return (
     <section className="quota-row" aria-label="Subscription limits">
       {providers.map(({ id, name }) => {
@@ -44,6 +44,10 @@ export function SubscriptionRow({ catalog, quotas }: { catalog: AgentCatalog; qu
           </div>
         );
       })}
+      <button className="open-usage" aria-current={active ? "page" : undefined} onClick={onUsage}>
+        <svg aria-hidden width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 13V9M8 13V3M13 13V6" /></svg>
+        Usage
+      </button>
     </section>
   );
 }

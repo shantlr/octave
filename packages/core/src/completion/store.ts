@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { AgentSelection, CleanupState, Completion, CompletionIssue, DeliveryMode, MergeKind, MergeMethod, RepositoryDelivery, RunUsage, UsageScope, UsageSource } from "@octave/contracts";
 import type { RunRates } from "../pricing/rates.ts";
-import type { UsageRecord } from "../pricing/usage.ts";
+import type { StoredUsage } from "../pricing/usage.ts";
 
 /** Everything that was approved. Written before Git changes anything. */
 export interface MergeIntent {
@@ -120,8 +120,11 @@ export class CompletionStore {
       .run(implementationId, message, runId, changes);
   }
 
+  readonly activeRequests = new Set<string>();
+
   addMessageRequest(id: string, discussionId: string, agent: AgentSelection) {
-    this.#database.prepare(`INSERT INTO squash_message_requests (id, discussion_id, agent) VALUES (?, ?, ?)`).run(id, discussionId, JSON.stringify(agent));
+    this.#database.prepare(`INSERT INTO squash_message_requests (id, discussion_id, agent, started_ms) VALUES (?, ?, ?, ?)`).run(id, discussionId, JSON.stringify(agent), Date.now());
+    this.activeRequests.add(id);
   }
 
   setMessageSource(id: string, source: UsageSource) {
@@ -133,15 +136,15 @@ export class CompletionStore {
   }
 
   /** Each request had a session of its own. One without a source never began. */
-  usageRecords(scope: UsageScope): UsageRecord[] {
+  usageRecords(scope: UsageScope): StoredUsage[] {
     const [where, value] =
       scope === "everything" ? ["1 = 1"]
       : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
       : ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId];
     const rows = this.#database
-      .prepare(`SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM squash_message_requests WHERE source IS NOT NULL AND ${where} ORDER BY rowid`)
-      .all(...(value === undefined ? [] : [value])) as unknown as { runId: string; backendId: string; source: UsageSource; usage: string | null; rates: string | null }[];
-    return rows.map(({ usage, rates, ...row }) => ({ ...row, usage: usage === null ? null : (JSON.parse(usage) as RunUsage), rates: rates === null ? null : (JSON.parse(rates) as RunRates), turnInSession: 1, previousQuoteUsd: null }));
+      .prepare(`SELECT discussion_id AS discussionId, started_ms AS startedMs, id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM squash_message_requests WHERE source IS NOT NULL AND ${where} ORDER BY rowid`)
+      .all(...(value === undefined ? [] : [value])) as unknown as { discussionId: string; startedMs: number | null; runId: string; backendId: string; source: UsageSource; usage: string | null; rates: string | null }[];
+    return rows.filter(row => !this.activeRequests.has(row.runId)).map(({ usage, rates, ...row }) => ({ ...row, usage: usage === null ? null : (JSON.parse(usage) as RunUsage), rates: rates === null ? null : (JSON.parse(rates) as RunRates), turnInSession: 1, previousQuoteUsd: null }));
   }
 
   #read(sql: string, value?: string): StoredCompletion[] {

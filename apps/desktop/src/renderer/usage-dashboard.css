@@ -1,0 +1,67 @@
+.usage-dashboard {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  color: #202139;
+  background: white;
+  font: 14px/1.45 system-ui;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+
+  > div { max-width: 970px; margin: auto; padding: clamp(12px, 4vw, 40px); }
+  h1 { font-size: 25px; letter-spacing: -.7px; margin: 3px 0; outline: none; }
+  h2 { font-size: 15px; margin: 0; }
+  .row, nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  small, span { font-size: 12px; color: #63677f; }
+  small { display: block; }
+  section, nav { border: 1px solid #e0e2ef; border-radius: 14px; }
+  section { padding: clamp(14px, 3vw, 24px); margin: 16px 0; }
+  nav { padding: 4px; gap: 2px; font-size: 13px; }
+  button { color: #63677f; cursor: pointer; padding: 7px 12px; }
+  button:hover, summary:hover { background: #f6f7fc; }
+  button:disabled { opacity: .35; cursor: default; }
+  button[aria-pressed=true] { color: #5945b6; background: #eeeffc; font-weight: 600; }
+  .metric { background: #f6f7fc; border: 0; }
+  .metric [aria-pressed=true] { background: white; box-shadow: 0 1px 4px #20213922; }
+  label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
+  input { accent-color: #5945b6; }
+  strong { font-size: clamp(18px, 3vw, 26px); letter-spacing: -1px; display: block; }
+  b { font-weight: 600; }
+  .stats { display: flex; gap: 4%; margin: 16px 0 24px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+  .stamp { margin: 18px 0 8px; gap: 4px; }
+  .stamp button { padding: 6px 9px; }
+  .plans { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,270px),1fr)); gap: 16px; }
+  .plans section { margin: 0; padding: 16px 20px; }
+  .plans b { font-size: 16px; }
+  .plans .rail { margin: 11px 0 7px; }
+  .select.compact { background: #f6f7fc; border: 1px solid #e6e7f1; color: #5945b6; min-width: 115px; padding: 7px; justify-content: space-between; }
+  .select.compact span { color: inherit; font: inherit; }
+  .coverage-note { margin-top: 9px; color: #865023; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 16px; }
+  .legend b { color: #202139; }
+  .plot { position: relative; display: flex; height: 190px; margin: 20px 0 42px; background: repeating-linear-gradient(to top,#e6e7f1 0 1px,transparent 1px 25%); }
+  .plot button { flex: 1; position: relative; min-width: 0; padding: 0; display: flex; flex-direction: column; justify-content: end; align-items: center; font-size: 12px; border-radius: 3px; }
+  .plot button:is(:hover, :focus-visible) { background: #5945b610; }
+  .plot button[aria-pressed=true] { outline: 1px solid #6955c6; background: #e8e8fd; }
+  .plot i { width: 72%; max-width: 56px; }
+  .plot i:first-of-type { border-radius: 5px 5px 0 0; }
+  .plot span { position: absolute; top: 104%; white-space: nowrap; font-size: 11px; }
+  .plot b { margin-bottom: 4px; color: #202139; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .detail { padding: 10px 12px; border-radius: 9px; background: #f6f7fc; font-size: 13px; margin-bottom: 8px; }
+  summary::-webkit-details-marker { display: none; }
+  summary { display: block; cursor: pointer; padding: 12px 0; list-style: none; }
+  summary b::before { content: '›'; margin-right: 8px; color: #63677f; }
+  details[open] summary b::before { content: '⌄'; }
+  details { border-bottom: 1px solid #eeeffc; overflow-wrap: anywhere; }
+  details p { color: #63677f; margin: 0 0 14px; }
+  .rail { height: 6px; background: #eeeffc; border-radius: 6px; margin-top: 8px; overflow: hidden; }
+  .rail div { height: 100%; }
+  @container (width < 520px) {
+    > div { padding: 12px; }
+    .plot span, .plot b { font-size: 10px; }
+    .stats { gap: 10px; }
+    strong { font-size: 20px; }
+  }
+}

@@ -493,6 +493,7 @@ export const migrations: readonly string[] = [
    ALTER TABLE run_activity ADD COLUMN ended_ms INTEGER;
    ALTER TABLE permission_requests ADD COLUMN call_id TEXT;
    ALTER TABLE runs ADD COLUMN legacy_runner INTEGER;`,
+  `ALTER TABLE squash_message_requests ADD COLUMN started_ms INTEGER;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

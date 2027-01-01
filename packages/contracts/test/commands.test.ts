@@ -66,6 +66,7 @@ const phone = { id: "s", name: "Phone", width: 390, height: 844 };
 
 // Each change breaks a command that works. So a refusal is about the change, and a renamed command fails here.
 test.each<[{ type: string; [field: string]: unknown }, ...object[]]>([
+  [{ type: "usage.history" }, { path: "/" }],
   [{ type: "workspace.get" }, { path: "/" }],
   [{ type: "model.pin", model: { backendId: "b", modelId: "m" }, isPinned: true },
     { model: { backendId: "b", modelId: null } }, { model: { backendId: "b", modelId: "m", thinkingId: null } }, { isPinned: 1 }],

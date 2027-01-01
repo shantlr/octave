@@ -55,6 +55,7 @@ const bridge: OctaveBridge = {
   searchHistory: (projectId, query) => send({ type: "history.search", projectId, query }),
   listActivity: (runId) => send({ type: "activity.list", runId }),
   activityDetail: (runId, actionId) => send({ type: "activity.detail", runId, actionId }),
+  usageHistory: () => send({ type: "usage.history" }),
   getUsage: (runId) => send({ type: "usage.get", runId }),
   getInventory: (discussionId, backendId) => send({ type: "inventory.get", discussionId, backendId }),
   createProject: ({ id: projectId, name, color, agentOverride }, discussionId) => send({ type: "project.create", projectId, discussionId, name, color, agentOverride }),

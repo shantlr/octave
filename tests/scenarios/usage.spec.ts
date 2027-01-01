@@ -3,6 +3,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { repositoryRoot } from "../../tools/launch.ts";
 import { checkoutRun, expect, test, type Instance, type Lab } from "../support/lab.ts";
 import { laterModel, usageDiscussion, usageRun, writeUsageProfile } from "../support/usage.ts";
+import { StandInAgents } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 
 type Window = { octave: OctaveBridge };
@@ -30,6 +31,71 @@ async function show(octave: Instance, name: Name) {
   await button(octave, name).click();
   await expect(details(octave)).toBeVisible();
 }
+
+test("usage dashboard keeps the selected interval while comparing and regrouping", async ({ lab }) => {
+  const agents = await new StandInAgents().open();
+  try {
+    writeUsageProfile(lab.settings("dashboard").profile, true);
+    const octave = await lab.open("dashboard", { agents: agents.access });
+    const { page } = octave;
+    const shot = (name: string) => page.screenshot({ path: `test-reports/screenshots/usage-${name}.png`, scale: "css", animations: "disabled" });
+    await page.getByRole("button", { name: "Usage", exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Agent usage" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "true");
+    const bars = page.locator(".usage-dashboard .plot button");
+    await expect(bars).toHaveCount(30);
+    const ranking = page.getByRole("region", { name: "Session ranking" });
+    await expect(ranking).toContainText("Reply details");
+    await expect(page.locator(".plans")).toContainText("64% left");
+    await expect(page.locator(".plans")).toContainText("28% left");
+    await expect(page.locator(".plot svg")).toHaveCount(1);
+    const warning = page.locator(".coverage-note");
+    expect(await warning.evaluate(node => node.getBoundingClientRect().bottom <= node.nextElementSibling!.getBoundingClientRect().top)).toBe(true);
+    await shot("month");
+    await bars.nth(28).press("ArrowRight");
+    await expect(bars.last()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.getByLabel("Compare previous period").uncheck();
+    await expect(page.locator(".plot svg")).toHaveCount(0);
+    await page.getByRole("button", { name: "Est. API cost" }).click();
+    await page.getByRole("combobox", { name: /Group by/ }).click();
+    await page.getByRole("option", { name: "Project", exact: true }).click();
+    await expect(bars.last()).toHaveAttribute("aria-pressed", "true");
+    await ranking.locator("summary").first().press("Enter");
+    await expect(ranking).toContainText("Cache read");
+    await shot("cost");
+    await ranking.getByRole("button", { name: "Full range" }).press("Enter");
+    await page.getByLabel("Compare previous period").check();
+    for (const [name, count] of [["7 days", 7], ["12 weeks", 12], ["1 year", 12]] as const) {
+      await page.getByRole("button", { name }).click();
+      await expect(bars).toHaveCount(count);
+    }
+    await expect(bars.last()).toContainText("*");
+    await page.mouse.move(10, 10);
+    await expect(page.locator(".detail")).not.toContainText("No history · No history");
+    await shot("year");
+    await bars.last().press("Enter");
+    await page.getByRole("button", { name: "Previous period" }).click();
+    await expect(ranking).toContainText("Full range");
+    await expect(bars.last()).not.toContainText("*");
+    await octave.row("Octave", "Reply details").click();
+    await expect(octave.reply).toHaveCount(8);
+    await octave.quit();
+  } finally {
+    await agents.close();
+  }
+});
+
+test("usage remains available without quota readings", async ({ lab }) => {
+  const octave = await openUsage(lab, "no-readings");
+  const { page } = octave;
+  await page.getByRole("button", { name: "Usage", exact: true }).click();
+  await expect(page.getByText("Subscription readings unavailable")).toBeVisible();
+  await expect(page.locator(".plot button")).toHaveCount(30);
+  await page.getByRole("button", { name: "Previous period" }).click();
+  await expect(page.getByText("No recorded runs in this period.")).toBeVisible();
+  await octave.quit();
+});
 
 test("the details name each model, its tokens, both prices and what is missing", async ({ lab }) => {
   const octave = await openUsage(lab, "kinds");

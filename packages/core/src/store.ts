@@ -19,7 +19,7 @@ import { MemoryStore } from "./memory/capture/store.ts";
 import { LifecycleStore } from "./memory/lifecycle/store.ts";
 import { migrate, migrations as schema, transaction } from "./migrations.ts";
 import { readSnapshot, type RateSnapshot, type RunRates } from "./pricing/rates.ts";
-import type { UsageRecord } from "./pricing/usage.ts";
+import type { StoredUsage } from "./pricing/usage.ts";
 import { ReviewStore } from "./review/store.ts";
 import { TurnStore } from "./turns/store.ts";
 
@@ -632,14 +632,14 @@ export class Store {
   }
 
   /** Each finished run once, however many projects its discussion is linked to. */
-  usageRecords(scope: UsageScope | { runId: string }): UsageRecord[] {
+  usageRecords(scope: UsageScope | { runId: string }): StoredUsage[] {
     const [where, value] =
       scope === "everything" ? ["1 = 1"]
       : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
       : "projectId" in scope ? ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId]
       : ["discussion_id = (SELECT discussion_id FROM runs WHERE id = ?)", scope.runId];
     const rows = this.#all(
-      `SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, status, source, usage, rates,
+      `SELECT discussion_id AS discussionId, started_ms AS startedMs, id AS runId, json_extract(agent, '$.backendId') AS backendId, status, source, usage, rates,
          CASE WHEN session_id IS NOT NULL THEN row_number() OVER session END AS turnInSession,
          coalesce(connection_id = lag(connection_id) OVER session, 0) AS isFollowUp,
          CASE WHEN session_id IS NOT NULL AND lag(json_extract(usage, '$.costUsd')) OVER session = max(json_extract(usage, '$.costUsd')) OVER earlier
@@ -648,7 +648,7 @@ export class Store {
        WINDOW session AS (PARTITION BY session_id ORDER BY rowid), earlier AS (PARTITION BY session_id ORDER BY rowid ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
        ORDER BY rowid`,
       ...(value === undefined ? [] : [value]),
-    ) as (Omit<UsageRecord, "usage" | "rates" | "isFollowUp"> & { isFollowUp: number; status: RunStatus; usage: string | null; rates: string | null })[];
+    ) as (Omit<StoredUsage, "usage" | "rates" | "isFollowUp"> & { isFollowUp: number; status: RunStatus; usage: string | null; rates: string | null })[];
     return rows
       .filter(({ runId, status }) => (typeof scope === "object" && "runId" in scope ? runId === scope.runId : !isLive(status)))
       .map(({ status: _, usage, rates, isFollowUp, ...row }) => ({ ...row, isFollowUp: isFollowUp === 1, usage: readUsage(usage), rates: parseJson<RunRates>(rates) }));

@@ -414,6 +414,7 @@ export type CoreCommand =
   | { type: "history.search"; projectId: string; query: string }
   | { type: "activity.list"; runId: string }
   | { type: "activity.detail"; runId: string; actionId: string }
+  | { type: "usage.history" }
   | { type: "usage.get"; runId: string }
   /** What the current session of this agent has. Never answers with the session of another agent. */
   | { type: "inventory.get"; discussionId: string; backendId: string }
@@ -489,6 +490,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "history.search": HistoryMatch[];
   "activity.list": NonNullable<Run["activity"]>;
   "activity.detail": string | null;
+  "usage.history": import("./usage.ts").UsagePoint[];
   "usage.get": UsageResult;
   "inventory.get": InventoryResult;
   "project.create": ChangeResult<"id-conflict">;
@@ -569,6 +571,7 @@ export interface OctaveBridge {
   searchHistory(projectId: string, query: string): Promise<HistoryMatch[]>;
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
   activityDetail(runId: string, actionId: string): Promise<string | null>;
+  usageHistory(): Promise<CommandResults["usage.history"]>;
   getUsage(runId: string): Promise<UsageResult>;
   getInventory(discussionId: string, backendId: string): Promise<InventoryResult>;
   createProject(project: Project, discussionId: string): Promise<CommandResults["project.create"]>;
@@ -769,6 +772,7 @@ export function parseCommand(value: unknown): Command {
     }
     case "storage.inspect":
     case "storage.cleanup":
+    case "usage.history":
     case "workspace.get":
     case "instance.summary":
     case "update.look":

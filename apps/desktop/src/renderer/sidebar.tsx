@@ -43,13 +43,14 @@ interface SidebarProps {
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
   /** The page that covers the selected discussion. */
-  page: "project" | "ideas" | "new-project" | undefined;
+  onUsage: () => void;
+  page: "usage" | "project" | "ideas" | "new-project" | undefined;
   onProject: (projectId: string, tab?: "History" | "Settings") => void;
   onIdeas: (projectId: string) => void;
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
     const { projects, discussions, repositories, sidebarOrders, catalog, quotas } = workspace;
@@ -221,7 +222,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
         )}
         <div className="sidebar-foot">
           {instance.canUpdate && <UpdateNotice notice={updateNotice} onOpen={() => onSettings({ section: "updates" })} />}
-          {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
+          {workspace && <SubscriptionRow active={page === "usage"} onUsage={onUsage} catalog={workspace.catalog} quotas={workspace.quotas} />}
         </div>
       </nav>
       {close.dialog}

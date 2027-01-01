@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { emptyBrief, type AgentSelection, type Brief, type DesignDocument, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { RunRates } from "../pricing/rates.ts";
-import type { UsageRecord } from "../pricing/usage.ts";
+import type { StoredUsage } from "../pricing/usage.ts";
 
 const draftColumns = `id, discussion_id AS discussionId, status, failure, agent, effective_agent AS effectiveAgent, usage, input, base, proposal, research_incomplete AS researchIncomplete, dropped_items AS droppedItems, choices, started_at AS startedAt`;
 const revisionColumns = `id, discussion_id AS discussionId, number, title, markdown, evidence, decisions, artifacts, approved_at AS approvedAt`;
@@ -156,16 +156,16 @@ export class BriefStore {
   }
 
   /** Each finished request once. It has a session of its own, so its quote is never shared. */
-  usageRecords(scope: UsageScope | { draftId: string }): UsageRecord[] {
+  usageRecords(scope: UsageScope | { draftId: string }): StoredUsage[] {
     const [where, value] =
       scope === "everything" ? ["1 = 1"]
       : "draftId" in scope ? ["id = ?", scope.draftId]
       : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
       : ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId];
     const rows = this.#all(
-      `SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM brief_drafts WHERE status NOT IN ('running', 'stopping') AND ${where} ORDER BY rowid`,
+      `SELECT discussion_id AS discussionId, CAST(round(unixepoch(started_at, 'subsec') * 1000) AS INTEGER) AS startedMs, id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM brief_drafts WHERE status NOT IN ('running', 'stopping') AND ${where} ORDER BY rowid`,
       ...(value === undefined ? [] : [value]),
-    ) as { runId: string; backendId: string; source: UsageSource | null; usage: string | null; rates: string | null }[];
+    ) as { discussionId: string; startedMs: number | null; runId: string; backendId: string; source: UsageSource | null; usage: string | null; rates: string | null }[];
     return rows.map(({ usage, rates, ...row }) => ({ ...row, usage: parse<RunUsage>(usage), rates: parse<RunRates>(rates), turnInSession: 1, previousQuoteUsd: null }));
   }
 

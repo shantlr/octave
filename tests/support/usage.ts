@@ -56,7 +56,7 @@ export const usageDiscussion = "discussion-usage";
 export const usageRun = (name: keyof typeof usageReplies) => runIdFor(name);
 
 /** Fills a new profile through the real core, so that prices and shares are stored the way a live run stores them. Contacts nobody. */
-export function writeUsageProfile(profile: Launch["profile"]) {
+export function writeUsageProfile(profile: Launch["profile"], dashboard = false) {
   const path = join(prepareProfile(profile).data, "octave.db");
   let send: (message: AgentMessage) => void = () => {};
   let source: UsageSource = "live";
@@ -82,15 +82,38 @@ export function writeUsageProfile(profile: Launch["profile"]) {
     send({ type: "completed", sequence: reply.usage ? 4 : 3 });
   }
   core.handle({ type: "discussion.rename", discussionId: usageDiscussion, title: "Reply details" });
+  const dates = new Map<string, number>();
+  if (dashboard) {
+    source = "live";
+    for (let day = 1; day <= 60; day++) {
+      for (const [discussionId, backendId, modelId] of [[fixtureIds.checkout, "codex", "gpt-6-luna"], [fixtureIds.diagnostics, "claude-code", "claude-opus-5-5"]] as const) {
+        const submissionId = backendId + "-history-" + day;
+        const selection = { backendId, modelId: null, thinkingId: null };
+        const result = core.handle({ type: "message.submit", discussionId, submissionId, text: "Check labels", selection });
+        if (result.status !== "accepted") throw new Error(result.reason);
+        send({ type: "usage", sequence: 1, usage: report([model(modelId, 1200, 1000 * (10 + (day * (backendId === "codex" ? 43 : 79)) % 130), 0, 320)]) });
+        send({ type: "completed", sequence: 2 });
+        const date = new Date();
+        dates.set(runIdFor(submissionId), date.setDate(date.getDate() - day));
+      }
+    }
+  }
   core.close();
 
   // The next price file knows the new model. A day later than the bundled one, as a download would be.
   const store = new Store(path);
   const observedAt = new Date(Date.parse(bundledRates.observedAt) + 86_400_000).toISOString();
   store.saveRates({ ...bundledRates, observedAt, models: { ...bundledRates.models, [laterModel]: { provider: "anthropic", prices: { input_cost_per_token: 1e-6, output_cost_per_token: 5e-6 } } } });
+  if (dashboard) {
+    for (const [backendId, usedPercent, window, minutes] of [["codex", 36, "PT5H", 102], ["claude-code", 72, "P7D", 3120]] as const) {
+      const meter = { meterId: window === "PT5H" ? "five_hour" : "seven_day", label: null, window, usedPercent, used: null, limit: null, remaining: null, unit: null, status: null, resetsAt: new Date(Date.now() + minutes * 60000).toISOString() };
+      store.saveQuota({ backendId, failedAt: null, snapshot: { receivedAt: Date.now() - 120000, pools: [{ poolId: backendId === "codex" ? "codex" : "plan", label: "Plan usage", state: "available", meters: [meter] }] } });
+    }
+  }
   store.close();
   const database = new DatabaseSync(path);
   // Older versions did not store where a run came from.
   database.prepare("UPDATE runs SET source = NULL, rates = NULL WHERE id = ?").run(usageRun("old"));
+  for (const [id, ms] of dates) database.prepare("UPDATE runs SET started_ms = ?, finished_ms = ? WHERE id = ?").run(ms, ms + 100, id);
   database.close();
 }

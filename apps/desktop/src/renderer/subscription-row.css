@@ -1,8 +1,10 @@
+.open-usage { display: flex; align-items: center; gap: 5px; margin-left: auto; padding: 6px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.open-usage:hover, .open-usage[aria-current] { background: #e8e8fd; color: #5945b6; }
 .quota-row {
   position: relative; flex: none; display: flex; gap: 6px; border-top: 1px solid #e0e2ef; padding: 3px 0;
   font-size: 12px; line-height: 17px; font-weight: 500; font-variant-numeric: tabular-nums;
 }
-.quota-provider { --tone: var(--sub); flex: 1; min-width: 0; padding: 5px 9px; border-radius: 7px; cursor: default; }
+.quota-provider { --tone: var(--sub); flex: 1; min-width: 0; padding: 5px 4px; border-radius: 7px; cursor: default; }
 .quota-provider[data-tone="under"] { --tone: #305db6; }
 .quota-provider[data-tone="on-pace"] { --tone: #16735b; }
 .quota-provider[data-tone="slightly-over"] { --tone: #936600; }

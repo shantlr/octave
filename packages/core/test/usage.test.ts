@@ -200,6 +200,13 @@ test("a shared discussion counts in both projects, and once in total", () => {
   run("shared", usage([haiku(1000)], 0.1), { discussionId: fixtureIds.checkout });
   run("other", usage([haiku(10)], 0.2), { discussionId: fixtureIds.diagnostics });
   const tokens = (scope: Parameters<Core["usageTotals"]>[0]) => core.usageTotals(scope).totalTokens;
+  const history = core.handle({ type: "usage.history" });
+  expect(history).toHaveLength(2);
+  expect(history.reduce((total, point) => total + (point.totalTokens ?? 0), 0)).toBe(tokens("everything"));
+  const prices = history.flatMap(p => p.apiEquivalent && "price" in p.apiEquivalent ? [p.apiEquivalent.price] : []);
+  for (const key of ["lowUsd", "highUsd"] as const) {
+    expect(prices.reduce((sum, p) => sum + p[key], 0)).toBe(core.usageTotals("everything").apiEquivalent[key]);
+  }
   expect(tokens({ projectId: fixtureIds.oes })).toBe(1000);
   expect(tokens({ projectId: fixtureIds.octave })).toBe(1010);
   expect(tokens({ discussionId: fixtureIds.checkout })).toBe(1000);
@@ -284,6 +291,9 @@ test("a turn that lost its earlier answers stays partial after a restart, and it
 test("a window gets the same details through a command, and an unknown run is refused", () => {
   const { core, run, usageOf } = open();
   const runId = run("s", usage([haiku(1000)], 0.3));
+  const history = core.handle({ type: "usage.history" });
+  expect(history).toHaveLength(1);
+  expect(history[0]).toMatchObject({ startedMs: expect.any(Number), totalTokens: core.usageTotals("everything").totalTokens, apiEquivalent: usageOf(runId).apiEquivalent });
   expect(core.handle({ type: "usage.get", runId })).toEqual({ status: "loaded", usage: usageOf(runId) });
   expect(core.handle({ type: "usage.get", runId: "nobody" })).toEqual({ status: "rejected", reason: "unknown-run" });
   core.close();

@@ -612,6 +612,18 @@ export class Core {
         return this.#store.listActivity(command.runId);
       case "activity.detail":
         return this.#store.activityDetail(command.runId, command.actionId);
+      case "usage.history":
+        return this.#records("everything").filter(record => record.source === "live").map(record => {
+          const { discussionId, backendId, startedMs, usage } = record;
+          const { report, totalTokens, apiEquivalent } = describeReply(record, this.#rates);
+          const writes = usage?.models?.flatMap(model => model.cacheWriteTokens ?? []);
+          return {
+            discussionId, backendId, startedMs, report, totalTokens, apiEquivalent,
+            input: usage?.inputTokens ?? null, cacheRead: usage?.cachedTokens ?? null,
+            cacheWrite: writes?.length ? writes.reduce((sum, count) => sum + count, 0) : null,
+            output: usage?.outputTokens ?? null,
+          };
+        });
       case "usage.get": {
         const usage = this.usageOf(command.runId);
         return usage ? { status: "loaded", usage } : { status: "rejected", reason: "unknown-run" };
@@ -910,9 +922,13 @@ export class Core {
     return record && describeReply(record, this.#rates);
   }
 
-  usageTotals(scope: UsageScope): UsageTotals {
+  #records(scope: UsageScope) {
     // A draft of a brief, a request for the memory and one for a squash message are no replies, but they use the same subscription.
-    return sumReplies([...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope), ...this.#memory.usageRecords(scope), ...this.#store.completions.usageRecords(scope)].map((record) => describeReply(record, this.#rates)));
+    return [...this.#store.usageRecords(scope), ...this.#store.briefs.usageRecords(scope), ...this.#memory.usageRecords(scope), ...this.#store.completions.usageRecords(scope)];
+  }
+
+  usageTotals(scope: UsageScope): UsageTotals {
+    return sumReplies(this.#records(scope).map(record => describeReply(record, this.#rates)));
   }
 
   /** What was captured in a discussion and what it cost, as counts and codes. */

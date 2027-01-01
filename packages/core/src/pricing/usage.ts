@@ -2,6 +2,8 @@ import type { ModelPrice, ModelUsage, PriceGap, PriceRange, ReplyUsage, RunUsage
 import { findRates, priceOf, type RateSnapshot, type RunRates } from "./rates.ts";
 
 /** One run as stored, with what is needed to tell its own share of a quote. */
+export type StoredUsage = UsageRecord & { discussionId: string; startedMs: number | null };
+
 export interface UsageRecord {
   runId: string;
   backendId: string;

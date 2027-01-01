@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { designPageIntro, designRequest, renderDesignComment, renderMessage, withoutDesignRequest, withoutSelectedDesign, type AgentSelection, type CodeComment, type DesignComment, targetTrail, type CommentTarget, type Entry, type PassageComment, type RunFailure, type RunUsage, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { DeliveryStatus, ReviewComment, UserMessageDelivery } from "../../decision-evidence.ts";
 import type { RunRates } from "../../pricing/rates.ts";
-import type { UsageRecord } from "../../pricing/usage.ts";
+import type { StoredUsage } from "../../pricing/usage.ts";
 import type { Sql } from "./sql.ts";
 
 export type GapReason = "tool-unavailable" | "interrupted" | "rejected" | "correction";
@@ -288,13 +288,13 @@ export class Ledger {
     return { replies, reports, savedCount: rows.reduce((sum, { outcomes }) => sum + countSaved(outcomes), 0) };
   }
 
-  usageRecords(scope: UsageScope): UsageRecord[] {
+  usageRecords(scope: UsageScope): StoredUsage[] {
     const [where, value] =
       scope === "everything" ? ["1 = 1"]
       : "discussionId" in scope ? ["discussion_id = ?", scope.discussionId]
       : ["discussion_id IN (SELECT id FROM discussions WHERE home_project_id = ?1 UNION SELECT discussion_id FROM discussion_links WHERE project_id = ?1)", scope.projectId];
-    const rows = this.#sql.all<{ runId: string; backendId: string; source: UsageSource | null; usage: string | null; rates: string | null }>(
-      `SELECT id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM memory_jobs WHERE status <> 'running' AND ${where} ORDER BY rowid`,
+    const rows = this.#sql.all<{ discussionId: string; startedMs: number | null; runId: string; backendId: string; source: UsageSource | null; usage: string | null; rates: string | null }>(
+      `SELECT discussion_id AS discussionId, started_at AS startedMs, id AS runId, json_extract(agent, '$.backendId') AS backendId, source, usage, rates FROM memory_jobs WHERE status <> 'running' AND ${where} ORDER BY rowid`,
       ...(value === undefined ? [] : [value]),
     );
     return rows.map(({ usage, rates, ...row }) => ({ ...row, usage: usage === null ? null : (JSON.parse(usage) as RunUsage), rates: rates === null ? null : (JSON.parse(rates) as RunRates), turnInSession: 1, previousQuoteUsd: null }));
