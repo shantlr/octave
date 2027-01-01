@@ -55,8 +55,11 @@ export const usageReplies = {
 export const usageDiscussion = "discussion-usage";
 export const usageRun = (name: keyof typeof usageReplies) => runIdFor(name);
 
+/** Sessions that rank in the order of their index. Every third one is an implementation. */
+const rankedSession = (index: number) => `discussion-ranked-${index}`;
+
 /** Fills a new profile through the real core, so that prices and shares are stored the way a live run stores them. Contacts nobody. */
-export function writeUsageProfile(profile: Launch["profile"], dashboard = false) {
+export function writeUsageProfile(profile: Launch["profile"], dashboard = false, extraSessions = 0) {
   const path = join(prepareProfile(profile).data, "octave.db");
   let send: (message: AgentMessage) => void = () => {};
   let source: UsageSource = "live";
@@ -97,6 +100,23 @@ export function writeUsageProfile(profile: Launch["profile"], dashboard = false)
         dates.set(runIdFor(submissionId), date.setDate(date.getDate() - day));
       }
     }
+    for (let index = 1; index <= extraSessions; index++) {
+      const discussionId = rankedSession(index);
+      core.handle({ type: "discussion.create", discussionId, projectId: fixtureIds.octave });
+      core.handle({ type: "discussion.rename", discussionId, title: `Sample session ${index}` });
+      const backendId = index % 2 ? "codex" : "claude-code";
+      // The second session also has a run without a report, and the last one has nothing else.
+      const silent = index === extraSessions ? [true] : index === 2 ? [false, true] : [false];
+      for (const [run, isSilent] of silent.entries()) {
+        const submissionId = `${discussionId}-${run}`;
+        const result = core.handle({ type: "message.submit", discussionId, submissionId, text: "Check labels", selection: { backendId, modelId: null, thinkingId: null } });
+        if (result.status !== "accepted") throw new Error(result.reason);
+        if (!isSilent) send({ type: "usage", sequence: 1, usage: report([model(index % 2 ? "gpt-6-luna" : "claude-opus-5-5", 1200, 10_000 * (extraSessions + 20 - index), 0, 320)]) });
+        send({ type: "completed", sequence: isSilent ? 1 : 2 });
+        const date = new Date();
+        dates.set(runIdFor(submissionId), date.setDate(date.getDate() - index % 2));
+      }
+    }
   }
   core.close();
 
@@ -115,5 +135,11 @@ export function writeUsageProfile(profile: Launch["profile"], dashboard = false)
   // Older versions did not store where a run came from.
   database.prepare("UPDATE runs SET source = NULL, rates = NULL WHERE id = ?").run(usageRun("old"));
   for (const [id, ms] of dates) database.prepare("UPDATE runs SET started_ms = ?, finished_ms = ? WHERE id = ?").run(ms, ms + 100, id);
+  if (extraSessions) database.prepare("INSERT INTO project_repositories(id, project_id, path, position) VALUES ('sample', ?, 'sample', 1)").run(fixtureIds.octave);
+  for (let index = 3; index <= extraSessions; index += 3) {
+    database.prepare(`INSERT INTO implementations(id, launch_id, request, discussion_id, planning_discussion_id, repository_id, scope, base_ref, agent, created_at, base, status, setup_state)
+      VALUES (?, ?, '{}', ?, ?, 'sample', ?, 'refs/heads/main', '{"backendId":"codex","modelId":null,"thinkingId":null}', '2026-01-20T10:00:00Z', 'abc', 'started', 'none')`)
+      .run(`work-${index}`, `launch-${index}`, rankedSession(index), usageDiscussion, JSON.stringify({ type: "quick-fix", title: `Sample session ${index}`, markdown: "# Sample" }));
+  }
   database.close();
 }

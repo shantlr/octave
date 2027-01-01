@@ -86,6 +86,131 @@ test("usage dashboard keeps the selected interval while comparing and regrouping
   }
 });
 
+test("the session ranking grows by ten on request and starts over with each ranking", async ({ lab }) => {
+  const agents = await new StandInAgents().open();
+  try {
+    writeUsageProfile(lab.settings("ranking").profile, true, 24);
+    const octave = await lab.open("ranking", { agents: agents.access });
+    const { page } = octave;
+    const resize = (width: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size, 1000), width);
+    await resize(1340);
+    await page.getByRole("button", { name: "Usage", exact: true }).click();
+    const ranking = page.getByRole("region", { name: "Session ranking" });
+    const rows = ranking.locator("details");
+    const more = ranking.getByRole("button", { name: /^Show \d+ more$/ });
+    const view = page.locator(".usage-dashboard");
+    const bars = view.locator(".plot button");
+    const shot = async (name: string) => {
+      await page.mouse.move(5, 5);
+      await page.screenshot({ path: `test-reports/screenshots/usage-sessions-${name}.png`, scale: "css", animations: "disabled" });
+    };
+    const expectStart = async (total: number) => {
+      await expect(rows).toHaveCount(10);
+      await expect(ranking.getByRole("status")).toHaveText(`10 of ${total} sessions`);
+      await expect(more).toHaveText(`Show ${Math.min(10, total - 10)} more`);
+      await expect(ranking.locator("details[open]")).toHaveCount(0);
+    };
+    const shares = () => rows.evaluateAll((all) => all.map((row) => ({ name: row.querySelector("b")!.textContent, share: row.querySelector(".row span")?.textContent, bar: (row.querySelector(".rail div") as any).style.width as string })));
+
+    await expectStart(27);
+    const first = await shares();
+    await test.step("scrolling alone adds nothing", async () => {
+      await view.hover();
+      await page.mouse.wheel(0, 5000);
+      await expect.poll(() => view.evaluate((node) => Math.round(node.scrollHeight - node.scrollTop - node.clientHeight))).toBeLessThan(2);
+      await page.mouse.wheel(0, 500);
+      await shot("first-ten");
+      await expectStart(27);
+    });
+    await test.step("the keyboard continues at the first new session, and open rows stay open", async () => {
+      await rows.nth(1).locator("summary").press("Enter");
+      await more.press("Enter");
+      await expect(rows).toHaveCount(20);
+      await expect(rows.nth(10).locator("summary")).toBeFocused();
+      await expect(rows.nth(10)).not.toHaveAttribute("open");
+      await expect(ranking.locator("details[open]")).toHaveCount(1);
+      await expect(rows.nth(1)).toHaveAttribute("open");
+      await shot("keyboard");
+      await expect(more).toHaveText("Show 7 more");
+      await more.press("Space");
+      await expect(rows).toHaveCount(27);
+      await expect(rows.nth(20).locator("summary")).toBeFocused();
+      await expect(rows.nth(20)).not.toHaveAttribute("open");
+    });
+    await test.step("the whole ranking has every session once, and shares of the whole selection", async () => {
+      await expect(more).toHaveCount(0);
+      await expect(ranking.getByRole("status")).toHaveText("27 of 27 sessions");
+      const all = await shares();
+      expect(new Set(all.map(({ name }) => name)).size).toBe(27);
+      expect(all.slice(0, 10)).toEqual(first);
+      const widths = all.map(({ bar }) => parseFloat(bar));
+      expect(widths).toEqual(widths.toSorted((a, b) => b - a));
+      expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 1);
+      expect(widths.slice(0, 10).reduce((a, b) => a + b, 0)).toBeLessThan(95);
+      const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+      await expect(row("Sample session 2")).toContainText("Discussion · Claude · Partial data");
+      await expect(row("Sample session 3")).toContainText("Implementation · Codex");
+      await expect(row("Sample session 24")).toContainText("Token count unknown");
+      await view.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+      await shot("all");
+    });
+    await test.step("another metric, bar or range starts over, and grouping does not", async () => {
+      await page.getByRole("button", { name: "Est. API cost" }).click();
+      await expectStart(27);
+      await more.click();
+      await expect(rows).toHaveCount(20);
+      await page.getByRole("combobox", { name: /Group by/ }).click();
+      await page.getByRole("option", { name: "Session type", exact: true }).click();
+      await expect(rows).toHaveCount(20);
+      await page.getByRole("button", { name: "Tokens", exact: true }).click();
+      await expectStart(27);
+      await more.click();
+      await bars.last().click();
+      await expectStart(13);
+      await ranking.scrollIntoViewIfNeeded();
+      await shot("selected-bar");
+      await more.press("Enter");
+      await expect(rows).toHaveCount(13);
+      await expect(more).toHaveCount(0);
+      await ranking.getByRole("button", { name: "Full range" }).click();
+      await expectStart(27);
+      await more.click();
+      await page.getByRole("button", { name: "7 days" }).click();
+      await expectStart(27);
+    });
+    await test.step("the pointer leaves the list where it is", async () => {
+      await more.scrollIntoViewIfNeeded();
+      const tenth = async () => (await rows.nth(9).boundingBox())!.y;
+      const before = await tenth();
+      await more.click();
+      await expect(rows).toHaveCount(20);
+      expect(Math.abs(await tenth() - before)).toBeLessThanOrEqual(1);
+      await expect(rows.nth(10).locator("summary")).not.toBeFocused();
+    });
+    await test.step("a narrow window fits the list", async () => {
+      await resize(760);
+      await more.scrollIntoViewIfNeeded();
+      expect(await view.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+      await shot("narrow");
+      await resize(1340);
+    });
+    await test.step("few or no sessions have no continuation", async () => {
+      await page.getByRole("button", { name: "30 days" }).click();
+      await page.getByRole("button", { name: "Previous period" }).click();
+      await expect(ranking.getByRole("status")).toHaveText("2 of 2 sessions");
+      await expect(more).toHaveCount(0);
+      for (let step = 0; step < 2; step++) await page.getByRole("button", { name: "Previous period" }).click();
+      await expect(ranking).toContainText("No sessions recorded.");
+      await expect(ranking.getByRole("status")).toHaveCount(0);
+      await expect(more).toHaveCount(0);
+      await shot("empty");
+    });
+    await octave.quit();
+  } finally {
+    await agents.close();
+  }
+});
+
 test("usage remains available without quota readings", async ({ lab }) => {
   const octave = await openUsage(lab, "no-readings");
   const { page } = octave;

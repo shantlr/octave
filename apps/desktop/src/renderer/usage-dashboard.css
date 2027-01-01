@@ -56,6 +56,11 @@
   details[open] summary b::before { content: '⌄'; }
   details { border-bottom: 1px solid #eeeffc; overflow-wrap: anywhere; }
   details p { color: #63677f; margin: 0 0 14px; }
+  .sessions summary small { line-height: 20.3px; }
+  .sessions summary span { display: inline-block; min-width: 32px; text-align: right; }
+  .sessions button { color: #5541ad; background: #f5f5fc; border-radius: 7px; font-size: 12px; font-weight: 600; }
+  .sessions button:hover { background: #eae8fa; }
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 16px; }
   .rail { height: 6px; background: #eeeffc; border-radius: 6px; margin-top: 8px; overflow: hidden; }
   .rail div { height: 100%; }
   @container (width < 520px) {

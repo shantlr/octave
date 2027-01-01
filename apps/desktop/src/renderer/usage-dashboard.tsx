@@ -1,5 +1,6 @@
 import type { UsagePoint } from "@octave/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { WorkspaceData } from "./workspace-state.ts";
 import { trackedAgents, useQuotaTime } from "./subscriptions.tsx";
 import { summarizeQuota } from "./quota-text.ts";
@@ -153,19 +154,29 @@ function History({ history, workspace, today }: Props & { history: UsagePoint[];
       <div className="row detail"><b>{label(detail)} · {value(detail.total)}</b><span>{describe(detail)}</span></div>
       <small>Select a bar to rank its sessions. Use ← and → to move between bars.</small>
     </section>
-    <section aria-label="Session ranking">
+    <section className="sessions" aria-label="Session ranking">
       <div className="row"><h2>Sessions · {active ? label(active) : "Full range"} · {value(active?.total ?? total)}</h2>
         {active && <button onClick={() => select(undefined)}>Full range</button>}</div>
-      <Ranking rows={active?.items ?? current} cost={cost} groups={groups} group={group} />
+      <Ranking key={[period, page, selected, cost].join()} rows={active?.items ?? current} cost={cost} groups={groups} group={group} />
     </section>
   </>;
 }
 
 type Data = ReturnType<typeof chart>;
+const batch = 10;
+
 function Ranking({ rows, cost, groups, group }: { rows: Data["current"]; cost: boolean; groups: Data["groups"]; group: Group }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(batch);
+  const sessions = useMemo(() => rank(rows, cost), [rows, cost]);
   const sum = summarize(rows, cost).value;
   if (!rows.length) return <p>No sessions recorded.</p>;
-  return rank(rows, cost).map(({ id, items, total }) => {
+  const shown = Math.min(limit, sessions.length);
+  function more(byKeyboard: boolean) {
+    flushSync(() => setLimit(shown + batch));
+    if (byKeyboard) list.current!.querySelectorAll("summary")[shown]!.focus();
+  }
+  return <><div ref={list}>{sessions.slice(0, shown).map(({ id, items, total }) => {
     const row = items[0]!;
     const share = 100 * total.value / (sum || 1);
     const count = (key: "input" | "cacheRead" | "cacheWrite" | "output") => {
@@ -173,7 +184,7 @@ function Ranking({ rows, cost, groups, group }: { rows: Data["current"]; cost: b
       return counts.length ? counts.reduce((a, b) => a + b, 0).toLocaleString("en-US") : "—";
     };
     return <details key={id}><summary>
-      <div className="row"><b>{row.title}</b><div>{total.known ? <>{cost ? usd(total.value) : compact.format(total.tokens)}　<span>{Math.round(share)}%</span></> : cost ? "Price unavailable" : "Token count unknown"}</div></div>
+      <div className="row"><b>{row.title}</b><div>{total.known ? <>{cost ? usd(total.value) : compact.format(total.tokens)} <span>{Math.round(share)}%</span></> : cost ? "Price unavailable" : "Token count unknown"}</div></div>
       <small>{row.project} · {row.type} · {[...new Set(items.map(item => item.agent))].join(", ")}{total.partial && " · Partial data"}</small>
       <Rail percent={share} index={groups.findIndex(g => g.id === groupKey(row, group))} />
     </summary>
@@ -181,5 +192,8 @@ function Ranking({ rows, cost, groups, group }: { rows: Data["current"]; cost: b
         {items.some(item => item.totalTokens !== null) ? total.tokens.toLocaleString("en-US") + " tokens" : "Token count unknown"}<br />
         Input {count("input")}　Cache read {count("cacheRead")}　Cache write {count("cacheWrite")}　Output {count("output")}</p>
     </details>;
-  });
+  })}</div>
+    <footer><span role="status">{shown} of {sessions.length} {sessions.length === 1 ? "session" : "sessions"}</span>
+      {shown < sessions.length && <button onClick={e => more(!e.detail)}>Show {Math.min(batch, sessions.length - shown)} more</button>}</footer>
+  </>;
 }
