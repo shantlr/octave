@@ -1,3 +1,4 @@
+import { release, stopChild, type Cleanup } from "../tests/support/lifetime.ts";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
@@ -61,95 +62,111 @@ export interface Turn {
 }
 
 /** The real program and the real adapters on the runner, above agents that a check plays on this Mac. */
-export async function runnerAgents({ config, directory, admin }: Fixture, { play, isEmpty = false, hasAccounts = false }: { play?: (turn: Turn) => Promise<void> | void; /** Nothing of Octave is installed yet. */ isEmpty?: boolean; /** Somebody signed in there already. */ hasAccounts?: boolean } = {}) {
+export async function runnerAgents({ config, directory, admin, cleanup: teardown }: Fixture, { play, isEmpty = false, hasAccounts = false }: { play?: (turn: Turn) => Promise<void> | void; /** Nothing of Octave is installed yet. */ isEmpty?: boolean; /** Somebody signed in there already. */ hasAccounts?: boolean } = {}) {
   const agents = await new StandInAgents().open();
-  const runtime = await builtRuntime(directory);
-  const { node, adapters } = runtime.manifest;
-  const ssh = (command: string, input = "") => execFileSync("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-oClearAllForwardings=yes", "-T", "fixture", command], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
-  const put = (path: string, content: string) => ssh(`mkdir -p "$(dirname '${path}')" && cat > '${path}' && chmod 700 '${path}'`, content);
-  const parts = [`node-${node.version}`, `adapters-${adapters}`];
-  const isCached = admin("test -d /runtime && echo yes || true") === "yes";
-  if (!isEmpty && isCached) admin(`for part in ${parts.join(" ")}; do test ! -d /runtime/$part || { mkdir -p ${systemFolder} && cp -a /runtime/$part ${systemFolder}/; }; done; test ! -d ${systemFolder} || chown -R runner ${systemFolder}`);
-  if (!hasAccounts) for (const name of ["claude", "codex"]) put(`${home}/.local/bin/${name}`, accountCli);
-  put(`${folder}/bridge.ts`, readFileSync(join(repositoryRoot, "packages/agent-acp/test/steering/bridge.ts"), "utf8"));
-  put(`${folder}/bridge`, `#!/bin/sh\nfor node in ${systemFolder} /data/octave; do test ! -x $node/node-${node.version}/bin/node || exec $node/node-${node.version}/bin/node ${folder}/bridge.ts "$@"; done\n`);
-  for (const name of ["claude", "codex"]) put(`${folder}/home/bin/${name}`, "#!/bin/sh\nexit 1\n");
-  const sockets = { "claude-code": `${tunnels}/claude.sock`, codex: `${tunnels}/codex.sock` };
-  admin(`id tunnels >/dev/null 2>&1 || { useradd -m -s /bin/sh tunnels && passwd -d tunnels >/dev/null && chmod 755 ${tunnels} && cp -r ${home}/.ssh ${tunnels}/ && chown -R tunnels ${tunnels}; }`);
-  const access: AgentAccess = { mode: "stand-in", bridge: `${folder}/bridge`, home: `${folder}/home`, sockets };
+  const cleanup: Cleanup[] = [() => agents.close()];
+  try {
+    const result = await setup();
+    teardown.push(result.close);
+    return result;
+  } catch (error) {
+    await release(cleanup.reverse(), [error]);
+    throw error;
+  }
 
-  let tunnel: ChildProcess | undefined;
-  /** Again after a restart of the machine. */
-  async function connect() {
-    tunnel?.kill();
-    for (let attempt = 0; ; attempt++) {
-      try {
-        admin(`rm -f ${Object.values(sockets).join(" ")}`);
-        ssh("true");
-        break;
-      } catch (error) {
-        if (attempt > 40) throw error;
-        await delay(100);
+  async function setup() {
+    const runtime = await builtRuntime(directory);
+    const { node, adapters } = runtime.manifest;
+    const ssh = (command: string, input = "") => execFileSync("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-oClearAllForwardings=yes", "-T", "fixture", command], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    const put = (path: string, content: string) => ssh(`mkdir -p "$(dirname '${path}')" && cat > '${path}' && chmod 700 '${path}'`, content);
+    const parts = [`node-${node.version}`, `adapters-${adapters}`];
+    const isCached = admin("test -d /runtime && echo yes || true") === "yes";
+    if (!isEmpty && isCached) admin(`for part in ${parts.join(" ")}; do test ! -d /runtime/$part || { mkdir -p ${systemFolder} && cp -a /runtime/$part ${systemFolder}/; }; done; test ! -d ${systemFolder} || chown -R runner ${systemFolder}`);
+    if (!hasAccounts) for (const name of ["claude", "codex"]) put(`${home}/.local/bin/${name}`, accountCli);
+    put(`${folder}/bridge.ts`, readFileSync(join(repositoryRoot, "packages/agent-acp/test/steering/bridge.ts"), "utf8"));
+    put(`${folder}/bridge`, `#!/bin/sh\nfor node in ${systemFolder} /data/octave; do test ! -x $node/node-${node.version}/bin/node || exec $node/node-${node.version}/bin/node ${folder}/bridge.ts "$@"; done\n`);
+    for (const name of ["claude", "codex"]) put(`${folder}/home/bin/${name}`, "#!/bin/sh\nexit 1\n");
+    const sockets = { "claude-code": `${tunnels}/claude.sock`, codex: `${tunnels}/codex.sock` };
+    admin(`id tunnels >/dev/null 2>&1 || { useradd -m -s /bin/sh tunnels && passwd -d tunnels >/dev/null && chmod 755 ${tunnels} && cp -r ${home}/.ssh ${tunnels}/ && chown -R tunnels ${tunnels}; }`);
+    const access: AgentAccess = { mode: "stand-in", bridge: `${folder}/bridge`, home: `${folder}/home`, sockets };
+
+    let tunnel: ChildProcess | undefined;
+    /** Again after a restart of the machine. */
+    async function connect() {
+      if (tunnel) await stopChild(tunnel);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          admin(`rm -f ${Object.values(sockets).join(" ")}`);
+          ssh("true");
+          break;
+        } catch (error) {
+          if (attempt > 40) throw error;
+          await delay(100);
+        }
       }
+      const forwards = (["claude-code", "codex"] as const).flatMap((id) => ["-R", `${sockets[id]}:${agents.access.sockets[id]}`]);
+      tunnel = spawn("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-oExitOnForwardFailure=yes", "-T", "-oServerAliveInterval=10", "-l", "tunnels", ...forwards, "fixture", "cat"], { stdio: ["pipe", "ignore", "ignore"] });
+      admin(`timeout 10 sh -c 'until test -S ${sockets.codex}; do sleep .05; done'`);
     }
-    const forwards = (["claude-code", "codex"] as const).flatMap((id) => ["-R", `${sockets[id]}:${agents.access.sockets[id]}`]);
-    tunnel = spawn("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-oExitOnForwardFailure=yes", "-N", "-l", "tunnels", ...forwards, "fixture"], { stdio: "ignore" });
-    admin(`timeout 10 sh -c 'until test -S ${sockets.codex}; do sleep .05; done'`);
-  }
-  await connect();
+    // The remote cat sees EOF even when the worker cannot run cleanup.
+    cleanup.push(() => tunnel && stopChild(tunnel));
+    await connect();
 
-  // The tools of Octave have a server on the runner, and the agents that call them play here.
-  const forwarded = new Map<string, Promise<{ port: number; child: ChildProcess }>>();
-  const forward = (port: string) => {
-    if (!forwarded.has(port)) forwarded.set(port, (async () => {
-      const probe = createServer().listen(0, "127.0.0.1");
-      await once(probe, "listening");
-      const local = (probe.address() as AddressInfo).port;
-      probe.close();
-      const child = spawn("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-oExitOnForwardFailure=yes", "-N", "-l", "tunnels", "-L", `127.0.0.1:${local}:127.0.0.1:${port}`, "fixture"], { stdio: "ignore" });
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const isOpen = await new Promise<boolean>((resolve) => {
-          const socket = connectTo(local, "127.0.0.1", () => (socket.destroy(), resolve(true))).on("error", () => resolve(false));
-        });
-        if (isOpen) break;
-        await delay(50);
-      }
-      return { port: local, child };
-    })());
-    return forwarded.get(port)!;
-  };
-  const fetchHere = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    if (url.hostname === "127.0.0.1") url.port = String((await forward(url.port)).port);
-    return fetchHere(url, init);
-  };
+    // The tools of Octave have a server on the runner, and the agents that call them play here.
+    const children = new Set<ChildProcess>();
+    const forwarded = new Map<string, Promise<{ port: number; child: ChildProcess }>>();
+    const forward = (port: string) => {
+      if (!forwarded.has(port)) forwarded.set(port, (async () => {
+        const probe = createServer().listen(0, "127.0.0.1");
+        await once(probe, "listening");
+        const local = (probe.address() as AddressInfo).port;
+        await probe[Symbol.asyncDispose]();
+        const child = spawn("/usr/bin/ssh", ["-F", config, "-oBatchMode=yes", "-oExitOnForwardFailure=yes", "-T", "-oServerAliveInterval=10", "-l", "tunnels", "-L", `127.0.0.1:${local}:127.0.0.1:${port}`, "fixture", "cat"], { stdio: ["pipe", "ignore", "ignore"] });
+        children.add(child);
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const isOpen = await new Promise<boolean>((resolve) => {
+            const socket = connectTo(local, "127.0.0.1", () => (socket.destroy(), resolve(true))).on("error", () => resolve(false));
+          });
+          if (isOpen) return { port: local, child };
+          await delay(50);
+        }
+        throw Error("SSH tunnel did not open");
+      })());
+      return forwarded.get(port)!;
+    };
+    const fetchHere = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname === "127.0.0.1") url.port = String((await forward(url.port)).port);
+      return fetchHere(url, init);
+    };
 
-  let isClosed = false;
-  if (play) agents.onAgent = (agent) => {
-    if (agent instanceof FakeCodex) agent.loadsTools = true;
-    void perform(agent, play, () => isClosed, (cwd, command) => ssh(`cd '${cwd}' && ${command}`)).catch((error: unknown) => {
-      if (!isClosed) console.error("A played agent failed:", error);
-      agent.crash();
-    });
-  };
-  const options = { runtime, agents: access } satisfies SshOptions;
-  const client = (more: SshOptions = {}, source = workerSource) => new SshCommands("fixture", source, { config, ...options, ...more });
-  if (!isEmpty) {
-    await client().prepareAgent("fixture");
-    // For the next checks. Several can do this at once.
-    if (isCached) admin(`find /runtime -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +; for part in ${parts.join(" ")}; do test -d /runtime/$part || { cp -a ${systemFolder}/$part /runtime/$part.$$ && touch /runtime/$part.$$ && mv -T /runtime/$part.$$ /runtime/$part 2>/dev/null || rm -rf /runtime/$part.$$; }; done`);
-  }
-  return {
-    agents, access, runtime, options, connect, ssh, client,
-    async close() {
+    let isClosed = false;
+    cleanup.push(async () => {
       isClosed = true;
       globalThis.fetch = fetchHere;
-      tunnel?.kill();
-      for (const one of forwarded.values()) (await one).child.kill();
-      await agents.close();
-    },
-  };
+      const results = await Promise.allSettled(forwarded.values());
+      await release(Array.from(children, (child) => () => stopChild(child)), results.flatMap((result) => result.status === "rejected" ? [result.reason] : []));
+    });
+    if (play) agents.onAgent = (agent) => {
+      if (agent instanceof FakeCodex) agent.loadsTools = true;
+      void perform(agent, play, () => isClosed, (cwd, command) => ssh(`cd '${cwd}' && ${command}`)).catch((error: unknown) => {
+        if (!isClosed) console.error("A played agent failed:", error);
+        agent.crash();
+      });
+    };
+    const options = { runtime, agents: access } satisfies SshOptions;
+    const client = (more: SshOptions = {}, source = workerSource) => new SshCommands("fixture", source, { config, ...options, ...more });
+    if (!isEmpty) {
+      await client().prepareAgent("fixture");
+      // For the next checks. Several can do this at once.
+      if (isCached) admin(`find /runtime -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +; for part in ${parts.join(" ")}; do test -d /runtime/$part || { cp -a ${systemFolder}/$part /runtime/$part.$$ && touch /runtime/$part.$$ && mv -T /runtime/$part.$$ /runtime/$part 2>/dev/null || rm -rf /runtime/$part.$$; }; done`);
+    }
+    return {
+      agents, access, runtime, options, connect, ssh, client,
+      close: () => release(cleanup.splice(0).reverse()),
+    };
+  }
 }
 
 /** Lets an agent answer each message by itself, one after the other. */

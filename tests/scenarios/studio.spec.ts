@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -296,7 +297,13 @@ test("nothing in a design runs, loads, leaves or reaches Octave", async ({ lab }
     requests.push(request.url ?? "");
     response.end("x");
   }).on("connection", () => (connections += 1));
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  lab.cleanup.push(async () => {
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
   const outside = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const secret = join(lab.root, "secret.svg");
   writeFileSync(secret, '<svg xmlns="http://www.w3.org/2000/svg" width="77" height="55"/>');
@@ -376,7 +383,6 @@ test("nothing in a design runs, loads, leaves or reaches Octave", async ({ lab }
   expect(octave.app.windows()).toHaveLength(1);
   await expect(octave.message).toHaveValue("Keep the last few events before a disconnect, ");
   await octave.quit();
-  await new Promise((resolve) => server.close(resolve));
 });
 
 test("the smallest window has room for the chat and the preview", async ({ lab }) => {

@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -128,7 +129,8 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     visits += 1;
     response.end();
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   try {
@@ -221,7 +223,7 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     expect(visits).toBe(0);
     await again.quit();
   } finally {
-    server.close();
+    await server[Symbol.asyncDispose]();
   }
 });
 

@@ -14,15 +14,16 @@ export type Bridges = { octave: OctaveBridge; octaveTerminal: TerminalBridge };
 export const plainShell = { file: "/bin/bash", args: ["--noprofile", "--norc", "-i"] };
 
 /** Ends only when it is told to, and says where it listens. */
-const server = `import { createServer } from "node:http";
+const server = (guard: string) => `import { createServer } from "node:http";
+${guard}
 const port = Number(process.argv[2] ?? process.env.PORT ?? process.env.API_PORT ?? 0);
 createServer((_, answer) => answer.end("hello")).on("error", (error) => { console.error(error.code + " on " + port); process.exit(1); }).listen(port, "127.0.0.1", () => console.log("Ready on http://localhost:" + port + "/shop"));
 `;
 
-export const createShop = (lab: Lab, name = "shop") =>
+export const createShop = async (lab: Lab, name = "shop") =>
   createRepository(join(lab.root, name), {
     "package.json": JSON.stringify({ name, packageManager: "pnpm@11.25.0", scripts: { dev: "node serve.mjs", test: "node --test", "db:reset": "node reset.mjs --seed" } }),
-    "serve.mjs": server,
+    "serve.mjs": server((await lab.owner()).node),
     "README.md": `# ${name}\n`,
   });
 

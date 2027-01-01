@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { release, temporaryFolder, type Cleanup } from "../../../../tests/support/lifetime.ts";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { methods, SessionUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import type { AgentTool } from "@octave/core";
@@ -18,16 +18,23 @@ let model: Awaited<ReturnType<typeof startLocalClaudeModel>> | undefined;
 let calls = 0;
 /** What each one gives back here. */
 const results = { WebSearch: "Web search results for query", WebFetch: "ENOTFOUND octave.invalid" };
-beforeEach(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), "octave-web-")));
+const pending = new Set<Cleanup>();
+let folder: Awaited<ReturnType<typeof temporaryFolder>> | undefined;
+beforeEach(async () => {
+  folder = await temporaryFolder();
+  home = folder.root;
   workspace = join(home, "workspace");
   mkdirSync(workspace);
   calls = 0;
 });
 afterEach(async () => {
-  await model?.stop();
+  const current = folder;
+  const server = model;
+  folder = undefined;
   model = undefined;
-  rmSync(home, { recursive: true, force: true });
+  const steps = [...pending, () => server?.stop()];
+  pending.clear();
+  await current?.finish(steps);
 });
 
 const history: AgentTool = { name: "search_sessions", title: "Search sessions", description: "Finds sessions.", readOnly: true, inputSchema: { type: "object", properties: {} }, onOffered() {}, call: () => ((calls += 1), { text: "Nothing", isError: false }) };
@@ -51,6 +58,24 @@ async function talk(base: Provider, tools: string[], resume?: string) {
   const _meta = { claudeCode: { options: { ...options, settings: { ...options.settings, skipWebFetchPreflight: true } } } };
   const env = { HOME: home, ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: "none", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
   const adapter = startAdapter(await agentCommand(provider, import.meta.url, workspace, env), workspace);
+  const stop = async () => {
+    await adapter.stop();
+    // stop() signals the whole group after the adapter exits. Wait for the
+    // last writer before disposing of HOME. Signal zero only probes existence.
+    if (adapter.pid) {
+      await expect.poll(() => {
+        try {
+          process.kill(-adapter.pid!, 0);
+          return false;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
+          throw error;
+        }
+      }, { timeout: 5000 }).toBe(true);
+    }
+    pending.delete(stop);
+  };
+  pending.add(stop);
   const server = new ToolServer(history);
   const { app, initialize } = connectClient();
   const idle = Promise.withResolvers<string | undefined>();
@@ -85,8 +110,7 @@ async function talk(base: Provider, tools: string[], resume?: string) {
     await connection.agent.request(methods.agent.session.prompt, { sessionId: sessionId!, prompt: [{ type: "text", text: "Hello" }] });
     return { end: await idle.promise, sessionId: sessionId!, questions, used: [...used] };
   } finally {
-    connection.close();
-    await adapter.stop();
+    await release([() => connection.close(), stop]);
   }
 }
 

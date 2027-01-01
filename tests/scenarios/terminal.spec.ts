@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { stopChild } from "../support/lifetime.ts";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -32,7 +34,7 @@ async function open(lab: Lab, profile: string, { agents, names = ["shop"], width
   octave.page.on("pageerror", ({ message, stack }) => problems.push(stack ?? message));
   await resize(octave, width);
   await button(octave, "Stop").click();
-  const roots = names.map((name) => createShop(lab, name));
+  const roots = await Promise.all(names.map((name) => createShop(lab, name)));
   await addRepositories(octave, ...roots);
   await octave.openRow("Octave", "Agent diagnostics");
   return { octave, page: octave.page, view: new TerminalView(octave), roots, problems };
@@ -66,7 +68,7 @@ const asked = ({ app }: Instance) => app.evaluate(() => (globalThis as unknown a
 
 async function freePort() {
   const server = createServer().listen(0, "127.0.0.1");
-  await new Promise((done) => server.once("listening", done));
+  await once(server, "listening");
   const { port: number } = server.address() as { port: number };
   await new Promise((done) => server.close(done));
   return number;
@@ -103,7 +105,7 @@ test("shells open, close and go on while their terminal is hidden", async ({ lab
 
   await test.step("a program shows as running, and hiding the terminal ends nothing", async () => {
     const size = (await view.button.boundingBox())!;
-    await page.keyboard.type("echo own=$$; sleep 1000 & perl -e '$|=1; sleep 1, print \"tick \" while 1'\n");
+    await page.keyboard.type("echo own=$$; sleep 120 & perl -e '$|=1; alarm 120; sleep 1, print \"tick \" while 1'\n");
     await expect(view.sign("Agent diagnostics")).toHaveAccessibleName(/Running in the terminal: perl/);
     await expect(view.button).toHaveClass(/terminal-live/);
     const { width, height } = (await view.button.boundingBox())!;
@@ -425,9 +427,9 @@ test("a port that is in use is asked about before anything stops or starts", asy
   await view.save(diagnostics, { name: "Never asks", command: "node serve.mjs $API_PORT", port: port(number, { variable: "API_PORT", busy: "free" }) });
   const question = page.getByRole("dialog", { name: `Port ${number} is in use` });
 
-  const stranger = spawn(process.execPath, ["-e", `require("http").createServer((_, a) => a.end()).listen(${number}, "127.0.0.1", () => console.log("up"))`], { stdio: ["ignore", "pipe", "ignore"] });
-  await new Promise((done) => stranger.stdout.once("data", done));
+  const stranger = spawn(process.execPath, ["-e", `${(await lab.owner()).node}require("http").createServer((_, a) => a.end()).listen(${number}, "127.0.0.1", () => console.log("up"))`], { stdio: ["ignore", "pipe", "ignore"] });
   try {
+    await once(stranger.stdout, "data", { signal: AbortSignal.timeout(10000) });
     await test.step("a program that Octave does not know is named", async () => {
       await view.run("Dev");
       await expect(question).toContainText("node");
@@ -469,7 +471,7 @@ test("a port that is in use is asked about before anything stops or starts", asy
       await expect.poll(() => stranger.exitCode ?? stranger.signalCode).not.toBeNull();
     });
   } finally {
-    stranger.kill("SIGKILL");
+    await stopChild(stranger);
   }
 
   await test.step("one that Octave started is named with its discussion", async () => {
@@ -594,7 +596,7 @@ async function watchMotions({ page }: Instance) {
 test("tabs open and close with a motion, and the output of another tab fades in", async ({ lab }) => {
   test.setTimeout(120_000);
   const { octave, page, view, problems } = await open(lab, "terminal-motion", { names: ["shop", "docs"] });
-  await view.save(diagnostics, { name: "Dev", command: "echo serving; sleep 1000" });
+  await view.save(diagnostics, { name: "Dev", command: "echo serving; sleep 120" });
   const plus = view.pane.getByRole("button", { name: "New shell" });
   const strip = view.pane.locator(".tab-strip");
   const leaving = view.pane.locator(".tab[data-leaving]");
@@ -684,7 +686,7 @@ test("tabs open and close with a motion, and the output of another tab fades in"
     await plus.click();
     await expect(view.tabs).toHaveCount(3);
     await view.expectText("$");
-    await page.keyboard.type("sleep 1000\n");
+    await page.keyboard.type("sleep 120\n");
     await expect.poll(() => stateOf("Shell 2")).toBe("running");
     await motions();
     await close("Shell 2");
@@ -1048,7 +1050,7 @@ test("a reload ends everything at once, and nothing starts again by itself", asy
   await view.button.click();
   await view.expectText("$");
   // One that does not listen to a polite request, and one that has left the terminal.
-  await page.keyboard.type(`perl -e '$SIG{HUP}=$SIG{TERM}=$SIG{INT}="IGNORE"; $|=1; print "deaf=$$ "; sleep 1 while 1' & (nohup node -e 'console.log("away="+process.pid); setInterval(()=>{},1e3)' 2>/dev/null | cat) & echo shell=$$\n`);
+  await page.keyboard.type(`perl -e '$SIG{HUP}=$SIG{TERM}=$SIG{INT}="IGNORE"; $|=1; print "deaf=$$ "; ${(await lab.owner()).perl} scalar <$owner>' & (nohup node -e 'console.log("away="+process.pid); ${(await lab.owner()).node}' 2>/dev/null | cat) & echo shell=$$\n`);
   const pids = [await numberAfter(view, "deaf"), await numberAfter(view, "away"), await numberAfter(view, "shell")];
   await view.run("Dev");
   await view.expectText("Ready on");

@@ -1,9 +1,10 @@
+import { release, temporaryFolder, type Cleanup } from "../tests/support/lifetime.ts";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface Fixture {
+  cleanup: Cleanup[];
   config: string;
   directory: string;
   restart(): void;
@@ -22,17 +23,21 @@ export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: bo
   const bootstrap = mode === "bootstrap";
   const storage = mode === "storage";
   docker("info", "--format", "{{.ServerVersion}}");
-  const directory = mkdtempSync(join(tmpdir(), "octave-vps-"));
+  const folder = await temporaryFolder("docker");
+  const directory = folder.root;
+  const label = folder.label!;
   const key = join(directory, "key");
   const config = join(directory, "config");
   let container = "";
   const tag = "octave-test-" + directory.split("/").at(-1)!.toLowerCase();
+  const cleanup: Cleanup[] = [];
+  const errors: unknown[] = [];
   let built = false;
   try {
     execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
     // Bound the credential lifetime even if the terminal is forcibly closed.
-    const lifetime = auth ? "timeout -k 5s 30m " : "";
-    execFileSync("docker", ["build", "-q", ...platform, "-t", tag, "-"], { input: `FROM ${auth || bootstrap || storage || mode === "old-node" ? "node:22-bookworm-slim" : "debian:bookworm-slim"}
+    const lifetime = "timeout -k 5s 30m ";
+    execFileSync("docker", ["build", "-q", "--label", label, ...platform, "-t", tag, "-"], { input: `FROM ${auth || bootstrap || storage || mode === "old-node" ? "node:22-bookworm-slim" : "debian:bookworm-slim"}
 RUN apt-get update && apt-get install -y --no-install-recommends openssh-server ${bootstrap ? "sudo" : "python3 git"} ca-certificates ${auth ? "bubblewrap socat ripgrep" : ""} && mkdir -p /run/sshd && useradd -u 11001 -m -s /bin/bash runner && passwd -d runner && rm /etc/ssh/ssh_host_*
 ${bootstrap ? "RUN echo 'runner ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get install --no-install-recommends --no-remove -y python3 git, /usr/bin/apt-get install --no-install-recommends --no-remove -y bubblewrap socat ripgrep' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner" : ""}
 CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o StreamLocalBindMask=0111"]
@@ -41,13 +46,13 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
     // Keep CLI state and its own diagnostics off the container's writable layer.
     const privacy = auth ? ["--tmpfs", "/home/runner:exec,nosuid,nodev,uid=11001,gid=11001,mode=0700", "--tmpfs", "/tmp:exec,nosuid,nodev,mode=1777", "--log-driver", "none"] : [];
     // A second disk, two that Octave has to refuse, and a small one that a test can fill.
-    if (storage) docker("volume", "create", tag);
+    if (storage) docker("volume", "create", "--label", label, tag);
     const disks = storage ? ["-v", tag + ":/data", "--tmpfs", "/noexec:noexec,uid=11001,mode=0700", "--tmpfs", "/full:size=64k,uid=11001,mode=0700", "--tmpfs", "/small:size=48m,exec,uid=11001,mode=0700"] : [];
     // What Octave installs for its agents is large, so later checks take it from the first one.
     const runtime = auth ? [] : ["-v", "octave-test-runtime:/runtime"];
     // Docker keeps the sandbox of an agent from starting. Only for a container in which no account is signed in.
     const nested = mode === "sandbox" ? ["seccomp", "apparmor", "systempaths"].flatMap((name) => ["--security-opt", `${name}=unconfined`]) : [];
-    container = docker("run", "-d", ...platform, ...nested, ...privacy, ...disks, ...runtime, "-p", "127.0.0.1::22", tag);
+    container = docker("run", "-d", "--label", label, ...platform, ...nested, ...privacy, ...disks, ...runtime, "-p", "127.0.0.1::22", tag);
     docker("exec", container, "install", "-d", "-o", "runner", "-m", "700", "/home/runner/.ssh");
     execFileSync("docker", ["exec", "-i", "-u", "runner", container, "sh", "-c",
       "umask 077; cat > /home/runner/.ssh/authorized_keys"], { input: readFileSync(key + ".pub") });
@@ -67,20 +72,17 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
 `);
     }
     configure();
-    await use({ directory, config, admin: command => docker("exec", container, "sh", "-c", command), restart() {
+    await use({ cleanup, directory, config, admin: command => docker("exec", container, "sh", "-c", command), restart() {
       docker("restart", "-t", "1", container);
       configure();
     } });
-  } finally {
-    try {
-      try {
-        if (container) docker("rm", "-f", container);
-      } finally {
-        if (built) docker("image", "rm", tag);
-        if (storage) docker("volume", "rm", "-f", tag);
-      }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+  } catch (error) {
+    errors.push(error);
   }
+  await release([() => folder.finish([
+    ...cleanup.reverse(),
+    () => { if (container) docker("rm", "-f", container); },
+    () => { if (built) docker("image", "rm", tag); },
+    () => { if (storage) docker("volume", "rm", "-f", tag); },
+  ])], errors);
 }

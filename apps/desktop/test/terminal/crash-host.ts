@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Terminals } from "../../src/main/terminal/terminals.ts";
 
+process.stdin.resume().once("end", () => process.exit(1));
 const [, , path = "", folder = "", line = ""] = process.argv;
 const terminals = new Terminals({
   resolve: () => Promise.resolve({ status: "ready", title: "Crash", repository: { name: "shop", path }, checkout: null }),
@@ -20,4 +21,4 @@ const timer = setInterval(() => {
   clearInterval(timer);
   console.log(text, "WRITTEN");
 }, 50);
-setInterval(() => {}, 1000);
+setTimeout(() => process.exit(1), 60_000);

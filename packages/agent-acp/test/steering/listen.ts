@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
 
 export type Frame = Record<string, unknown>;
@@ -41,9 +42,10 @@ export async function listen(path: string, play: () => Agent) {
       }
     });
   });
-  await new Promise<void>((resolve) => server.listen(path, resolve));
+  server.listen(path);
+  await once(server, "listening");
   return async () => {
     for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await server[Symbol.asyncDispose]();
   };
 }

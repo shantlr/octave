@@ -1,6 +1,7 @@
+import { beforeEach } from "vitest";
+import { lifetime, temporaryFolder, type Lifetime, type Cleanup } from "../../../../tests/support/lifetime.ts";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "vitest";
 import { Worktrees } from "../../../../packages/core/src/worktrees/index.ts";
@@ -8,24 +9,34 @@ import { freshFixture } from "../../../../packages/core/test/worktrees/copies.ts
 import type { CommandDraft, TerminalEvent, TerminalPlace, TerminalPlaceAnswer, TerminalSpace } from "@octave/contracts/terminal";
 import { Terminals, type TerminalRecord } from "../../src/main/terminal/terminals.ts";
 
-const undo: (() => unknown)[] = [];
+export let owner: Lifetime;
+const undo: Cleanup[] = [];
+let folder: Awaited<ReturnType<typeof temporaryFolder>> | undefined;
+export function cleanup(step: Cleanup) {
+  undo.push(step);
+}
+beforeEach(async () => {
+  folder = await temporaryFolder();
+  owner = await lifetime();
+  cleanup(owner.close);
+});
 afterEach(async () => {
-  for (const step of undo.splice(0).reverse()) await step();
+  const current = folder;
+  folder = undefined;
+  await current?.finish(undo.splice(0).reverse());
 });
 
 export const size = { cols: 100, rows: 30 };
 
 export function createFolder() {
-  const folder = mkdtempSync(join(tmpdir(), "octave-terminal-"));
-  undo.push(() => rmSync(folder, { recursive: true, force: true }));
-  return folder;
+  return mkdtempSync(join(folder!.root, "terminal-"));
 }
 
 /** As the core does it: discussion `one` has an implementation in a real checkout, and `own` works in the folder of the person. */
 export async function createWorld(...implementations: string[]) {
-  const fixture = freshFixture();
+  const fixture = freshFixture(folder!.root);
   const worktrees = new Worktrees({ root: fixture.root });
-  undo.push(fixture.remove, () => worktrees.close());
+  cleanup(() => worktrees.close());
   const keyOf = (discussionId: string) => ({ repositoryId: "repo-1", implementationId: discussionId });
   const bindings = await Promise.all(implementations.map((id) => worktrees.prepare({ ...fixture.request, implementationId: id })));
 
@@ -57,7 +68,10 @@ export function createTerminals(resolve: (place: TerminalPlace) => Promise<Termi
     shell,
     env: { ...process.env, ...env, OCTAVE_LAUNCH: "secret", GIT_DIR: "/wrong" },
   });
-  undo.push(() => terminals.close());
+  cleanup(async () => {
+    const remaining = await terminals.close();
+    if (remaining.length) throw Error(`Terminal cleanup incomplete in ${folder}: ${remaining.join(", ")}`);
+  });
   let state: TerminalSpace[] = [];
   terminals.follow("test", (event) => {
     if (event.type === "state") state = event.spaces;

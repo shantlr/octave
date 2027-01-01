@@ -1,3 +1,4 @@
+import { stopChild } from "../../../tests/support/lifetime.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -113,6 +114,7 @@ function folderOf(pid: number) {
 const nameOf = (command: string) => command.replace(/\S*\//g, "").slice(0, 50);
 
 if (process.argv[2] === "--hold") {
+  process.stdin.resume().once("end", () => process.exit(1));
   // Stands in for Octave, and gets killed.
   const { root, key, backendId, prompt } = JSON.parse(process.argv[3]!) as { root: string; key: ImplementationKey; backendId: BackendId; prompt: string };
   const writer = await new Worktrees({ root }).openWriter(key);
@@ -131,6 +133,7 @@ const chosen = backendIds.filter((id) => wanted.includes(id) || !backendIds.some
 // Codex may always write to temporary folders, so a repository there would prove nothing.
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
+let retain = false;
 const fixture = createFixture(parent);
 const { repository, root } = fixture;
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(repository, "config", name, value);
@@ -197,7 +200,7 @@ try {
   }
   console.log("today", ledger.today());
   ledger.close();
-  fixture.remove();
+  if (!retain) fixture.remove();
 }
 console.log(problems.length === 0 ? "\nPassed." : `\n${problems.length} not as expected:\n${problems.map((text) => `  ${text}`).join("\n")}`);
 process.exitCode = problems.length === 0 ? 0 : 1;
@@ -206,52 +209,57 @@ async function crash(backendId: BackendId, path: string) {
   const attempt = await ledger.reserve(backendId, "worktrees: killed during a command", tokenLimit);
   const startedAt = performance.now();
   const prompt = "Run exactly this one command in the foreground and wait for it: sleep 25 && echo late >> price.txt";
-  const holder = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", import.meta.filename, "--hold", JSON.stringify({ root, key: keyOf(backendId), backendId, prompt })], { stdio: ["ignore", "pipe", "inherit"] });
-  const gone = new Promise((done) => holder.once("close", done));
-  const known = new Map<number, string>([[holder.pid!, "holder"]]);
-  let sessionId: string | null = null;
-  createInterface({ input: holder.stdout }).on("line", (line) => {
-    const event = JSON.parse(line) as SessionEvent;
-    if (event.type === "session") sessionId = event.providerSessionId;
-    if (!quiet.has(event.type)) say(backendId, describe(event));
-  });
+  const holder = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", import.meta.filename, "--hold", JSON.stringify({ root, key: keyOf(backendId), backendId, prompt })], { stdio: ["pipe", "pipe", "inherit"] });
+  let recovered = false;
+  try {
+    const known = new Map<number, string>([[holder.pid!, "holder"]]);
+    let sessionId: string | null = null;
+    createInterface({ input: holder.stdout }).on("line", (line) => {
+      const event = JSON.parse(line) as SessionEvent;
+      if (event.type === "session") sessionId = event.providerSessionId;
+      if (!quiet.has(event.type)) say(backendId, describe(event));
+    });
 
-  // The command itself is the proof that the agent is in the middle of something.
-  const isSleeping = () => {
-    const all = listProcesses();
-    grow(known, all);
-    return all.some(({ pid, command }) => known.has(pid) && /^sleep 25/.test(command));
-  };
-  const end = Date.now() + 90_000;
-  while (!isSleeping() && holder.exitCode === null && Date.now() < end) await sleep(200);
-  const isInTheMiddle = isSleeping();
-  expect(isInTheMiddle, `${backendId} was in the middle of a command`);
-  for (const [pid, command] of known) say(backendId, `  runs in ${folderOf(pid) === path ? "the checkout" : folderOf(pid).replace(fixture.folder, "…")}: ${nameOf(command)}`);
-  holder.kill("SIGKILL");
-  await gone;
-  known.delete(holder.pid!);
-  ledger.finish(attempt, { end: "killed", elapsedMs: Math.round(performance.now() - startedAt), tokens: null, costUsd: null });
-  if (sessionId) sessions.push({ backendId, path, sessionId });
+    // The command itself is the proof that the agent is in the middle of something.
+    const isSleeping = () => {
+      const all = listProcesses();
+      grow(known, all);
+      return all.some(({ pid, command }) => known.has(pid) && /^sleep 25/.test(command));
+    };
+    const end = Date.now() + 90_000;
+    while (!isSleeping() && holder.exitCode === null && Date.now() < end) await sleep(200);
+    const isInTheMiddle = isSleeping();
+    expect(isInTheMiddle, `${backendId} was in the middle of a command`);
+    for (const [pid, command] of known) say(backendId, `  runs in ${folderOf(pid) === path ? "the checkout" : folderOf(pid).replace(fixture.folder, "…")}: ${nameOf(command)}`);
+    await stopChild(holder);
+    known.delete(holder.pid!);
+    ledger.finish(attempt, { end: "killed", elapsedMs: Math.round(performance.now() - startedAt), tokens: null, costUsd: null });
+    if (sessionId) sessions.push({ backendId, path, sessionId });
 
-  const killedAt = performance.now();
-  let last = "";
-  let freedAt: number | undefined;
-  let text = readFileSync(join(path, "price.txt"), "utf8");
-  while (performance.now() - killedAt < 35_000) {
-    const all = listProcesses();
-    grow(known, all);
-    const alive = all.filter(({ pid }) => known.has(pid));
-    const { writer } = await worktrees.recover(keyOf(backendId));
-    const now = readFileSync(join(path, "price.txt"), "utf8");
-    if (writer === "none") freedAt ??= performance.now() - killedAt;
-    const line = `writer ${writer}, still running: ${alive.map(({ pid, command }) => `${nameOf(command)}${folderOf(pid) === path ? "" : " (elsewhere)"}`).join(", ") || "nothing"}${now === text ? "" : ", THE FILE CHANGED"}`;
-    if (line !== last) say(backendId, `  +${((performance.now() - killedAt) / 1000).toFixed(1)} s  ${line}`);
-    if (freedAt !== undefined && (alive.length > 0 || now !== text)) problems.push(`${backendId}: the checkout was free while something still ran or wrote`);
-    text = now;
-    last = line;
-    await sleep(400);
+    const killedAt = performance.now();
+    let last = "";
+    let freedAt: number | undefined;
+    let text = readFileSync(join(path, "price.txt"), "utf8");
+    while (performance.now() - killedAt < 35_000) {
+      const all = listProcesses();
+      grow(known, all);
+      const alive = all.filter(({ pid }) => known.has(pid));
+      const { writer } = await worktrees.recover(keyOf(backendId));
+      const now = readFileSync(join(path, "price.txt"), "utf8");
+      if (writer === "none") freedAt ??= performance.now() - killedAt;
+      const line = `writer ${writer}, still running: ${alive.map(({ pid, command }) => `${nameOf(command)}${folderOf(pid) === path ? "" : " (elsewhere)"}`).join(", ") || "nothing"}${now === text ? "" : ", THE FILE CHANGED"}`;
+      if (line !== last) say(backendId, `  +${((performance.now() - killedAt) / 1000).toFixed(1)} s  ${line}`);
+      if (freedAt !== undefined && (alive.length > 0 || now !== text)) problems.push(`${backendId}: the checkout was free while something still ran or wrote`);
+      text = now;
+      last = line;
+      await sleep(400);
+    }
+    expect(freedAt !== undefined, `recovery freed the checkout of ${backendId} ${freedAt === undefined ? "" : `after ${(freedAt / 1000).toFixed(1)} s`}`);
+    if (listProcesses().some(({ pid }) => known.has(pid))) throw Error(`Cannot confirm process ownership. Retained ${fixture.folder}`);
+    if (freedAt === undefined) await worktrees.recover(keyOf(backendId));
+    recovered = true;
+  } finally {
+    if (!recovered) retain = true;
+    await stopChild(holder);
   }
-  expect(freedAt !== undefined, `recovery freed the checkout of ${backendId} ${freedAt === undefined ? "" : `after ${(freedAt / 1000).toFixed(1)} s`}`);
-  for (const { pid } of listProcesses().filter(({ pid }) => known.has(pid))) process.kill(pid, "SIGKILL");
-  if (freedAt === undefined) await worktrees.recover(keyOf(backendId));
 }
