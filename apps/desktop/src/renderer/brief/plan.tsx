@@ -189,7 +189,11 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
           </button>
         </div>)}
       </aside>
-      <ResizeHandle className="divider plan-divider" label="Resize dependency lanes" width={width} pane={rail} limits={{ min: 120, max: 360 }} side="left" room={() => (rail.current?.parentElement?.clientWidth ?? 600)-220} />
+      <ResizeHandle className="divider" label="Resize dependency lanes" width={width} pane={rail} limits={{ min: 120, max: 360 }} side="left" room={() => {
+        // Start from the visible list width when its 40% CSS cap applies.
+        const available = rail.current?.parentElement?.clientWidth ?? 600;
+        return Math.min(Math.round(available * 0.4), available - 220);
+      }} />
       <div ref={page} onClick={commenting.onClick} onMouseMove={commenting.onMouseMove} key={isPlanning ? destinationPage : node.id} className="brief-page"><div className="plan-page">
         {problem?.key === key && <p role="alert">{problem.text}</p>}
         {orphan && <div role="alert">

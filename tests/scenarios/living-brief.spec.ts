@@ -551,13 +551,25 @@ test("brief rows grow around their badges and keep dependency dots centered", as
   const rows = rail.locator(".plan-row");
   const destination = rail.getByRole("button", { name: "Plan destination", exact: true });
   const divider = octave.page.getByRole("separator", { name: "Resize dependency lanes" });
+  await expect(divider).toHaveCSS("width", "1px");
+  expect(await divider.evaluate(el => (globalThis as any).getComputedStyle(el, "::after").backgroundImage)).toBe("none");
+  const plan = octave.page.locator(".brief-plan");
+  await octave.page.mouse.move(0, 0);
+  await plan.screenshot({ scale: "css", path: "test-reports/screenshots/brief-divider-rest.png", animations: "disabled" });
+  await divider.hover();
+  await plan.screenshot({ scale: "css", path: "test-reports/screenshots/brief-divider-hover.png", animations: "disabled" });
+  const initial = (await rail.boundingBox())!.width;
+  await divider.press("ArrowRight");
+  await expect.poll(async () => (await rail.boundingBox())!.width).toBeGreaterThan(initial);
+  await divider.press("ArrowLeft");
+  await expect.poll(async () => (await rail.boundingBox())!.width).toBe(initial);
   // Guards against a fixed bug (507c05d2): the rows overflowed the lanes, and their marks lost their place and shape.
   const setWidth = async (width: number) => {
     const box = (await divider.boundingBox())!;
     const delta = width - (await rail.boundingBox())!.width;
-    await octave.page.mouse.move(box.x + 5, box.y + 100);
+    await octave.page.mouse.move(box.x + box.width / 2, box.y + 100);
     await octave.page.mouse.down();
-    await octave.page.mouse.move(box.x + 5 + delta, box.y + 100);
+    await octave.page.mouse.move(box.x + box.width / 2 + delta, box.y + 100);
     await octave.page.mouse.up();
     await expect.poll(async () => Math.abs((await rail.boundingBox())!.width - width)).toBeLessThanOrEqual(1);
     expect(await rail.evaluate(el => el.scrollWidth)).toBe(await rail.evaluate(el => el.clientWidth));
@@ -599,6 +611,13 @@ test("brief rows grow around their badges and keep dependency dots centered", as
   await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-narrowest.png" });
   await setWidth(270);
   await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-wide.png" });
+  await resize(octave, 760, 600);
+  await paneSettled(octave.page);
+  await setWidth(120);
+  await divider.press("ArrowLeft");
+  await expect(rail).toHaveCSS("width", "120px");
+  await divider.press("ArrowRight");
+  await expect.poll(async () => (await rail.boundingBox())!.width).toBeGreaterThan(120);
 });
 
 test("dependency lanes keep the selected document beside the conversation and in Handoff", async ({ lab }) => {
@@ -665,9 +684,9 @@ test("dependency lanes keep the selected document beside the conversation and in
   const divider = octave.page.getByRole("separator", { name: "Resize dependency lanes" });
   const before = await pane(octave).boundingBox();
   const box = (await divider.boundingBox())!;
-  await octave.page.mouse.move(box.x + 5, box.y + 100);
+  await octave.page.mouse.move(box.x + box.width / 2, box.y + 100);
   await octave.page.mouse.down();
-  await octave.page.mouse.move(box.x + 55, box.y + 100);
+  await octave.page.mouse.move(box.x + box.width / 2 + 50, box.y + 100);
   await octave.page.mouse.up();
   await expect.poll(async () => (await divider.boundingBox())!.x).toBeGreaterThan(box.x + 30);
   expectNear(await pane(octave).boundingBox(), before);
