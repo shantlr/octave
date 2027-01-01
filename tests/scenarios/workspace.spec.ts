@@ -88,7 +88,7 @@ test("from an empty profile to a closed and reopened discussion", async ({ lab }
     await settings.getByRole("button", { name: "Storage" }).click();
     await expect(field(page, "Compress closed discussions")).toHaveText("After 24 hours");
     await expect(field(page, "Delete merged branches")).toHaveText("After 7 days");
-    await expect(page.getByLabel("Usage")).toContainText("Merged branches ready to delete0");
+    await expect(page.getByRole("dialog", { name: "Settings" }).getByLabel("Usage")).toContainText("Merged branches ready to delete0");
     // There is nothing to clean up yet.
     await expect(page.getByRole("button", { name: "Clean up now" })).toBeDisabled();
     await octave.screenshot("storage");

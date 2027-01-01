@@ -44,9 +44,8 @@ export function SubscriptionRow({ catalog, quotas, active, onUsage }: { active: 
           </div>
         );
       })}
-      <button className="open-usage" aria-current={active ? "page" : undefined} onClick={onUsage}>
-        <svg aria-hidden width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 13V9M8 13V3M13 13V6" /></svg>
-        Usage
+      <button className="open-usage" aria-label="Usage" data-tip="Usage" aria-current={active ? "page" : undefined} onClick={onUsage}>
+        <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 13V9M8 13V3M13 13V6" /></svg>
       </button>
     </section>
   );

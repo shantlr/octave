@@ -5,6 +5,7 @@ import { checkoutRun, expect, test, type Instance, type Lab } from "../support/l
 import { laterModel, usageDiscussion, usageRun, writeUsageProfile } from "../support/usage.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
+import { updateCheckout } from "../support/update-demo.ts";
 
 type Window = { octave: OctaveBridge };
 type Name = Parameters<typeof usageRun>[0];
@@ -80,6 +81,124 @@ test("usage dashboard keeps the selected interval while comparing and regrouping
     await expect(bars.last()).not.toContainText("*");
     await octave.row("Octave", "Reply details").click();
     await expect(octave.reply).toHaveCount(8);
+    await octave.quit();
+  } finally {
+    await agents.close();
+  }
+});
+
+test("the usage row keeps equal space above and below in every state", async ({ lab }) => {
+  const agents = await new StandInAgents().open();
+  try {
+    writeUsageProfile(lab.settings("usage-row").profile, true);
+    const demo = updateCheckout(join(lab.root, "sample-app"));
+    const octave = await lab.open("usage-row", { agents: agents.access, updates: { checkout: demo.checkout, revision: demo.installed } });
+    const { page } = octave;
+    const sidebar = page.getByRole("navigation", { name: "Workspace" });
+    const row = page.getByRole("region", { name: "Subscription limits" });
+    const usage = row.getByRole("button", { name: "Usage", exact: true });
+    const heading = page.getByRole("heading", { name: "Agent usage" });
+    const tip = () => usage.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node, "::after").content);
+    const bottom = async (part: typeof row) => part.evaluate((node) => node.getBoundingClientRect().bottom);
+    const resize = (width: number) => sidebar.evaluate((node, value) => { node.style.width = `${value}px`; }, width);
+    const look = async (state: string) => {
+      const [outside, line, button] = [(await sidebar.boundingBox())!, (await row.boundingBox())!, (await usage.boundingBox())!];
+      const border = await row.evaluate((node) => node.clientTop);
+      const space = { above: button.y - line.y - border, below: outside.y + outside.height - button.y - button.height };
+      expect.soft(space, state).toEqual({ above: 8, below: 8 });
+      expect.soft(button.x + button.width, state).toBe(outside.x + outside.width - 12);
+      await page.screenshot({
+        path: `test-reports/screenshots/usage-row-${state}.png`, animations: "disabled",
+        clip: { x: 0, y: outside.y + outside.height - 210, width: outside.width + 1, height: 210 },
+      });
+    };
+    const openDiscussion = async () => {
+      await octave.row("Octave", "Reply details").click();
+      await expect(usage).not.toHaveAttribute("aria-current");
+      await page.mouse.move(700, 300);
+    };
+
+    await expect(row.locator("b")).toHaveCount(2);
+    await expect(row.locator("b").first()).toContainText("%", { timeout: 15_000 });
+    for (const [name, width] of [["narrow", 200], ["standard", 246]] as const) {
+      await resize(width);
+      await openDiscussion();
+      await look(`${name}-idle`);
+      expect.soft(await usage.textContent()).toBe("");
+      expect.soft(await tip()).toBe("none");
+      await usage.hover();
+      expect.soft(await tip()).toBe('"Usage"');
+      await look(`${name}-hover`);
+      await usage.click();
+      await expect(heading).toBeFocused();
+      await expect(usage).toHaveAttribute("aria-current", "page");
+      await page.mouse.move(700, 300);
+      await expect(usage).toHaveCSS("background-color", "rgb(232, 232, 253)");
+      await look(`${name}-selected`);
+    }
+    for (const key of ["Enter", "Space"]) {
+      await openDiscussion();
+      await row.getByRole("group").last().focus();
+      await page.keyboard.press("Tab");
+      await expect(usage).toBeFocused();
+      expect.soft(await tip()).toBe('"Usage"');
+      if (key === "Enter") await look("standard-focus");
+      await page.keyboard.press(key);
+      await expect(heading).toBeFocused();
+      await expect(usage).toHaveAttribute("aria-current", "page");
+    }
+
+    await test.step("the pointer can move from a subscription into its details", async () => {
+      const provider = row.getByRole("group").first();
+      await provider.hover();
+      // It slides in from a little further down.
+      await expect.poll(() => bottom(row.getByRole("tooltip"))).toBe((await provider.boundingBox())!.y);
+      await page.mouse.move(700, 300);
+    });
+
+    await test.step("the last list item stays clear of the row", async () => {
+      await page.setViewportSize({ width: 1340, height: 420 });
+      const last = sidebar.locator(".projects .session-row").last();
+      await last.scrollIntoViewIfNeeded();
+      await sidebar.locator(".projects").evaluate((node) => { node.scrollTop = node.scrollHeight; });
+      expect(await sidebar.locator(".projects").evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      expect(await bottom(last)).toBeLessThanOrEqual((await row.boundingBox())!.y);
+      await last.getByRole("button").first().click({ trial: true });
+      await look("scrolled");
+      await page.setViewportSize({ width: 1340, height: 808 });
+    });
+
+    await test.step("an update notice above changes nothing", async () => {
+      await page.getByRole("button", { name: /^Update available/ }).click();
+      await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: /Rebuild & Restart/ }).click();
+      await page.keyboard.press("Escape");
+      const notice = sidebar.locator(".update-notice");
+      await expect(notice).toContainText("Preparing dependencies");
+      await page.mouse.move(700, 300);
+      // It slides in, so the row below it is measured when it has its place.
+      await expect.poll(async () => (await row.boundingBox())!.y - await bottom(notice)).toBe(5);
+      for (const [name, width] of [["narrow", 200], ["standard", 246]] as const) {
+        await resize(width);
+        await look(`${name}-notice`);
+      }
+      for (const step of ["building", "verifying", "restarting", "end"] as const) demo.go(step);
+      await expect(sidebar.locator(".update-fold")).toHaveAttribute("inert");
+    });
+
+    await test.step("without a workspace there is no row, and the sidebar keeps its space at the bottom", async () => {
+      await octave.app.evaluate(({ ipcMain }) => {
+        const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+        ipcMain.removeHandler("octave:command");
+        ipcMain.handle("octave:command", (event, input) => {
+          if (input.type === "workspace.get") throw new Error("No answer");
+          return original(event, input);
+        });
+      });
+      await page.reload();
+      await expect(sidebar).toBeVisible();
+      await expect(row).toHaveCount(0);
+      expect(await bottom(sidebar) - await bottom(sidebar.locator(".sidebar-foot"))).toBe(12);
+    });
     await octave.quit();
   } finally {
     await agents.close();
