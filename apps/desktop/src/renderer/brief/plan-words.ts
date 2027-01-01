@@ -17,6 +17,7 @@ const isInMain = ({ run }: PlanRow, feature: FeatureBranch | undefined) => featu
 /** The word below a brief in the list. */
 export function labelOf(row: PlanRow, feature: FeatureBranch | undefined) {
   const { node, run, blocked, waitingFor } = row;
+  if (node.type === "experiment") return !run ? "Not started" : run.scope.experiment?.shares.length ? "Findings shared" : describeStatus(run) ?? "Running";
   if (run?.completion?.status === "merged") return isInMain(row, feature) ? "Merged into main" : "Merged in feature branch";
   if (run) return describeStatus(run) ?? "Running";
   if (blocked) return `Waiting for ${waitingFor.length}`;
@@ -31,11 +32,13 @@ export function explainBrief(row: PlanRow, rows: PlanRow[], plan: Plan, feature:
     if (!isInMain(row, feature)) return `Merged into ${branch}.`;
     return run.completion.targetRef === mainRef ? "Merged into main." : `Merged into main via ${branch}.`;
   }
+  if (row.node.type === "experiment" && !blocked) return run ? run.scope.experiment?.shares.length ? "Findings sent to Discussion." : "Experiment in progress." : "Starts in a separate worktree. Delivery requires a separate Handoff.";
   if (run) {
     const state = describeStatus(run);
     return state ? `Implementation: ${state}. Open its session to see more.` : "Implementation running in its own worktree.";
   }
   if (blocked) {
+    if (waitingFor.some(id => rows.some(item => item.node.id === id && item.node.type === "experiment"))) return "Waiting for findings in Discussion.";
     const names = waitingFor.map((id) => rows.find(({ node }) => node.id === id)!.node.title);
     return `Waiting for ${new Intl.ListFormat("en").format(names)} to merge into ${needsDestination(plan, feature) ? "the shared branch" : branch}.`;
   }

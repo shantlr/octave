@@ -23,12 +23,12 @@ export type ExperimentRequest = {
 };
 
 export function experimentOf(work?: Pick<Implementation, "scope">) {
-  return work?.scope.type === "goal" ? work.scope.experiment : undefined;
+  return work?.scope.experiment;
 }
 
 export type ImplementationScope =
   /** An approved brief, word for word as it was approved. */
-  | { type: "brief"; revisionId: string; number: number; title: string; markdown: string }
+  | { type: "brief"; experiment?: Experiment; revisionId: string; number: number; title: string; markdown: string }
   /** A quick fix. The goal is all there is. */
   | { type: "goal"; experiment?: Experiment; title: string; markdown: string };
 

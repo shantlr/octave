@@ -335,11 +335,13 @@ export class Implementations {
         if (feature && destination === feature.ref && feature.repositoryId !== repository.id) return { status: "rejected", reason: "unknown-repository" };
         if (feature?.merge?.status === "merging") return { status: "rejected", reason: "feature-merging" };
         const row = planRows(plan, revision.discussionId, store.briefs.snapshot().revisions, store.implementations.snapshot()).find(item => item.node.id === outcomeId(revision));
-        if (!row || revision.artifacts.find(ref => ref.kind === "outcome")?.revision !== "version-" + (plan.history?.[row.node.id]?.version ?? saved.agentVersion) || row.run || row.blocked || row.parents.some(parent => parent?.repositoryId !== repository.id) ||
+        if (!row || revision.artifacts.find(ref => ref.kind === "outcome")?.revision !== "version-" + (plan.history?.[row.node.id]?.version ?? saved.agentVersion) || row.run || row.blocked || row.parents.some(parent => !parent?.scope.experiment && parent?.repositoryId !== repository.id) ||
             request.baseRef !== destination || request.targetRef !== request.baseRef) return { status: "rejected", reason: "unknown-brief" };
       }
       const { id, number, title, markdown } = revision;
-      scope = { type: "brief", revisionId: id, number, title, markdown };
+      const experiment = revision.artifacts.some(ref => ref.kind === "outcome" && ref.briefType === "experiment");
+      scope = { type: "brief", revisionId: id, number, title, markdown,
+        ...(experiment && { experiment: { question: markdown, revision: 0, requirements: "", started: false, shares: [] } }) };
       if (!this.#belongsTo(revision.discussionId, repository.projectId)) return { status: "rejected", reason: "unknown-repository" };
     } else {
       if (source.discussionId !== null && !store.hasDiscussion(source.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
@@ -629,6 +631,7 @@ export class Implementations {
     if (plan && implementation.status !== "started") {
       const row = planRows(plan, source!, this.#host.store.briefs.snapshot().revisions, this.#host.store.implementations.snapshot()).find(r => r.run?.id === id);
       for (const parent of row?.parents ?? []) {
+        if (parent?.scope.experiment?.shares.length) continue;
         if (!parent?.completion || !(await isAncestor(location, parent.completion.result, base))) {
           throw new Blocked({ code: "missing-prerequisite", message: "The starting commit does not include every prerequisite." });
         }

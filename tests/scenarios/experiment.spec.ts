@@ -1,12 +1,12 @@
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
+import { emptyBrief } from "@octave/contracts";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { delayNextComment } from "../support/comment-save.ts";
-import { createShop } from "../support/implementers.ts";
+import { createShop, openLegacyExperiment } from "../support/implementers.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
-
 const test = base.extend<{ agents: StandInAgents }>({
   agents: async ({}, use) => {
     const agents = await new StandInAgents().open();
@@ -111,7 +111,7 @@ async function comment(octave: Instance, text: string) {
 }
 
 /** An experiment whose agent has its first message and has not answered yet. */
-async function start(lab: Lab, agents: StandInAgents, profile: string, brief = { question, criteria }) {
+async function prepare(lab: Lab, agents: StandInAgents, profile: string) {
   const octave = await lab.open(profile, { agents: agents.access });
   if (await button(octave, "Stop").isVisible()) await button(octave, "Stop").click();
   await octave.app.evaluate(({ dialog }, folder) => {
@@ -125,11 +125,75 @@ async function start(lab: Lab, agents: StandInAgents, profile: string, brief = {
     await bridge.review.saveRepositories(projectId, [path]);
   }, [fixtureIds.octave, fixtureIds.diagnostics, claudeCode, join(lab.root, profile)] as const);
   await octave.row("Octave", "Agent diagnostics").click();
-  await button(octave, "Experiment Handoff…").click();
-  await octave.page.getByLabel("Experiment question").fill(brief.question);
-  await octave.page.getByLabel("What to judge").fill(brief.criteria);
-  await pane(octave).getByRole("button", { name: "Handoff…" }).click();
+  return octave;
+}
+
+test("experiment brief with existing delivery waits for receipt", async ({ lab, agents }) => {
+  const octave = await prepare(lab, agents, "experiment-plan");
+  const { page } = octave;
+  const id = fixtureIds.diagnostics;
+  const saved = (await workspace(octave)).briefs[id] ?? emptyBrief;
+  const delivery = { id: "flight", title: "Improve flight time", document: "Keep the original sail.", requires: ["trial"], mockups: [] };
+  const trial = { id: "trial", title: "Compare kite tails in changing wind", type: "experiment" as const, document: "## Question\nWhich tail is fastest?\n\n## Objective\nShorten the flight.\n\n## Judging criteria\n- Seconds saved", requires: [], mockups: [] };
+  const plan = { branch: "main", outcomes: [trial, delivery, { ...delivery, id: "label", title: "Label the reel", document: "Add the size.", requires: [] }] };
+  expect((await page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [id, { ...saved, plan }] as const)).status).toBe("accepted");
+  await resize(octave, 1360, 900);
+  if (!await page.locator(".brief-plan").isVisible()) await button(octave, "Brief").click();
+  const tree = page.getByLabel("Dependency lanes", { exact: true });
+  await tree.getByText(trial.title).click();
+  await expect(tree).toContainText("Not started");
+  await shot(octave, "creation");
+  await tree.getByText(delivery.title).click();
+  await expect(button(octave, "Review handoff")).toBeDisabled();
+  await tree.getByText(trial.title).click();
+  await button(octave, "Edit").click();
+  const kind = page.getByRole("combobox", { name: "Brief type" });
+  await kind.click();
+  await page.getByRole("option", { name: "Implementation" }).click();
+  await expect(page.getByLabel("Edit brief")).toHaveValue(trial.document);
+  await kind.click();
+  await page.getByRole("option", { name: "Experiment" }).click();
+  await page.getByLabel("Edit brief").fill(trial.document + "\n- Stability in gusts");
+  await button(octave, "Save").click();
+  await expect(page.locator(".plan-page")).toContainText("Stability in gusts");
+  await button(octave, "Changes").click();
+  await shot(octave, "revision");
+  await button(octave, "Changes").click();
+  await button(octave, "Review handoff").click();
+  const dialog = page.getByRole("dialog", { name: "Start experiment" });
+  await expect(dialog).toContainText("Stability in gusts");
+  await expect(button(octave, "Start experiment")).toBeEnabled();
+  await shot(octave, "handoff");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(button(octave, "Edit")).toBeVisible();
+  await button(octave, "Review handoff").click();
   await button(octave, "Start experiment").click();
+  const claude = await agents.claude(text => text.includes("Run only the experiment"));
+  const message = await claude.message(1);
+  claude.takes(message);
+  claude.init();
+  claude.says("Neither tail saved time.");
+  claude.result([message], 100);
+  claude.idle();
+  await octave.row("Octave", "Agent diagnostics").click();
+  if (!await page.locator(".brief-plan").isVisible()) await button(octave, "Brief").click();
+  await tree.getByText(trial.title).click();
+  await expect(button(octave, "Edit")).toHaveCount(0);
+  await expect(button(octave, "Submit findings")).toBeEnabled();
+  await expect(tree).toContainText("Findings ready");
+  await shot(octave, "submit");
+  await page.keyboard.press("Meta+Enter");
+  await expect(tree).toContainText("Findings shared");
+  await tree.getByText(delivery.title).click();
+  await expect(button(octave, "Review handoff")).toBeEnabled();
+  await expect(page.locator(".plan-page")).toContainText(delivery.document);
+  expect((await workspace(octave)).implementations).toHaveLength(1);
+});
+
+async function start(lab: Lab, agents: StandInAgents, profile: string, brief = { question, criteria }) {
+  const octave = await prepare(lab, agents, profile);
+  await openLegacyExperiment(octave, claudeCode, brief);
   await expect.poll(async () => (await workspace(octave)).implementations.length).toBe(1);
   const work = (await workspace(octave)).implementations[0]!;
   let claude = await agents.claude(work.scope.markdown);

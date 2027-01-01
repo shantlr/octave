@@ -1,3 +1,6 @@
+import type { AgentSelection, OctaveBridge } from "@octave/contracts";
+import { fixtureIds } from "@octave/core/scenarios";
+import { expect, type Instance } from "./lab.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
@@ -10,6 +13,21 @@ const wait = (time: number) => new Promise<void>((done) => setTimeout(done, time
 const isCheckout = (folder: string) => existsSync(join(folder, "src/price.ts"));
 
 /** A small repository with edits that are not committed. */
+export async function openLegacyExperiment(octave: Instance, claudeCode: AgentSelection, brief: { question: string; criteria: string }) {
+  const workspace = (app: Instance) => app.page.evaluate(() => (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace());
+  // Existing sessions created by the former goal-based launcher remain readable.
+  await octave.page.evaluate(async ([discussionId, selection, goal]) => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    const repositoryId = (await bridge.getWorkspace()).repositories[0]!.id;
+    const look = await bridge.implementations.look(repositoryId);
+    if (look.status !== "found") throw Error("Missing test repository");
+    const { ref, commit } = look.base.branches.find(branch => branch.name === "main")!;
+    await bridge.implementations.launch({ launchId: "legacy", repositoryId, baseRef: ref, targetRef: ref, base: commit, selection, setupCommand: null, source: { type: "goal", experiment: true, goal, discussionId } });
+  }, [fixtureIds.diagnostics, claudeCode, brief.question + "\n\nWhat to judge\n" + brief.criteria] as const);
+  await expect.poll(async () => (await workspace(octave)).implementations.length).toBe(1);
+  await octave.page.getByText((await workspace(octave)).implementations[0]!.scope.title, { exact: true }).first().click();
+}
+
 export function createShop(root: string) {
   createRepository(root, { "src/price.ts": "export const price = 1;\n", "README.md": "# Shop\n" });
   write(root, { "README.md": "# Shop, which I am rewriting\n", "notes.txt": "Only for me\n" });

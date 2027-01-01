@@ -7,7 +7,6 @@ import { MessageColumn } from "../file-preview.tsx";
 import { ExperimentWorkspace } from "../implementation/experiment.tsx";
 import { experimentOf, isLive, isPreparing, resolveAgent, type Discussion, type Project, type PassageComment } from "@octave/contracts";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Icon } from "../controls.tsx";
 import { BriefNotice } from "../brief/brief-notice.tsx";
 import type { BriefControl } from "../brief/use-brief.ts";
 import { CommentChips, useCommenting } from "../comments.tsx";
@@ -108,11 +107,10 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   };
 
   const experiment = experimentOf(implementation);
-  return <ExperimentWorkspace work={implementation} discussionId={id} open={onPlanning} launch={actions.onExperiment} agent={agent} comments={comments} message={message} coreStopped={coreStopped} onNoteProblem={setFindingsProblem} onFile={(from, target, image) => panes.show(id, { type: "file", target, image, ...(from !== id && { from }) })}>{({ show, close, visible, reveal }) => {
+  return <ExperimentWorkspace work={implementation} open={onPlanning} agent={agent} comments={comments} message={message} coreStopped={coreStopped} onNoteProblem={setFindingsProblem} onFile={(from, target, image) => panes.show(id, { type: "file", target, image, ...(from !== id && { from }) })}>{({ show, close, visible, reveal }) => {
   const openComment = (comment: PassageComment) => { if (!reveal(comment)) openInConversation(comment); };
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} onNewIdea={onNewIdea} onOpenIdea={onOpenIdea} end={end}>
-      {!implementation && !discussion.focus && <button type="button" className="quiet" aria-label="Experiment Handoff…" title="Experiment Handoff…" onClick={() => show({ mode: "brief" })}><Icon name="experiment" /> <span>Experiment Handoff…</span></button>}
       {implementation && <StudioButton discussion={main} control={studio} />}
     </ConversationTools>
   );

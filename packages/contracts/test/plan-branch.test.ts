@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { findTakenBranch, isBranchName, parsePlan, planProgress, planRows, type BriefRevision, type Implementation, type Plan } from "../src/index.ts";
+import { experimentProblem, findTakenBranch, isBranchName, parsePlan, planProgress, planRows, type BriefRevision, type Implementation, type Plan } from "../src/index.ts";
 
 const outcome = (id: string, requires: string[] = []) => ({ id, title: id, document: `Build ${id}.`, requires, mockups: [] });
 const outcomes = [outcome("editor"), outcome("suggestions"), outcome("review", ["editor", "suggestions"])];
@@ -8,6 +8,25 @@ const approved = outcomes.map(({ id }) => ({ id: `approved-${id}`, discussionId:
 const run = (id: string, more: object = {}) => ({ isDropped: false, status: "started", completion: null, scope: { type: "brief", revisionId: `approved-${id}` }, ...more }) as unknown as Implementation;
 const merged = (id: string, targetRef = "refs/heads/feature/editor", status = "merged") => run(id, { completion: { status, targetRef } });
 const rows = (...runs: Implementation[]) => planRows(plan, "d", approved, runs);
+
+test("an experiment needs a question, objective and criteria", () => {
+  const draft = "## Question\nIs it faster?\n## Objective\nSave time.\n## Judging criteria\n";
+  expect(experimentProblem(draft)).toContain("Judging criteria");
+  expect(experimentProblem(draft + "- Seconds saved")).toBeUndefined();
+  expect(() => parsePlan({ ...plan, outcomes: [{ ...outcome("trial"), type: "unknown" }] })).toThrow("Invalid brief type");
+});
+
+test("receipt satisfies only the experiment prerequisite, even with negative findings", () => {
+  const typed = parsePlan({ ...plan, outcomes: [{ ...outcomes[0], type: "experiment" }, ...outcomes.slice(1)] });
+  expect(parsePlan(JSON.parse(JSON.stringify(typed)))).toEqual(typed);
+  const trial = run("editor");
+  trial.scope.experiment = { question: "Faster?", revision: 0, started: false, requirements: "", shares: [] };
+  const waiting = (...others: Implementation[]) => planRows(typed, "d", approved, [trial, ...others]).at(-1)!.waitingFor;
+  expect(waiting()).toEqual(["editor", "suggestions"]);
+  trial.scope.experiment.shares.push({ submissionId: "one", findings: "Slower.", note: "" });
+  expect(waiting()).toEqual(["suggestions"]);
+  expect(waiting(merged("suggestions"))).toEqual([]);
+});
 
 test("only names that Git accepts can be planned", () => {
   for (const name of ["feature/editor", "main", "fix-1", "a/b/c", "größe"]) expect(isBranchName(name), name).toBe(true);

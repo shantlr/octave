@@ -379,7 +379,7 @@ export function App() {
               onLinks: () => setPanel({ type: "links" }),
               onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
               onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
-              onExperiment: experiment => setPanel({ type: "launch", intent: { type: "goal", experiment, discussionId: discussion.id, projectIds: [project.id, ...discussion.linkedProjectIds] } }),
+
               onScope: () => panes.toggle(discussion.id, "scope"),
               onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
               onRecords: () => setPanel({ type: "records" }),

@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
-import { experimentOf, isLive, maxGoalLength, type AgentDefault, type ExperimentRequest, type Implementation, type PassageComment } from "@octave/contracts";
+import { experimentOf, isLive, type AgentDefault, type ExperimentRequest, type Implementation, type PassageComment } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
@@ -13,7 +13,7 @@ import { ClampedMarkdown } from "./clamped-markdown.tsx";
 import { Findings } from "./findings.tsx";
 import "./experiment.css";
 
-type View = { mode: "brief" | "results" | "delivery"; id?: string };
+type View = { mode: "results" | "delivery"; id?: string };
 type OpenFile = (discussionId: string, target: string, image?: ImageTarget) => void;
 const Navigation = createContext<{ show: (view: View) => void; open: (id: string) => void; openFile: OpenFile } | null>(null);
 
@@ -42,7 +42,7 @@ export function FindingsCard({ submissionId, entryId, children }: { submissionId
       {share.note && <PlainMarkdown className="experiment-text experiment-note" text={share.note} />}
     </ExperimentFiles>
     <button onClick={() => nav.open(work.discussionId)}>{experiment.started ? "Open implementation" : "Open experiment"}</button>
-    {!experiment.started && <button onClick={() => nav.show({ mode: "delivery", id: work.id })}>Review delivery brief</button>}
+    {work.scope.type === "goal" && !experiment.started && <button onClick={() => nav.show({ mode: "delivery", id: work.id })}>Review delivery brief</button>}
   </section>;
 }
 
@@ -52,9 +52,7 @@ interface WorkspaceProps {
   children: (pane: { show: (view: View) => void; close: () => void; visible: boolean; /** Opens a comment on the findings in the pane. False when they are not there. */ reveal: (comment: PassageComment) => boolean }) => ReactNode;
   work: Implementation | undefined;
   open: (id: string) => void;
-  launch: (question: string) => void;
   agent: AgentDefault;
-  discussionId: string;
   comments: PassageComment[];
   message: RefObject<HTMLTextAreaElement | null>;
   coreStopped: boolean;
@@ -62,11 +60,10 @@ interface WorkspaceProps {
   onFile: OpenFile;
 }
 
-export function ExperimentWorkspace({ children, work, open, launch, agent, discussionId, comments, message, coreStopped, onNoteProblem, onFile }: WorkspaceProps) {
+export function ExperimentWorkspace({ children, work, open, agent, comments, message, coreStopped, onNoteProblem, onFile }: WorkspaceProps) {
   const [chosen, setView] = useState<View | null>();
   // An experiment starts with its pane open. The discussion of a new one can be on screen before the experiment itself is known.
   const view = chosen === undefined ? experimentOf(work) ? { mode: "results" as const, id: undefined } : null : chosen;
-  const linked = useWorkspaceStore(state => view?.mode === "brief" ? state.workspace?.implementations : undefined);
   const selected = useWorkspaceStore(state => state.workspace?.implementations.find(item => item.id === view?.id));
   const target = selected ?? work;
   const experiment = experimentOf(target);
@@ -80,8 +77,6 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
     setWanted(comment);
     return true;
   };
-  const [question, setQuestion] = useState("");
-  const [criteria, setCriteria] = useState("");
   const [draft, setDraft] = useState<{ id: string; revision: number; text: string }>();
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
@@ -121,24 +116,14 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
     if (action === "start") { show({ mode: "results" }); open(target.discussionId); }
   };
   const editing = draft && draft.id === target?.id ? draft : undefined;
-  const title = view?.mode === "brief" ? "Experiment brief" : experiment?.started ? "Implementation" : review ? "Delivery brief" : latest ? "Findings" : "Experiment brief";
+  const title = experiment?.started ? "Implementation" : review ? "Delivery brief" : latest ? "Findings" : "Experiment brief";
   return <Navigation.Provider value={{ show, open, openFile: onFile }}>
     {children({ show, close, visible: !!view, reveal })}
     {view && <aside className="experiment-pane" tabIndex={-1} ref={pane} aria-label={title}>
       <header>{title}<button aria-label="Close pane" onClick={close}><Icon name="close" /></button></header>
       <ExperimentFiles work={target}>
       <article ref={page} tabIndex={0} aria-label={`${title} text`}>
-        {view.mode === "brief" ? <>
-          {linked?.filter(item => item.planningDiscussionId === discussionId && experimentOf(item)).map(item => <p key={item.id}>
-            <button onClick={() => open(item.discussionId)}>{item.scope.title} ↗</button>
-            {!experimentOf(item)?.started && <button onClick={() => show({ mode: "delivery", id: item.id })}>Review delivery brief</button>}
-          </p>)}
-          <h2>What do you want to test?</h2>
-          <textarea aria-label="Experiment question" value={question} onChange={event => setQuestion(event.target.value)} />
-          <h3>What to judge</h3>
-          <textarea aria-label="What to judge" value={criteria} onChange={event => setCriteria(event.target.value)} />
-          <p>Compare promising approaches in a separate worktree. Include the creative goal and earlier feedback from Discussion.</p>
-        </> : target && experiment && <>
+        {target && experiment && <>
           {experiment.started ? <>
             <small className="experiment-progress">{target.completion?.status ?? "In progress"}</small><h2>{target.scope.title}</h2>
             <p>Delivery brief · Revision {experiment.revision}</p><PlainMarkdown className="experiment-text" text={experiment.requirements} />
@@ -174,15 +159,18 @@ export function ExperimentWorkspace({ children, work, open, launch, agent, discu
       </article>
       </ExperimentFiles>
       <footer>
-        {view.mode === "brief" ? <SubmitButton className="primary" disabled={!question.trim() || !criteria.trim() || question.length + criteria.length + 20 > maxGoalLength} onClick={() => launch(question.trim() + judge + criteria.trim())}>Handoff…</SubmitButton>
-        : target && experiment && (experiment.started ? <button onClick={() => open(target.planningDiscussionId!)}>Open discussion</button>
+        {target && experiment && (experiment.started ? <button onClick={() => open(target.planningDiscussionId!)}>Open discussion</button>
         : review ? <>
           <button onClick={() => work ? show({ mode: "results" }) : close()}>Back</button>
           <SubmitButton className="primary" disabled={busy || !!editing || !experiment.revision} onClick={() => confirmation === experiment.revision ? send("start") : setConfirmation(experiment.revision)}>{confirmation === experiment.revision ? "Start implementation" : "Handoff…"}</SubmitButton>
         </> : <>
           {findings && comments.length > 0 && <button className="pending" title="Go to your message" onClick={() => message.current?.focus()}>{comments.length} {comments.length === 1 ? "comment" : "comments"} in your message</button>}
-          <button onClick={() => show({ mode: "delivery", id: target.id })}>Review delivery brief</button>
-          <SubmitButton className="primary" disabled={busy || !latest} onClick={() => send("share")}>{experiment.shares.length ? "Update Discussion" : "Share findings"}</SubmitButton>
+          {target.scope.type === "brief" ? latest && !isWriting && (experiment.shares.some(item => item.findings === latest.text)
+            ? <small>Findings sent to Discussion</small>
+            : <SubmitButton className="primary" disabled={busy} onClick={() => send("share")}>Submit findings</SubmitButton>) : <>
+            <button onClick={() => show({ mode: "delivery", id: target.id })}>Review delivery brief</button>
+            <SubmitButton className="primary" disabled={busy || !latest} onClick={() => send("share")}>{experiment.shares.length ? "Update Discussion" : "Share findings"}</SubmitButton>
+          </>}
         </>)}
       </footer>
     </aside>}

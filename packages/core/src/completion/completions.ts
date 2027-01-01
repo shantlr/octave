@@ -120,7 +120,7 @@ export class Completions {
   async handle(command: CompletionCommand): Promise<CompletionResults[CompletionCommand["type"]]> {
     if (command.type === "delivery.save") return this.#saveDelivery(command.repositoryId, command.delivery);
     const implementation = this.#host.implementations.find(command.discussionId);
-    if (implementation?.scope.type === "goal" && implementation.scope.experiment?.started === false) return { status: "rejected", reason: "unknown-implementation" };
+    if (implementation?.scope.experiment?.started === false) return { status: "rejected", reason: "unknown-implementation" };
     if (command.type === "completion.files" || command.type === "completion.file") return this.#readChanges(implementation, command);
     if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
     switch (command.type) {

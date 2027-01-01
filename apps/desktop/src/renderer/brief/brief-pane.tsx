@@ -1,4 +1,4 @@
-import { BriefPlan } from "./plan.tsx";
+import { BriefPlan, BriefTypeField } from "./plan.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
 import { useEntryIds } from "../conversation/selectors.ts";
 import { briefLines, documentText, includedDecisions, maxBriefLength, type Brief, type BriefResults, type BriefUpdate, type DesignRevision, type Discussion } from "@octave/contracts";
@@ -71,7 +71,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
   const save = async () => {
     if (!edit || isLocked) return;
     setSaving(true);
-    const result = await saveDocument(id, brief, edit.text, edit.agentVersion);
+    const result = await saveDocument(id, brief, edit.text, edit.agentVersion, edit.type === "experiment" ? discussion.title : undefined);
     setSaving(false);
     if (result.status === "saved") {
       onBrief(result.brief);
@@ -92,7 +92,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
 
   if (brief.plan) return <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.round(window.innerWidth * 0.53)} limits={widths} onWidth={async next => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
-    <BriefPlan discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff}/>
+    <BriefPlan commenting={commenting} comments={own} page={page} discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff}/>
   </RightPane>;
 
   return (
@@ -114,6 +114,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
           {edit ? (
             <>
               {edit.problem && <p className="problem" role="alert">{edit.problem}</p>}
+              <BriefTypeField value={edit.type ?? "implementation"} disabled={isLocked} change={type => change(id, { edit: { ...edit, type } })}/>
               <textarea
                 aria-label="Edit brief"
                 autoFocus
@@ -131,7 +132,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
             </div>
           ) : (
             <>
-              <small>{state}{!isPast && last && <> · {last.author === "user" ? "Edited by you" : <>Updated <Age time={last.updatedAt} /></>}</>}</small>
+              <small>Implementation · {state}{!isPast && last && <> · {last.author === "user" ? "Edited by you" : <>Updated <Age time={last.updatedAt} /></>}</>}</small>
               {!isPast && <small>Select text to comment</small>}
               <h1>{discussion.title}</h1>
               {isPast ? (

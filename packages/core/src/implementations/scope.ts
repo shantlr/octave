@@ -14,6 +14,7 @@ export function titleOf(goal: string) {
 
 /** The first message of the discussion. The scope itself stands in front of it, as in front of the first message to every later session. */
 export function firstMessage(scope: ImplementationScope) {
+  if (scope.type === "brief" && scope.experiment) return `Run only the experiment “${scope.title}” (Ready ${scope.number}). Report findings. Do not start delivery.`;
   return scope.type === "brief" ? `Implement the approved brief “${scope.title}” (Ready ${scope.number}).` : scope.markdown;
 }
 
@@ -25,7 +26,7 @@ export const titleOfLaunch = (text: string) => /^Implement the approved brief �
  * lost after a change of the agent. Rules of the repository are named, because agents start without the settings of the person.
  */
 export function introduce({ scope, branch, baseRef, base, mockupExported }: StoredImplementation, labels: string[] = []) {
-  const about = scope.type === "brief" ? "The person approved this brief. It is the scope of the work, and it does not change." : scope.experiment ? scope.experiment.started ? "The person approved delivery in the existing experiment checkout." : "Experiment only. Compare promising approaches in running code against the criteria. Preserve runnable examples. Lead each report with a short conclusion, then compare alternatives in separate paragraphs including rejected options, example paths and unresolved questions. Do not start delivery until explicitly authorized through Handoff." : "The person wants this small fix. It is the whole scope of the work.";
+  const about = scope.type === "brief" && !scope.experiment ? "The person approved this brief. It is the scope of the work, and it does not change." : scope.experiment ? scope.experiment.started ? "The person approved delivery in the existing experiment checkout." : "Experiment only. Compare promising approaches in running code against the criteria. Preserve runnable examples. Lead each report with a short conclusion, then compare alternatives in separate paragraphs including rejected options, example paths and unresolved questions. Do not start delivery until explicitly authorized through Handoff." : "The person wants this small fix. It is the whole scope of the work.";
   return `You are implementing something in a Git repository.
 
 - Your working folder is a checkout that was made for this work alone. It is on the branch ${branch}, which started from ${branchNameOf(baseRef)} at ${base.slice(0, 10)}. Work only in this folder.

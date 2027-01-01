@@ -20,7 +20,7 @@ import { StartedFrom } from "./started-from.tsx";
 import { explainLaunch } from "./words.ts";
 
 /** What is about to be implemented, and the projects whose repositories can be meant. */
-export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds: string[] } | { type: "goal"; experiment?: string; discussionId: string | null; projectIds: string[] };
+export type LaunchIntent = { type: "brief"; revision: BriefRevision; projectIds: string[] } | { type: "goal"; discussionId: string | null; projectIds: string[] };
 
 interface LaunchDialogProps {
   initialPermissions?: { projectId: string; auto: boolean } | undefined;
@@ -46,8 +46,8 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
   /** What is on its way. It stays on screen while the dialog fades out, after the draft was cleared. */
   const [submitted, setSubmitted] = useState<string>();
   const isStarting = submitted !== undefined;
-  const experiment = intent.type === "goal" ? intent.experiment : undefined;
-  const goal = submitted ?? experiment ?? draft.text;
+  const prepared = intent.type === "brief" && intent.revision.artifacts.some(ref => ref.kind === "outcome" && ref.briefType === "experiment");
+  const goal = submitted ?? draft.text;
   const plan = intent.type === "brief" && workspace.briefs[intent.revision.discussionId]?.plan;
   const planned = plan ? plannedBranch(plan, workspace.features.find(({ id }) => intent.type === "brief" && id === intent.revision.discussionId)) : undefined;
   const choice = useLaunchRepository(workspace, intent.projectIds, planned);
@@ -72,10 +72,10 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
   const start = async () => {
     if (!canStart) return;
     setSubmitted(goal);
-    const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), ...(experiment && { experiment: true as const }), discussionId: intent.discussionId };
-    const result = await window.octave.implementations.launch({ launchId, runner: runner.runner, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" && runner.runner === "local" ? base?.setupCommand ?? null : setup.value.trim() || offer.command }, intent.type === "goal" && !experiment ? { place, text: goal } : undefined).catch(() => undefined);
+    const source: LaunchSource = intent.type === "brief" ? { type: "brief", revisionId: intent.revision.id } : { type: "goal", goal: goal.trim(), discussionId: intent.discussionId };
+    const result = await window.octave.implementations.launch({ launchId, runner: runner.runner, source, ...launch, selection, ...(autoPermissions !== undefined && { autoPermissions }), setupCommand: intent.type === "brief" && runner.runner === "local" ? base?.setupCommand ?? null : setup.value.trim() || offer.command }, intent.type === "goal" ? { place, text: goal } : undefined).catch(() => undefined);
     if (result?.status === "accepted") {
-      if (intent.type === "goal" && !experiment) clearSubmitted(place, goal);
+      if (intent.type === "goal") clearSubmitted(place, goal);
       return onLaunched(result.discussionId);
     }
     setProblem(explainLaunch(result));
@@ -104,10 +104,13 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
   };
 
   return (
-    <Dialog label={intent.type === "brief" ? "Implement now" : experiment ? "Start experiment" : "Quick fix"} pickers={intent.type === "brief"} className={intent.type === "brief" ? "editor launch brief-launch" : "editor launch"} isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
+    <Dialog label={prepared ? "Start experiment" : intent.type === "brief" ? "Implement now" : "Quick fix"} pickers={intent.type === "brief"} className={intent.type === "brief" ? "editor launch brief-launch" : "editor launch"} isChanged={(intent.type === "goal" && goal.trim() !== "") || setup.changed} onClose={onClose}>
       <Form onSubmit={() => intent.type === "goal" ? start() : undefined}>
-        <h2>{intent.type === "brief" ? "Implement now" : experiment ? "Start experiment?" : "Quick fix"}</h2>
-        {experiment ? <p className="lead">{experiment}</p> : intent.type === "brief" ? (
+        <h2>{prepared ? "Start experiment?" : intent.type === "brief" ? "Implement now" : "Quick fix"}</h2>
+        {prepared && intent.type === "brief" ? <div className="lead">
+          <strong>{intent.revision.title} · Ready {intent.revision.number}</strong>
+          <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "17vh", overflow: "auto" }} tabIndex={0}>{intent.revision.markdown.replace(/^# .*\n\nProject: .*\n\n## Goal\n\n/, "").replace(/^## /gm, "")}</div>
+        </div> : intent.type === "brief" ? (
           <p className="lead">
             “{intent.revision.title}”, Ready {intent.revision.number}. The agent gets exactly this brief.
           </p>
@@ -160,8 +163,8 @@ export function LaunchDialog({ initialPermissions, initialRunner, intent, agent,
           <button type="button" className="quiet" onClick={onClose}>
             Cancel
           </button>
-          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} title={intent.type === "brief" ? `Implement “${intent.revision.title}”` : undefined} onClick={intent.type === "brief" ? start : undefined} workingText="Starting" disabled={!canStart}>
-            {experiment ? "Start experiment" : "Start"}
+          <SubmitButton type={intent.type === "brief" ? "button" : "submit"} title={prepared ? "Start experiment" : intent.type === "brief" ? `Implement “${intent.revision.title}”` : undefined} onClick={intent.type === "brief" ? start : undefined} workingText="Starting" disabled={!canStart}>
+            {prepared ? "Start experiment" : "Start"}
           </SubmitButton>
         </footer>
       </Form>

@@ -1271,7 +1271,7 @@ export class Core {
   #experiment(request: ExperimentRequest): { status: "saved" | "stale" | "blocked" } {
     const work = this.#store.implementations.find(request.implementationId);
     const experiment = experimentOf(work);
-    if (!work || !experiment || !work.planningDiscussionId || work.status !== "started" || work.isDropped || work.scope.type !== "goal") return { status: "blocked" };
+    if (!work || !experiment || !work.planningDiscussionId || work.status !== "started" || work.isDropped || (work.scope.type === "brief" && request.action !== "share")) return { status: "blocked" };
     if (experiment.started || String(experiment.revision) !== request.revision) return { status: "stale" };
     const persistExperiment = (): WorkspaceChange => {
       this.#store.implementations.saveExperiment(work.id, experiment, request.revision);
@@ -1290,9 +1290,10 @@ export class Core {
     if (request.action === "share") {
       const entry = request.entryId && this.#store.findEntry(request.entryId);
       if (!entry || entry.discussionId !== discussionId || entry.role !== "agent" || !entry.text.trim() || this.#isBusy(discussionId)) return { status: "blocked" };
+      if (experiment.shares.some(share => share.findings === entry.text)) return { status: "stale" };
       discussionId = work.planningDiscussionId;
       experiment.shares.push({ submissionId, findings: entry.text, note: request.text });
-      text = `Experiment findings for ${experiment.question}\n\n${entry.text}\n\nUse this as evidence only. Recommend a next step. Delivery has not started.\n${request.text}`;
+      text = `Experiment findings for ${experiment.question}\n\n${entry.text}\n\nUse this as evidence only. Recommend a next step. Preserve all drafts unchanged. Delivery requires separate Handoff.\n${request.text}`;
     } else {
       if (!experiment.requirements.trim() || this.#store.findDiscussion(discussionId)?.closedAt !== null) return { status: "blocked" };
       experiment.started = true;

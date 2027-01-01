@@ -24,6 +24,7 @@ export interface BriefEvidence {
 /** A design or another product of the work. */
 export interface ArtifactReference {
   /** Frozen workspace content at brief approval. */
+  briefType?: "experiment";
   digest?: string;
   title?: string;
   id: string;

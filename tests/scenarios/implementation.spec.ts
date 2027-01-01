@@ -56,20 +56,17 @@ const hint = (octave: Instance) => octave.page.locator(".composer [role=status]"
 /** The row of an implementation, with the status in it. */
 const row = (octave: Instance, title: string) => octave.row("Octave", title);
 
-test("experiment findings and reviewed delivery continue in the same checkout", async ({ lab, agents }) => {
+import { openLegacyExperiment } from "../support/implementers.ts";
+
+test("legacy experiment findings and reviewed delivery continue in the same checkout", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "experiment", createApp(lab));
   const { page } = octave;
   const capture = async (state: string) => {
     await page.screenshot({ path: `test-reports/screenshots/experiment-${state}.png`, animations: "disabled", scale: "css" });
   };
-  await button(octave, "Experiment Handoff…").click();
   const question = "Can the kite turn smoothly?";
-  await page.getByLabel("Experiment question").fill(question);
-  await page.getByLabel("What to judge").fill("Keep the fabric soft at small sizes.");
-  await capture("G1");
   const pane = page.locator(".experiment-pane");
-  await pane.getByRole("button", { name: "Handoff…" }).click();
-  await button(octave, "Start experiment").click();
+  await openLegacyExperiment(octave, claudeCode, { question, criteria: "Keep the fabric soft at small sizes." });
   const work = await implementationOf(octave, question);
   const claude = await agents.claude(work.scope.markdown);
   const first = await claude.message(1);

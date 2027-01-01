@@ -14,7 +14,7 @@ import { PaneButton } from "./pane-button.tsx";
 const knowledgeDescription = "What the agent is told besides your message";
 
 export interface HeaderActions {
-  onExperiment: (question: string) => void;
+
   onRename: (title: string) => void;
   onClose: () => void;
   onLinks: () => void;
@@ -123,7 +123,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
         {!implementation && <PaneButton name="Studio" editing icon="studio" shortcut={paneKeys.studio} isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
         <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
         <TerminalButton discussion={discussion} panes={panes} editing={!implementation} />
-        {implementation && !(implementation.scope.type === "goal" && implementation.scope.experiment?.started === false) && implementation.branch !== null && <PaneButton name="Review" editingIn={message} icon="changes" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={(source) => panes.toggle(discussion.id, "review", source)} />}
+        {implementation && implementation.scope.experiment?.started !== false && implementation.branch !== null && <PaneButton name="Review" editingIn={message} icon="changes" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={(source) => panes.toggle(discussion.id, "review", source)} />}
         {!implementation && brief}
       </div>
     </header>

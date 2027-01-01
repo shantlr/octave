@@ -149,7 +149,7 @@ async function runAnswers(who: string, selection: AgentSelection) {
 }
 
 /** What an agent does with the planning tool, for a rehearsal. */
-async function savePlan(id: string, branch: string, played: { title: string; document: string; requires?: string[] }[]) {
+async function savePlan(id: string, branch: string, played: { type?: "experiment"; title: string; document: string; requires?: string[] }[]) {
   await page.evaluate(async ([id, branch, played]) => {
     const bridge = (globalThis as unknown as Global).octave;
     const outcomes = played.map((item, index) => ({ requires: [], ...item, id: "feature-" + index, mockups: [] }));
@@ -193,6 +193,17 @@ async function coordinate(who: string, selection: AgentSelection) {
   check("drafting starts no implementation", !coordinated.implementations.some(item => item.planningDiscussionId === explicit.id()));
 
   console.log(`--- ${who}: a shared branch`);
+  await explicit.send("prepare experiment", "Before delivery, prepare an experiment brief to see whether caching cuts offline load times. Aim for faster opening. Judge by median milliseconds. Keep the delivery brief intact. Planning only.");
+  const trial = { type: "experiment" as const, title: "Cache", document: "## Question\nDoes caching help?\n## Objective\nOpen faster.\n## Judging criteria\n- Median milliseconds" };
+  if (values.rehearse) await savePlan(explicit.id(), "main", [merged.briefs[0]!, trial]);
+  const outcomes = async () => (await workspace()).briefs[explicit.id()]!.plan?.outcomes ?? [];
+  const firstTrial = (await outcomes()).find(node => node.type === "experiment");
+  check("experiment is saved alongside delivery", !!firstTrial && (await outcomes()).length === 2);
+  await explicit.send("revise experiment", "Include cold starts in the criteria too. Keep everything else.");
+  if (values.rehearse) await savePlan(explicit.id(), "main", [merged.briefs[0]!, { ...trial, document: trial.document + "\n- Cold starts" }]);
+  const updated = (await outcomes()).find(node => node.id === firstTrial?.id);
+  check("the same experiment keeps both criteria", updated?.type === "experiment" && /cold/i.test(updated.document) && /median/i.test(updated.document));
+
   const shared = await startDiscussion(selection);
   // The words "branch" and "Git" must not come from the person.
   const planned = await shared.send("a feature in parts that need each other", "Start the brief, planning only, without mockups or research. A new message composer in three substantial parts, each of them weeks of work that we hand off separately: a message editor that keeps drafts, an engine for AI suggestions, and a review of those suggestions in the editor, which needs both of the others.", "A message composer.\n\n## Acceptance checks\n- [ ] It keeps drafts\n");
