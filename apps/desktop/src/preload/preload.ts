@@ -46,6 +46,7 @@ const bridge: OctaveBridge = {
   refreshCatalog: (force) => send({ type: "catalog.refresh", ...(force && { force }) }),
   answerRequest: (runId, requestId, decision) => send({ type: "request.answer", runId, requestId, decision }),
   saveSidebarOrder: (projectId, discussionIds) => send({ type: "sidebar.order", projectId, discussionIds }),
+  saveProjectOrder: (projectIds) => send({ type: "projects.order", projectIds }),
   saveSidebarWidth: (width) => send({ type: "sidebar.resize", width }),
   saveCommitDetailsWidth: (width) => send({ type: "commit-details.resize", width }),
   saveFilePaneWidth: (part, width) => send({ type: "file-pane.resize", part, width }),

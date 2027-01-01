@@ -73,7 +73,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 }
 .project-list { position: relative; flex: 1; min-height: 0; margin-bottom: -12px; }
 .projects {
-  height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 10px;
+  height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 7px 5px 10px;
   scroll-padding-bottom: 20px;
   /* The timeline is inactive when everything fits. Keep the mask until the last scroll position. */
   animation: project-edge auto step-end both;
@@ -84,8 +84,14 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   to { mask-image: none; }
 }
 :is(.project-ideas, .projects-heading > .quiet)[aria-current] { color: var(--accent); background: var(--selected); }
-.project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
-.projects > section:first-child .project-heading { margin-top: 13px; }
+/* The gap above belongs to the project and moves with it. */
+.projects > section { position: relative; display: flow-root; padding-top: 6px; }
+.projects > :is(.held, .landing) { z-index: 1; isolation: isolate; }
+.projects > :is(.held, .landing)::before { content: ""; position: absolute; z-index: -1; inset: 3px 0 -3px; border-radius: 9px; background: var(--side); transition: box-shadow 160ms; }
+.projects > .held::before { box-shadow: 0 4px 14px #20213922; }
+.projects[data-moving], .projects[data-moving] * { cursor: grabbing; }
+.move-announcement { position: absolute; clip-path: inset(50%); pointer-events: none; }
+.project-heading { display: flex; align-items: center; border-radius: 8px; user-select: none; touch-action: pan-x; }
 .project-heading:hover { background: #edeff9; }
 .project-heading:has(.project-link[aria-current]) { background: var(--selected); color: var(--accent); }
 .project-toggle { display: grid; place-items: center; width: 27px; height: 35px; }
@@ -857,6 +863,7 @@ button.download:hover { color: var(--accent); background: var(--selected); }
 .closed-row button { color: var(--accent); padding: 4px 8px; }
 .closed-row button:hover { background: #dedff5; }
 .projects:has(~ .close-notice) { padding-bottom: 116px; scroll-padding-bottom: 116px; }
+.selection-actions + .close-notice { bottom: 56px; }
 .close-notice {
   position: absolute; z-index: 2; bottom: 6px; left: 0; right: 0;
   display: flex; align-items: flex-start; gap: 3px; padding: 9px 6px 9px 13px;

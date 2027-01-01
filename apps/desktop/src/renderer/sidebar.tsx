@@ -18,8 +18,10 @@ import { lookForEditors } from "./editors/editors.ts";
 import { FolderProblem, OpenRepositoryItems, useFolderOpener } from "./editors/open-folder.tsx";
 import { DraftRows } from "./brief/draft-rows.tsx";
 import type { ShownBrief } from "./brief/use-brief.ts";
+import { inOrder } from "./in-order.ts";
+import { ProjectList } from "./project-list.tsx";
 import { DiscussionList } from "./discussion-list.tsx";
-import { ariaKeys, label, newDiscussion, openIdeasKey, settingsKey } from "./shortcuts.ts";
+import { ariaKeys, isMac, label, newDiscussion, openIdeasKey, settingsKey } from "./shortcuts.ts";
 import { OctaveLogo } from "./logo/octave-logo.tsx";
 import { Icon, Menu, Tile } from "./controls.tsx";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
@@ -60,7 +62,24 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
   }));
   const width = useRef(initialWidth);
   const nav = useRef<HTMLElement>(null);
-  const { projects = [] } = workspace ?? {};
+  // On screen at once. The workspace has the order that was saved last.
+  const [projectOrder, setProjectOrder] = useState<string[]>();
+  const [orderFailed, setOrderFailed] = useState(false);
+  const projects = inOrder(workspace?.projects ?? [], projectOrder ?? []);
+  const latestOrder = useRef<string[]>(undefined);
+  async function saveProjectOrder(ids: string[]) {
+    latestOrder.current = ids;
+    setProjectOrder(ids);
+    setOrderFailed(false);
+    try {
+      await window.octave.saveProjectOrder(ids);
+    } catch {
+      // A later move has the whole order, so only its own failure counts.
+      if (latestOrder.current !== ids) return;
+      setProjectOrder(undefined);
+      setOrderFailed(true);
+    }
+  }
   const discussions = workspace?.discussions.filter(({ closedAt, focus }) => !focus && closedAt === null) ?? [];
   const current = discussions.find(({ id }) => id === selectedId);
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
@@ -144,17 +163,16 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
         </div>
         <div className="project-list" {...closed.events}>
           <ClosedRows.Provider value={closed.row}>
-          <div className="projects" onContextMenu={notes.openFromRow} onScroll={event => {
+          <ProjectList onOrder={ids => void saveProjectOrder(ids)} onContextMenu={notes.openFromRow} onScroll={event => {
             event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
             notes.hide();
-          }}>
-            {projects.map((project) => (
-              <section key={project.id} aria-label={project.name}>
+          }} sections={projects.map((project) => ({ id: project.id, name: project.name, content: (
+              <>
                 <div className="project-heading">
                   <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
                     <Icon name="disclosure" small />
                   </button>
-                  <button className="project-link" aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
+                  <button className="project-link" title={projects.length > 1 ? `Drag or press ${isMac ? "Option" : "Alt"} + ↑ / ↓ to move` : undefined} aria-keyshortcuts={projects.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined} aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
                     <Tile {...project} />
                     <span>{project.name}</span>
                   </button>
@@ -205,12 +223,13 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
                     {(discussion, collapsed) => row(discussion, project.id, collapsed)}
                   </DiscussionList>
                 </div>
-              </section>
-            ))}
-          </div>
+              </>
+            ) }))} />
           </ClosedRows.Provider>
           {selection.actions}
-          {selection.notice}
+          {orderFailed
+            ? <div role="alert" className="close-notice"><span>Could not save the order of the projects. The last saved order is back.</span><button aria-label="Dismiss" onClick={() => setOrderFailed(false)}><Icon name="close" /></button></div>
+            : selection.notice}
         </div>
         {instance.profileKind !== "personal" && (
           <footer className="instance">

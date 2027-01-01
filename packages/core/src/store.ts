@@ -216,6 +216,14 @@ export class Store {
     return this.#projects();
   }
 
+  /** Projects that the list misses keep their order and follow. Returns the order of all of them. */
+  orderProjects(ids: string[]) {
+    const known = this.#projects().map(({ id }) => id);
+    const order = [...ids.filter((id) => known.includes(id)), ...known.filter((id) => !ids.includes(id))];
+    order.forEach((id, position) => this.#run(`UPDATE projects SET position = ? WHERE id = ?`, position, id));
+    return order;
+  }
+
   setProjectPermissions(id: string, auto: boolean) {
     this.#run(`UPDATE projects SET auto_permissions = ? WHERE id = ?`, Number(auto), id);
   }

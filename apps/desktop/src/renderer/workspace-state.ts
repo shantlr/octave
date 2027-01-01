@@ -1,4 +1,5 @@
 import { addEntries, appendText, type Transcripts } from "./conversation/entries.ts";
+import { inOrder } from "./in-order.ts";
 import { upsert } from "./upsert.ts";
 import { applyIdeasChange, type IdeasPlace } from "./ideas/ideas-state.ts";
 import { applyBriefChange } from "./handoff/brief-state.ts";
@@ -255,6 +256,8 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
       return { ...next, catalog: event.catalog };
     case "project.changed":
       return { ...next, projects: upsert(next.projects, event.project) };
+    case "projects.ordered":
+      return { ...next, projects: inOrder(next.projects, event.projectIds) };
     case "discussion.changed": {
       const isNew = !next.discussions.some(({ id }) => id === event.discussion.id);
       const discussions = isNew && event.placement === "first" ? [event.discussion, ...next.discussions] : upsert(next.discussions, event.discussion);

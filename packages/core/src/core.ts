@@ -583,6 +583,8 @@ export class Core {
       case "sidebar.order":
         this.#store.saveSidebarOrder(command.projectId, command.discussionIds);
         return null;
+      case "projects.order":
+        return this.#accept(() => [{ type: "projects.ordered", projectIds: this.#store.orderProjects(command.projectIds) }]);
       case "sidebar.resize":
         this.#store.saveSidebarWidth(command.width);
         return null;

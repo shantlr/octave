@@ -83,6 +83,7 @@ test.each<[{ type: string; [field: string]: unknown }, ...object[]]>([
   [{ type: "usage.get", runId: "r" }, { runId: undefined }, { scope: "everything" }],
   [{ type: "inventory.get", discussionId: "d", backendId: "codex" }, { backendId: undefined }],
   [{ type: "sidebar.order", projectId: "p", discussionIds: ["b", "a"] }, { discussionIds: ["a", ""] }],
+  [{ type: "projects.order", projectIds: ["b", "a"] }, { projectIds: ["a", ""] }, { projectIds: "a" }],
   [{ type: "sidebar.resize", width: 200 }, { width: 199 }, { width: 250.5 }],
   [{ type: "commit-details.resize", width: 242 }, { width: 241 }, { width: 1201 }, { width: 300.5 }],
   [{ type: "file-pane.resize", part: "pane", width: 280 }, { width: 279 }, { part: "other" }],

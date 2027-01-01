@@ -174,3 +174,9 @@ test("repair marks a missed background reply unread exactly once", () => {
   const read = reduce(reduce(repaired, { type: "selected", discussionId: "b" }), { type: "selected", discussionId: "a" });
   expect(reduce(read, loaded).unread.size).toBe(0);
 });
+
+test("a saved order moves the projects, and one that it does not know stays last", () => {
+  const named = (id: string): WorkspaceChange => ({ type: "project.changed", project: { id, name: id, color: "#000000", agentOverride: null } });
+  const state = play(named("q"), named("r"), { type: "projects.ordered", projectIds: ["r", "gone", "p"] });
+  expect(state.workspace!.projects.map(({ id }) => id)).toEqual(["r", "p", "q"]);
+});

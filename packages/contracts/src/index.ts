@@ -323,6 +323,8 @@ export type WorkspaceChange =
   | { type: "request.changed"; request: PermissionRequest }
   | { type: "catalog.changed"; catalog: AgentCatalog }
   | { type: "project.changed"; project: Project }
+  /** Every project, in the order that was saved. */
+  | { type: "projects.ordered"; projectIds: string[] }
   | { type: "discussion.changed"; discussion: Discussion; placement?: "first" | "last" }
   | { type: "decision.changed"; decision: DecisionRecord }
   | { type: "comment.changed"; comment: PassageComment }
@@ -404,6 +406,8 @@ export type CoreCommand =
   | { type: "catalog.refresh"; /** The user asked for a check, so a recent one does not count. */ force?: true }
   | { type: "request.answer"; runId: string; requestId: string; decision: Decision }
   | { type: "sidebar.order"; projectId: string; discussionIds: string[] }
+  /** The first of all projects comes first. Those that are missing follow in their order. */
+  | { type: "projects.order"; projectIds: string[] }
   | { type: "sidebar.resize"; width: number }
   | { type: "commit-details.resize"; width: number }
   | { type: "file-pane.resize"; part: FilePanePart; width: number }
@@ -481,6 +485,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "runner.setup": SetupReply;
   "request.answer": AnswerResult;
   "sidebar.order": null;
+  "projects.order": { status: "accepted" };
   "sidebar.resize": null;
   "commit-details.resize": null;
   "file-pane.resize": null;
@@ -562,6 +567,7 @@ export interface OctaveBridge {
   setupRunner(request: SetupRequest): Promise<SetupReply>;
   answerRequest(runId: string, requestId: string, decision: Decision): Promise<AnswerResult>;
   saveSidebarOrder(projectId: string, discussionIds: string[]): Promise<null>;
+  saveProjectOrder(projectIds: string[]): Promise<CommandResults["projects.order"]>;
   saveSidebarWidth(width: number): Promise<null>;
   saveCommitDetailsWidth(width: number): Promise<null>;
   saveFilePaneWidth(part: FilePanePart, width: number): Promise<null>;
@@ -875,6 +881,9 @@ export function parseCommand(value: unknown): Command {
     case "sidebar.order":
       fields("projectId", "discussionIds");
       return { type: "sidebar.order", projectId: id("projectId"), discussionIds: parseIds(input["discussionIds"], "discussionIds") };
+    case "projects.order":
+      fields("projectIds");
+      return { type: "projects.order", projectIds: parseIds(input["projectIds"], "projectIds") };
     case "sidebar.resize":
     case "commit-details.resize": {
       fields("width");
