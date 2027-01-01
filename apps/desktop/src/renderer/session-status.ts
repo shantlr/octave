@@ -12,17 +12,19 @@ function derive(state: WorkspaceState) {
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses, statuses.get(id ?? ""))]));
-  // Once a discussion has any implementation, the briefs that nobody started show beside it. The count waits for a merge.
+  // A loaded dependency plan can be expanded before launch. Other drafts appear after the first implementation.
   const briefCounts = new Map<string, { merged: number; total: number }>();
+  const briefTrees = new Map<string, BriefProgress[]>();
   const briefDrafts = new Map<string, BriefProgress[]>();
   for (const { id } of open) {
     const work = groups.get(id);
-    if (!workspace || !work) continue;
+    if (!workspace || (!work && !workspace.briefs[id]?.plan?.outcomes.some(node => node.requires.length))) continue;
     const briefs = briefProgress(workspace, id);
+    if (briefs.some(brief => brief.requires?.length)) briefTrees.set(id, briefs);
     const drafts = briefs.filter(({ state }) => state === "Draft");
     if (!drafts.length) continue;
     briefDrafts.set(id, drafts);
-    if (!work.some(({ completion }) => completion?.status === "merged")) continue;
+    if (!work?.some(({ completion }) => completion?.status === "merged")) continue;
     briefCounts.set(id, { merged: briefs.filter(({ state }) => state === "Merged").length, total: briefs.length });
     if (summaries.get(id) === "Merged") summaries.set(id, "Unfinished");
   }
@@ -31,7 +33,7 @@ function derive(state: WorkspaceState) {
   // A folded group stands for its brainstorm and all active work in it.
   const groupAgents = new Map(Array.from(groups, ([id, work]) => [id, sharedAgent([id, ...work.filter(isActiveImplementation).map(item => item.discussionId)], agents)]));
   const checks = new Map(runs.map(run => [run.discussionId, run.checks?.find(item => !item.ended)]));
-  return { workspace, runs, requests, unread, parents, active, statuses, summaries, agents, groupAgents, briefCounts, briefDrafts, checks, busy: busySessions(state) };
+  return { workspace, runs, requests, unread, parents, active, statuses, summaries, agents, groupAgents, briefCounts, briefTrees, briefDrafts, checks, busy: busySessions(state) };
 }
 
 let cached: ReturnType<typeof derive> | undefined;

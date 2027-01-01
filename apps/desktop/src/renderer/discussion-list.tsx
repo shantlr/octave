@@ -1,3 +1,4 @@
+import type { BriefNavigation } from "./brief/draft-rows.tsx";
 import type { SessionButton } from "./session-selection.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import type { Discussion } from "@octave/contracts";
@@ -18,7 +19,7 @@ interface Props {
   sessionButton: SessionButton;
   isSelected: (id: string) => boolean;
   actions: (discussion: Discussion) => ReactNode;
-  drafts: (discussion: Discussion) => ReactNode;
+  briefs: BriefNavigation;
   /** Goes below the row and its sessions. */
   below: (discussion: Discussion) => ReactNode;
   children: (discussion: Discussion, collapsed?: boolean) => ReactNode;
@@ -72,7 +73,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, drafts, sessionButton, isSelected, below, children }: Props) {
+export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, briefs, sessionButton, isSelected, below, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
@@ -174,7 +175,7 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
               }}
               parent={discussion}
               actions={actions}
-              drafts={drafts}
+              briefs={briefs}
               sessionButton={sessionButton}
               sessions={sessions}
               selectedId={selectedId}

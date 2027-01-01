@@ -1429,12 +1429,12 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
 });
 
 /** Real discussions, joined by implementations and runs that only the window sees. */
-async function openFamilies(lab: Lab, families: { title: string; runner?: string; running?: boolean; asks?: boolean; children: { title: string; running?: boolean; merged?: boolean; runner?: string; asks?: boolean }[] }[]) {
+async function openFamilies(lab: Lab, families: { title: string; runner?: string; running?: boolean; asks?: boolean; children: { title: string; briefId?: string; running?: boolean; merged?: boolean; runner?: string; asks?: boolean }[] }[]) {
   const octave = await lab.open("families");
   const { page } = octave;
   const discussions = families.flatMap(({ title, children, runner, running, asks }, parent) => [
-    { id: `parent-${parent}`, title, parent: null, running: !!running, merged: false, runner, asks },
-    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, parent: `parent-${parent}`, running: !!child.running, merged: !!child.merged, runner: child.runner, asks: child.asks })),
+    { id: `parent-${parent}`, title, briefId: undefined, parent: null, running: !!running, merged: false, runner, asks },
+    ...children.map((child, index) => ({ id: `child-${parent}-${index}`, title: child.title, briefId: child.briefId, parent: `parent-${parent}`, running: !!child.running, merged: !!child.merged, runner: child.runner, asks: child.asks })),
   ]);
   await page.evaluate(async ({ discussions, projectId }) => {
     const { octave } = globalThis as unknown as { octave: OctaveBridge };
@@ -1462,9 +1462,16 @@ async function openFamilies(lab: Lab, families: { title: string; runner?: string
           const name = discussions.find(({ id }) => id === discussion.id)?.runner;
           return name ? { ...discussion, runnerId: result.runners.find((runner: { name: string }) => runner.name === name).id } : discussion;
         }),
-        implementations: children.map(({ id, title, parent, merged }) => ({
+        briefWork: {
+          ...result.briefWork,
+          revisions: [...result.briefWork.revisions, ...children.flatMap(({ id, parent, title, briefId }) => briefId ? [{
+            id: "revision-" + id, discussionId: parent, title, number: 1, markdown: title, decisions: [], evidence: [], approvedAt: "",
+            artifacts: [{ kind: "outcome", id: briefId, label: title, revision: null }],
+          }] : [])],
+        },
+        implementations: children.map(({ id, title, parent, merged, briefId }) => ({
           id: `work-${id}`, discussionId: id, planningDiscussionId: parent, repositoryId: "sample", repositoryName: "Sample",
-          scope: { type: "goal", title, markdown: title }, baseRef: "refs/heads/main", base: "base", targetRef: null, branch: null, agent,
+          scope: briefId ? { type: "brief", revisionId: "revision-" + id, title, markdown: title } : { type: "goal", title, markdown: title }, baseRef: "refs/heads/main", base: "base", targetRef: null, branch: null, agent,
           setupCommand: null, setup: { state: "none", exitCode: null, output: "" }, status: "started", issue: null, isDropped: false, completion: merged ? {
             operationId: `merge-${id}`, status: "merged", kind: "squash", targetRef: "refs/heads/main", source: "work", target: "base", result: "merged",
             mergedAt: "2026-01-01T00:00:00.000Z", issue: null, cleanup: { state: "removed", issue: null },
@@ -1833,6 +1840,64 @@ test("selecting sessions and clearing moves nothing in their rows", async ({ lab
     await clear();
   });
   await octave.quit();
+});
+
+test("sidebar shows a dependency chain before the first launch", async ({ lab }) => {
+  const { page, row } = await openFamilies(lab, [{ title: "Plan reports", children: [] }]);
+  const outcomes = ["Collect data", "Build report", "Check report"].map((title, index) => ({
+    id: "step-" + index, title, document: title, requires: index ? ["step-" + (index - 1)] : [], mockups: [],
+  }));
+  const saved = await page.evaluate(async brief => (globalThis as unknown as { octave: OctaveBridge }).octave.saveBrief("parent-0", brief), { ...emptyBrief, plan: { branch: "main", outcomes } });
+  expect(saved.status).toBe("accepted");
+  await page.reload();
+  await row("Plan reports").press("ArrowRight");
+  const rows = page.locator(".sessions [data-tree] .draft-brief");
+  await expect(rows.first()).toBeFocused();
+  await expect(rows.locator(".title")).toHaveText(outcomes.map(item => item.title));
+  const offsets = await rows.locator(".title").evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+  expect(offsets[1]).toBeGreaterThan(offsets[0]!);
+  expect(offsets[2]).toBeGreaterThan(offsets[1]!);
+});
+
+test("sidebar dependencies follow pane order and trace only on keyboard focus", async ({ lab }) => {
+  const titles = ["Create reusable templates", "Set up and run a report", "Include previous results", "Review the results", "Customize icons"];
+  const { page, row } = await openFamilies(lab, [
+    { title: "Report options", children: [
+      { title: titles[0]!, merged: true, briefId: "base" },
+      { title: titles[1]!, running: true, briefId: "run" },
+    ] },
+  ]);
+  const outcome = (index: number, id: string, ...requires: string[]) => ({ id, title: titles[index]!, document: titles[index]!, requires, mockups: [] });
+  const outcomes = [outcome(4, "icons"), outcome(0, "base"), outcome(1, "run", "base"), outcome(2, "past", "base"), outcome(3, "review", "past", "run")];
+  const saved = await page.evaluate(async brief => (globalThis as unknown as { octave: OctaveBridge }).octave.saveBrief("parent-0", brief), { ...emptyBrief, plan: { branch: "main", outcomes } });
+  expect(saved.status).toBe("accepted");
+  const rows = page.locator(".sessions [data-tree]");
+  const review = rows.nth(3).locator("button.draft-brief");
+  for (const width of [340, sidebarWidths.min]) {
+    await page.evaluate(width => (globalThis as unknown as { octave: OctaveBridge }).octave.saveSidebarWidth(width), width);
+    await page.reload();
+    await expect(rows.locator(".title")).toHaveText(titles);
+    await expect(review.locator("b")).toHaveText("+1");
+    await review.hover();
+    expect(await review.locator(".title").evaluate(el => el.clientWidth)).toBeGreaterThan(30);
+    await expect(page.locator("[data-required]")).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await row("Report options").press("ArrowRight");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+    await expect(review).toBeFocused();
+    await expect(page.locator("[data-required] .title")).toHaveText(titles.slice(1, 3));
+    await page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/tree-${width}.png`, animations: "disabled" });
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator("[data-required]")).toHaveCount(0);
+  }
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".session-toggle").first()).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowRight");
+  await review.click();
+  await expect(page.locator(".brief-pane")).toBeVisible();
+  await row(titles[1]!).click();
+  await expect(row(titles[1]!)).toHaveAttribute("aria-current", "true");
 });
 
 test("one rail connects an open discussion with everything below it", async ({ lab }) => {

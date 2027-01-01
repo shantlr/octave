@@ -16,7 +16,6 @@ import { useSessionClose } from "./session-close.tsx";
 import { useSessionNotes } from "./session-notes.tsx";
 import { lookForEditors } from "./editors/editors.ts";
 import { FolderProblem, OpenRepositoryItems, useFolderOpener } from "./editors/open-folder.tsx";
-import { DraftRows } from "./brief/draft-rows.tsx";
 import type { ShownBrief } from "./brief/use-brief.ts";
 import { inOrder } from "./in-order.ts";
 import { ProjectList } from "./project-list.tsx";
@@ -206,7 +205,7 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
                         {notes.preview(discussion)}
                       </>
                     )}
-                    drafts={discussion => <DraftRows closed={discussion.closedAt !== null} discussionId={discussion.id} shown={shownBrief} onOpen={onBrief} />}
+                    briefs={{ shown: shownBrief, onOpen: onBrief }}
                     below={discussion => close.warning(discussion, project.id)}
                     sessionButton={selection.button}
                     isSelected={selection.has}

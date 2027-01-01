@@ -200,6 +200,24 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 /* The rail is an element of its own after the button: above the tint of its row, also beside a note, and below outlines.
    The lines of the rows join, and the last one ends in its branch. */
 .sessions li { position: relative; }
+.sessions > ul:has([data-tree]) { container-type: inline-size; }
+@container (width < 255px) {
+  .sessions [data-tree] > .draft-brief { padding-bottom: 13px; }
+  .sessions [data-tree] > .draft-brief small { position: absolute; left: calc(var(--indent) + 20px); bottom: 2px; font-size: 10px; }
+  .sessions [data-tree] > .draft-brief > svg { translate: 0 6.5px; }
+}
+.sessions [data-tree]:not(:hover, :focus-within, :has(:popover-open)) > .discussion { padding-right: 8px; }
+.sessions [data-tree] > .draft-brief:focus-visible { outline: 2px solid #7163ca; outline-offset: 0; }
+.sessions [data-tree] small[data-status="Working"] { color: #5954bb; }
+.sessions [data-tree] > :is(.discussion, .draft-brief) { padding-left: var(--indent); gap: 6px; font-weight: 500; }
+.sessions [data-tree] > :is(.discussion, .draft-brief)::before { left: var(--rail); top: 0; width: max(2px, var(--indent) - var(--rail) - 2px); height: 18px; border-width: 0 0 1.5px 1.5px; border-color: #aaaed0; border-bottom-left-radius: 10px; }
+.sessions [data-detached] > :is(.discussion, .draft-brief)::before { display: none; }
+.tree-return { position: absolute; left: calc(var(--indent) - 15px); top: 8px; color: var(--sub); pointer-events: none; }
+.tree-line { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #aaaed0; pointer-events: none; }
+.sessions [data-tree][data-required] > button:first-child { background: #e8e7fa; color: #423786; box-shadow: inset 2px 0 #8476ce; }
+.more-required { flex: none; font-size: 11px; color: #6257ad; }
+.discussion:has(> .more-required) > .title ~ :not(.more-required) { order: 1; }
+:is(.discussion, .draft-brief):focus-visible .more-required { background: #ddd8fa; outline: 2px solid #ddd8fa; border-radius: 3px; }
 .session-rail { position: absolute; left: 18.5px; top: 0; bottom: 0; width: 1px; background: #c5c8dc; pointer-events: none; }
 .sessions li:last-child > .session-rail { bottom: auto; height: 10.5px; }
 .sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18.5px; top: 10px; width: 11.5px; height: 8px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; }
