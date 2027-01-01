@@ -15,17 +15,20 @@ export async function scriptedClaude(home: string) {
   const plans: ToolUse[][] = [];
   /** What the model was told about each tool that it used, in order. */
   const results: { isError: boolean; text: string }[] = [];
+  /** The last message of each turn. */
+  const heard: string[] = [];
   let turn = 0;
   const server = createServer(async (request, response) => {
     let source = "";
     for await (const chunk of request) source += chunk;
     if (request.method !== "POST" || !request.url?.includes("/messages")) return void response.writeHead(404).end("{}");
     if (request.url.includes("count_tokens")) return void response.writeHead(200, { "content-type": "application/json" }).end('{"input_tokens":1}');
-    const body = JSON.parse(source) as { model: string; stream?: boolean; tools?: unknown[]; messages: { content: string | Part[] }[] };
+    const body = JSON.parse(source) as { model: string; stream?: boolean; tools?: unknown[]; messages: { role: string; content: string | Part[] }[] };
     const parts = body.messages.flatMap(({ content }) => (typeof content === "string" ? [] : content));
     const answered = parts.filter(({ type, tool_use_id: id }) => type === "tool_result" && id?.startsWith(`toolu_${turn}_`));
     const next = body.tools?.length ? plans[turn]?.[answered.length] : undefined;
     const last = answered.at(-1);
+    if (body.tools?.length && plans[turn] && !last) heard.push(JSON.stringify(body.messages.filter(({ role }) => role === "user").at(-1)));
     if (body.tools?.length && last) {
       const text = typeof last.content === "string" ? last.content : (last.content ?? []).map((part) => part.text ?? "").join("");
       results[plans.slice(0, turn).flat().length + answered.length - 1] = { isError: last.is_error === true, text };
@@ -53,6 +56,7 @@ export async function scriptedClaude(home: string) {
   mkdirSync(join(home, ".claude"), { recursive: true });
   return {
     results,
+    heard,
     /** The tools that the model uses in its next turn, one after the other. */
     plan: (...uses: ToolUse[]) => void plans.push(uses),
     /** `within` is a program that starts Claude Code. */

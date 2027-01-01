@@ -100,7 +100,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:desktop                                          # four short messages in a hidden Octave
     pnpm live:steering                                         # three replies, with a message in the middle of each
     pnpm live:runner                                           # both agents with the program and settings of a remote runner, on this Mac
-    pnpm live:runner-permissions                               # what both agents ask there, and what they say about a denial and about what Octave blocked, supports --rehearse
+    pnpm live:runner-permissions                               # what both agents ask there, and what they say about a denial, supports --rehearse
     pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
     pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, and Claude Code uses the web, `--only web` does that part, supports --rehearse
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
@@ -120,7 +120,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing
     pnpm live:outage                                           # both agents lose their provider, and are ended in the middle, `--rehearse` uses nothing
-    pnpm live:permissions                                      # what both agents may run in Brainstorm, and whom they name after a refusal, `--rehearse` uses nothing
+    pnpm live:permissions                                      # what both agents ask in Brainstorm and Implementation, and how they go on when their sandbox stopped a command, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
     pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing

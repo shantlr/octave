@@ -42,22 +42,20 @@ const researchOptions = {
   },
 };
 
-/** Claude Code names this setting when it refuses an edit because of it. */
-export const writeLimit = "blockWritesOutsideWorkingDirectories";
-
 // Sandbox exclusions only make process data visible. A command leaves the sandbox only when each of its parts is on that list,
-// so nothing that follows one of them can write outside of it. Force even normally silent Bash
-// calls through SessionPermissions before they can execute. In Brainstorm it answers by itself for all that stays in the sandbox.
+// so nothing that follows one of them can write outside of it. A command can also ask to leave it. Force even normally silent Bash
+// calls through SessionPermissions before they can execute. In Brainstorm it answers by itself for all that stays in the sandbox,
+// and the person decides about every command that asks to leave it.
 function restrictedShell(gitFolders: string[] = []) {
   const protectedPaths = gitFolders.filter(folder => folder.endsWith("/.git/objects"))
     .map(folder => folder.slice(0, -"/.git/objects".length) + "/.claude");
   return {
     sandbox: {
-      enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
+      enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: true,
       excludedCommands: [...processes, listeners, ...sensitive],
       filesystem: { allowWrite: gitFolders, denyWrite: protectedPaths },
     },
-    settings: { permissions: { ask: ["Bash"], [writeLimit]: true } },
+    settings: { permissions: { ask: ["Bash"] } },
   };
 }
 

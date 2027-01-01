@@ -133,11 +133,11 @@ test("a discussion still calls the tools of Octave without asking", async () => 
   expect(calls).toBe(1);
 }, 60_000);
 
-test("a discussion still asks before a command and refuses to write outside of its workspace", async () => {
+test("a discussion still asks before a command and before it writes outside of its workspace", async () => {
   expect(await talk(discussion(), ["Bash"])).toMatchObject({ questions: ["Bash"] });
   await model!.stop();
   model = undefined;
-  expect(await talk(discussion(), ["Write"])).toMatchObject({ questions: [], used: ["Write"] });
+  expect(await talk(discussion(), ["Write"])).toMatchObject({ questions: ["Write"] });
   expect(existsSync(join(home, "outside.txt"))).toBe(false);
 }, 60_000);
 

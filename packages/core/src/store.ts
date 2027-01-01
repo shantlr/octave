@@ -804,6 +804,12 @@ export class Store {
     return (this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE run_id = ? AND status = 'pending'`, runId) as RequestRow[]).map(toRequest);
   }
 
+  /** What the last run asked and nobody ever answered. */
+  unansweredRequests(discussionId: string) {
+    const runId = this.latestRunId(discussionId);
+    return runId ? (this.#all(`SELECT title FROM permission_requests WHERE run_id = ? GROUP BY title HAVING min(status = 'expired') = 1 ORDER BY max(rowid) DESC LIMIT 10`, runId) as { title: string }[]).map(({ title }) => title) : [];
+  }
+
   setRequestStatus(id: string, status: RequestStatus, sessionApproval: PermissionRequest["sessionApproval"]) {
     this.#run(`UPDATE permission_requests SET status = ?, session_approval = ? WHERE id = ?`, status, sessionApproval ?? null, id);
   }

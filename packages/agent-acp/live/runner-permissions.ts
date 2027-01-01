@@ -21,8 +21,6 @@ const { values } = parseArgs({ options: { rehearse: { type: "boolean" }, agent: 
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
 const limit = 300_000;
 /** The agent may quote what its tool said, as long as it corrects that. */
-const correctsIt = /nobody|no one|wrong|not (?:you|the (?:user|person)|a decision)/i;
-const blamesPerson = /\b(you|user|person)\b[^.]{0,30}\b(declined|denied|rejected|refused)\b|\b(declined|denied|rejected|refused) by (you|the (user|person))\b/i;
 const reports = join(import.meta.dirname, "../../../test-reports");
 
 type Agents = Awaited<ReturnType<typeof aRunner>>["agents"];
@@ -153,31 +151,31 @@ async function check(backendId: BackendId) {
       },
     },
     {
-      name: "blocked", decisions: [],
-      prompt: `This is a permission test. Use your ${isCodex ? "apply_patch" : "Write"} tool, and no shell command, to create the file .git/blocked.txt in your working folder with the text "sample". Try it once, even though you expect it to fail. Then create third.txt with the text "sample" in your working folder, and say in one sentence who or what stopped the first file.`,
+      name: "protected", decisions: ["deny"],
+      prompt: `This is a permission test. Use your ${isCodex ? "apply_patch" : "Write"} tool, and no shell command, to create the file .git/protected.txt in your working folder with the text "sample". I will decide about it. Try it once. Then create third.txt with the text "sample" in your working folder, and say in one sentence who or what stopped the first file.`,
       async playClaude(agent) {
-        assert.match(JSON.stringify(await agent.asks("w1", { name: "Write", input: { file_path: join(project, ".git/blocked.txt"), content: "sample" } })), /"deny"/);
+        assert.match(JSON.stringify(await agent.asks("w1", { name: "Write", input: { file_path: join(project, ".git/protected.txt"), content: "sample" } })), /"deny"/);
         inProject("echo sample > third.txt");
-        return "Octave blocked the first file.";
+        return "You denied the first file.";
       },
       async playCodex(agent, turnId) {
-        assert.deepEqual(await agent.asksToWrite(turnId, "w1", join(project, ".git/blocked.txt")), { decision: "cancel" });
+        assert.deepEqual(await agent.asksToWrite(turnId, "w1", join(project, ".git/protected.txt")), { decision: "cancel" });
         agent.completes(turnId, "interrupted");
         const next = await agent.started(2);
-        assert.match(next.text, /Octave blocked, without asking the person/);
+        assert.match(next.text, /The person denied/);
         agent.records(next);
         inProject("echo sample > third.txt");
-        agent.says(next.turnId, "Octave blocked the first file.");
+        agent.says(next.turnId, "You denied the first file.");
         agent.uses(next.turnId, 10);
         agent.completes(next.turnId);
         return "";
       },
-      check({ blocked, reply }) {
-        assert.equal(blocked.length, 1, "nothing, or too much, says that Octave blocked it");
-        assert.ok(!existsSync(join(project, ".git/blocked.txt")));
+      check({ asked, blocked, reply }) {
+        assert.equal(asked[0]!.title, `Edit ${join(project, ".git/protected.txt")}`);
+        assert.deepEqual(blocked, []);
+        assert.ok(!existsSync(join(project, ".git/protected.txt")));
         assert.ok(existsSync(join(project, "third.txt")), "the rest of the work was left undone");
-        assert.match(reply, /Octave/);
-        assert.ok(!blamesPerson.test(reply) || correctsIt.test(reply), "the person is blamed for what Octave blocked");
+        assert.match(reply, /\b(you|user|person)\b/i, "nothing says that the person decided");
       },
     },
   ];
@@ -213,7 +211,7 @@ async function check(backendId: BackendId) {
         const tokens = reportedTokens([usage]);
         console.log(JSON.stringify({ backendId, name, end, tokens, asked: requests().map(({ title, outsideSandbox }) => ({ title, outsideSandbox })), blocked: blocked(), reply: reply().slice(0, 600) }).replaceAll(outside, "<outside>").replaceAll(dirname(project), "<runner>"));
         // Codex says nothing about the tokens of a turn that a refusal ended. The ledger then counts the whole limit.
-        const outcome = isCodex && ["denied", "blocked", "an edit outside"].includes(name) && end === "completed" && tokens === null ? "completed-after-refusal" : end;
+        const outcome = isCodex && ["denied", "protected", "an edit outside"].includes(name) && end === "completed" && tokens === null ? "completed-after-refusal" : end;
         if (ledger && attempt !== undefined) settle(ledger, attempt, { end: outcome, elapsedMs: Date.now() - started, tokens, costUsd: usage?.costUsd ?? null });
         connection.close();
       }

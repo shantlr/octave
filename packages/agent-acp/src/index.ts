@@ -11,3 +11,4 @@ export { reachProvider, type Reach } from "./reach.ts";
 export { providers } from "./providers.ts";
 export { replayConnector } from "./demo.ts";
 export { relayCodex, startUnattended, type UnattendedPlace } from "./unattended.ts";
+export { readDenials, type FindDenials } from "./sandbox-denials.ts";

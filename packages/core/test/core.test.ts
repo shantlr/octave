@@ -264,6 +264,25 @@ test("sample data keeps its origin, also when the user has chosen another agent"
   core.close();
 });
 
+test("the next message says which requests nobody answered, and an answer counts as one", () => {
+  const { core, connected, submit } = startManual();
+  const turn = (name: string, answer?: "deny") => {
+    submit(name);
+    const { run, send } = connected.at(-1)!;
+    send({ type: "session", sequence: 1, providerSessionId: "provider-1", effective: { modelId: null, thinkingId: null } });
+    send({ type: "permission", sequence: 2, requestId: `q-${name}`, title: `touch "${name}"`, detail: "" });
+    if (answer) core.handle({ type: "request.answer", runId: run.runId, requestId: `q-${name}`, decision: answer });
+    send({ type: answer ? "completed" : "disconnected", sequence: 3 });
+    return run.prompt;
+  };
+  expect(turn("first")).not.toContain("Nobody answered");
+  const second = turn("second", "deny");
+  expect(second).toContain(String.raw`Nobody answered these requests before your last turn ended: ["touch \"first\""]. That is neither a permission nor a denial.`);
+  expect(second).toContain("Text second");
+  expect(turn("third")).not.toContain("Nobody answered");
+  core.close();
+});
+
 test("a choice that no longer works is refused and starts nothing", () => {
   const { core, agent, workspace } = start();
   const submit = (selection: object) => core.handle({ type: "message.submit", discussionId: diagnosticsId, submissionId: "s", text: "Hello", selection: { ...sampleSelection, ...selection } });

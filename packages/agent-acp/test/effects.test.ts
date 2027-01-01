@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { effectOf, effectOfCommand } from "../src/effects.ts";
+import { canStopPartway, effectOf, effectOfCommand } from "../src/effects.ts";
 import { isConnectionProblem } from "../src/outage.ts";
 
 test.each([
@@ -10,6 +10,8 @@ test.each([
   ["npx vitest run", "local"],
   ["pnpm test 2>&1", "local"],
   ["git status; git commit -m 'Add sidebar'", "local"],
+  ["/bin/ps -A -o pid,ucomm", "none"],
+  ["/opt/tools/ps", "unknown"],
   ["git push", "unknown"],
   ["pnpm test && git push", "unknown"],
   ["pnpm publish", "unknown"],
@@ -25,6 +27,15 @@ test.each([
 ])("%j is %s", (command, effect) => {
   expect(effectOfCommand(command)).toBe(effect);
 });
+
+test.each([
+  ["echo one >> a.txt && touch /shop/b", true],
+  ["pnpm install; git push", true],
+  ["for file in a b; do cp $file /shop; done", true],
+  ["touch /shop/b", false],
+  ["cd src && ls; touch /shop/b", false],
+  ["pnpm test && cp report.txt /shop", false],
+])("%j can stop after a change: %s", (command, isPossible) => expect(canStopPartway(command)).toBe(isPossible));
 
 test("a tool is judged by its kind, and a name that nobody knows is a doubt", () => {
   const call = (change: object) => ({ toolCallId: "1", ...change }) as Parameters<typeof effectOf>[0];

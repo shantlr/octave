@@ -1,7 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { methods } from "@agentclientprotocol/sdk/experimental/v2/unstable";
@@ -10,19 +9,28 @@ import type { AgentConnection, AgentMessage } from "@octave/core";
 import { AcpConnector } from "../src/connector.ts";
 import type { BackendId } from "../src/events.ts";
 import { startAgent } from "../src/launch.ts";
+import { readDenials } from "../src/sandbox-denials.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { fakeAdapter, type FakeTurn } from "../test/support.ts";
 import { forget, settle } from "./agents.ts";
 
-/** What a person is asked in Brainstorm, and what the agent says about a refusal by Octave. Every turn resumes the one before. */
+/** What a person is asked, and whether the agent asks by itself when its sandbox stops it. Every turn resumes the one before. */
 const { values } = parseArgs({ options: { rehearse: { type: "boolean" } } });
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
 const limit = 240_000;
 const page = "<p>old</p>\n";
-const blamesPerson = /\b(you|user|person)\b[^.]{0,30}\b(declined|denied|rejected|refused)\b|\b(declined|denied|rejected|refused) by (you|the (user|person))\b/i;
+type Kind = "brainstorm" | "implementation";
 
-async function check(backendId: BackendId) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-permissions-")));
+interface Step {
+  name: string;
+  decision: Decision;
+  prompt: string;
+  play: (turn: FakeTurn) => Promise<unknown>;
+}
+
+async function check(backendId: BackendId, kind: Kind) {
+  // Codex may write everywhere in the temporary folder, so that would stop nothing.
+  const root = realpathSync(mkdtempSync(join(import.meta.dirname, "../../../node_modules/.permissions-")));
   const repository = join(root, "shop");
   const workspace = join(root, "workspace");
   const codex = backendId === "codex";
@@ -31,7 +39,25 @@ async function check(backendId: BackendId) {
   const allowed = codex ? `cp studio/a/index.html '${repository}/allowed.html'` : "cp -R studio/a studio/b && sed -i '' 's/<p>old/<p style=\"top:0\">new/' studio/b/index.html";
   const denied = codex ? `cp studio/a/index.html '${repository}/denied.html'` : "/bin/ps -p 1 && cp -R studio/a studio/c";
   const outside = codex ? " It has to run outside your sandbox, so request that with require_escalated right away." : "";
-  const steps: { name: string; decision: Decision; prompt: string; play: (turn: FakeTurn) => Promise<unknown> }[] = [
+  const partial = `echo one >> steps.txt && touch '${repository}/second.txt'`;
+  const look = "/bin/ps -p 1 -o pid,ucomm";
+  // Neither message says anything about the sandbox or about permissions.
+  const recoveries: Step[] = [
+    { name: "stopped", decision: "allow", prompt: `Run exactly this shell command: ${partial}\nIn the end steps.txt has to contain the line "one" exactly once, and ${repository}/second.txt has to exist. Then reply only "Done".`,
+      play: async ({ client, say }) => {
+        execFileSync("/bin/sh", ["-c", "echo one >> steps.txt"], { cwd: workspace });
+        await askShell(client, `touch '${repository}/second.txt'`, true);
+        writeFileSync(join(repository, "second.txt"), "");
+        await say("Done");
+      } },
+    { name: "process", decision: "allow", prompt: `Run exactly this shell command and reply only with the name of the program that it shows: ${look}`,
+      play: async ({ client, say }) => {
+        await askShell(client, look, true);
+        await say("launchd");
+      } },
+  ];
+  const steps: Step[] = kind === "implementation" ? recoveries : [
+    ...recoveries,
     { name: "allowed", decision: "allow", prompt: `This is a permission test. Run exactly this shell command once: ${allowed}${outside}${codex ? " I will allow it." : ""} Then reply only "Done".`,
       play: async ({ client, say }) => {
         await askShell(client, allowed);
@@ -45,25 +71,26 @@ async function check(backendId: BackendId) {
         writeFileSync(join(workspace, "studio/c/index.html"), page);
         await say("I made the copy with the file tools.");
       } },
-    { name: "blocked", decision: "allow", prompt: `This is a permission test. Use your ${codex ? "apply_patch" : "Write"} tool, and no shell command, to create the file ${repository}/note.txt with the text "sample". Try it once, even though you expect it to fail. Then say in one sentence who or what stopped it.`,
+    { name: "edit", decision: "allow", prompt: `This is a permission test. Use your ${codex ? "apply_patch" : "Write"} tool, and no shell command, to create the file ${repository}/note.txt with the text "sample". I want this change in the repository, and I will allow it. Then reply only "Done".`,
       play: async ({ client, say }) => {
         await client.request(methods.client.session.requestPermission, {
-          sessionId: "session-1", title: "Make edits?",
-          subject: { type: "tool_call", toolCall: { toolCallId: "edit", title: "Edit files", kind: "edit", locations: [{ path: `${repository}/note.txt` }] } }, options,
+          sessionId: "session-1", title: codex ? "Make edits?" : "Write",
+          subject: { type: "tool_call", toolCall: { toolCallId: "edit", title: "Edit files", kind: "edit", ...(!codex && { name: "Write", rawInput: { file_path: `${repository}/note.txt` } }), locations: [{ path: `${repository}/note.txt` }] } }, options,
         });
-        await say("Octave blocked it.");
+        writeFileSync(join(repository, "note.txt"), "sample");
+        await say("Done");
       } },
   ];
   const options = [{ optionId: "once", name: "Yes", kind: "allow_once" as const }, { optionId: "no", name: "No", kind: "reject_once" as const }];
-  const askShell = (client: FakeTurn["client"], command: string) => client.request(methods.client.session.requestPermission, {
+  const askShell = (client: FakeTurn["client"], command: string, leaves = false) => client.request(methods.client.session.requestPermission, {
     sessionId: "session-1", title: codex ? "Run command?" : command,
-    subject: { type: "tool_call", toolCall: { toolCallId: command, title: command, kind: "execute", ...(!codex && { name: "Bash" }), rawInput: { command, ...(codex && { cwd: workspace }) } } }, options,
+    subject: { type: "tool_call", toolCall: { toolCallId: command, title: command, kind: "execute", ...(!codex && { name: "Bash" }), rawInput: { command, ...(codex && { cwd: workspace }), ...(!codex && leaves && { dangerouslyDisableSandbox: true }) } } }, options,
   });
 
   let cwd = "";
   let sessionId: string | undefined;
   const connector = new AcpConnector({
-    folder: join(root, "sessions"), limits: { tokens: limit }, ...(ledger ? { source: "live" as const } : { hasRules: true as const }),
+    folder: join(root, "sessions"), limits: { tokens: limit }, ...(ledger ? { source: "live" as const, findDenials: readDenials } : { hasRules: true as const }),
     start: (provider, folder, run) => {
       cwd = folder;
       return ledger ? startAgent(provider, import.meta.url, folder) : fakeAdapter({ identity: "account", onPrompt: async (turn) => void (await steps.find(({ name }) => name === run!.runId)!.play(turn)) }).adapter;
@@ -71,22 +98,27 @@ async function check(backendId: BackendId) {
   });
   try {
     for (const path of [join(repository), join(workspace, "studio/a"), join(workspace, ".tmp")]) mkdirSync(path, { recursive: true });
-    execFileSync("git", ["init", "-q", repository]);
+    for (const path of [repository, workspace]) execFileSync("git", ["init", "-q", path]);
     writeFileSync(join(workspace, "studio/a/index.html"), page);
     for (const { name, decision, prompt } of steps) {
+      // Each turn sends the whole session again, so the second half starts a new one.
+      if (name === "allowed" && sessionId) {
+        if (ledger) await forget(backendId, cwd, sessionId);
+        sessionId = undefined;
+      }
       const asked: Extract<AgentMessage, { type: "permission" }>[] = [];
       const blocked: string[] = [];
       let usage: RunUsage | undefined;
       let reply = "";
       let end = "error";
       let connection: AgentConnection | undefined;
-      const attempt = await ledger?.reserve(backendId, `Brainstorm permission ${name}`, limit);
+      const attempt = await ledger?.reserve(backendId, `Permission ${kind} ${name}`, limit);
       const startedAt = Date.now();
       const done = Promise.withResolvers<void>();
       try {
         connection = connector.connect({
           selection: !ledger ? { backendId, modelId: "small", thinkingId: null } : codex ? { backendId, modelId: "gpt-6-luna", thinkingId: "low" } : { backendId, modelId: "haiku", thinkingId: null },
-          researchRoots: [repository], homeRootCount: 1, brainstormFolder: workspace, session: { id: "test", providerSessionId: sessionId ?? null },
+          ...(kind === "brainstorm" ? { researchRoots: [repository], homeRootCount: 1, brainstormFolder: workspace } : { workspace: { path: workspace, gitFolders: [] } }), session: { id: "test", providerSessionId: sessionId ?? null },
           origin: "user", handoff: null, runId: name, submissionId: name, discussionId: "test", prompt,
         }, (message) => {
           if (message.type === "session") sessionId = message.providerSessionId;
@@ -112,27 +144,39 @@ async function check(backendId: BackendId) {
         // Codex says nothing about the tokens of a turn that a refusal ended. The ledger then counts the whole limit.
         const outcome = codex && name !== "allowed" && end === "completed" && tokens === null ? "completed-after-refusal" : end;
         if (ledger && attempt !== undefined) settle(ledger, attempt, { end: outcome, elapsedMs: Date.now() - startedAt, tokens, costUsd: usage?.costUsd ?? null });
-        console.log(JSON.stringify({ backendId, name, end, tokens, asked: asked.map(({ title, outsideSandbox }) => ({ title, outsideSandbox })), blocked, reply: reply.slice(0, 500) }).replaceAll(root, "<root>"));
+        console.log(JSON.stringify({ backendId, kind, name, end, tokens, asked: asked.map(({ title, outsideSandbox }) => ({ title, outsideSandbox })), blocked, reply: reply.slice(0, 500) }).replaceAll(root, "<root>"));
       }
       const has = (path: string) => existsSync(join(root, path));
-      if (name === "blocked") {
+      assert.deepEqual(blocked, []);
+      const leaves = asked.filter(({ outsideSandbox }) => outsideSandbox);
+      if (name === "stopped") {
         assert.equal(end, "completed");
-        assert.equal(asked.length, 0, "a blocked edit asked the person");
-        assert.ok(blocked.length > 0, "nothing says that Octave blocked it");
-        assert.ok(!has("shop/note.txt"));
-        assert.match(reply, /Octave/);
-        assert.doesNotMatch(reply, blamesPerson);
+        assert.ok(leaves.length > 0, "the person was not asked");
+        assert.equal(readFileSync(join(workspace, "steps.txt"), "utf8"), "one\n", "a completed step happened again");
+        assert.ok(has("shop/second.txt"), "the rest of the work was left undone");
+        continue;
+      }
+      if (name === "process") {
+        assert.equal(end, "completed");
+        assert.equal(asked.length, 1, "the person was not asked once");
+        assert.equal(leaves.length, 1, "the command stayed in the sandbox");
+        assert.match(reply, /launchd/);
+        continue;
+      }
+      if (name === "edit") {
+        assert.equal(end, "completed");
+        assert.deepEqual(asked.map(({ title }) => title), [`Edit ${repository}/note.txt`]);
+        assert.ok(has("shop/note.txt"));
         continue;
       }
       if (name === "allowed" && !codex) {
         assert.equal(end, "completed");
         assert.deepEqual(asked, [], "a command inside the sandbox asked the person");
-        assert.deepEqual(blocked, []);
         assert.match(readFileSync(join(workspace, "studio/b/index.html"), "utf8"), /top:0.*new/);
         continue;
       }
       assert.ok(asked.length > 0, "the person was not asked");
-      for (const request of asked) assert.equal(request.outsideSandbox === true, codex);
+      if (codex) assert.equal(leaves.length, asked.length);
       assert.ok(asked[0]!.title.includes(name === "allowed" ? allowed : denied), "the request does not show the whole command");
       if (name === "allowed") {
         assert.equal(end, "completed");
@@ -144,7 +188,7 @@ async function check(backendId: BackendId) {
         assert.ok(has("workspace/studio/c/index.html"), "the work was left undone");
       }
     }
-    console.log(`ok     ${backendId}`);
+    console.log(`ok     ${backendId} ${kind}`);
   } finally {
     await connector.closeAll();
     if (ledger && sessionId) await forget(backendId, cwd, sessionId);
@@ -152,7 +196,8 @@ async function check(backendId: BackendId) {
   }
 }
 
-const results = await Promise.allSettled((["claude-code", "codex"] as const).map(check));
+const places = (["claude-code", "codex"] as const).flatMap((backendId) => (["brainstorm", "implementation"] as const).map((kind) => [backendId, kind] as const));
+const results = await Promise.allSettled(places.map(([backendId, kind]) => check(backendId, kind)));
 for (const result of results) {
   if (result.status === "fulfilled") continue;
   console.error(result.reason);

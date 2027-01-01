@@ -8,10 +8,11 @@ import type { AgentTool } from "@octave/core";
 import { accountLimit, connectClient, signInCode, type AccountCheck } from "./account.ts";
 import type { Adapter } from "./adapter.ts";
 import { SessionError, type Selection, type SessionEnd, type SessionEvent } from "./events.ts";
-import { afterOpening, afterRefusal, promptBlocks, squashTool, systemPrompt, type Refusal, type SessionRole, type SuppliedSkill } from "./instructions.ts";
+import { afterOpening, afterRefusal, afterSandbox, promptBlocks, squashTool, systemPrompt, type Refusal, type SessionRole, type StoppedCommand, type SuppliedSkill } from "./instructions.ts";
 import { takeInventory } from "./inventory.ts";
 import { isPlanUsedUp, offering, webTools, type Provider } from "./providers.ts";
 import { SessionPermissions, validRepository } from "./session-permissions.ts";
+import { SandboxBlocks, type FindDenials } from "./sandbox-denials.ts";
 import { explainStart } from "./start-error.ts";
 import { isAgentGone, isConnectionProblem, isSessionGone, retriedConnection, saysAgentIsGone } from "./outage.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -51,7 +52,7 @@ export type QuotaReport = { type: "answer" | "update"; pools: QuotaPool[] } | { 
 
 export interface SessionOptions {
   role?: SessionRole;
-  /** It works on a runner, where `runnerQuestion` says what the person is asked about. `readOnly` is a folder that Octave protects from edits. When it does not start there, it says why, because nobody can look. */
+  /** It works on a runner, where the person is asked about everything beyond its sandbox. `readOnly` is a folder whose edits carry a warning. When it does not start there, it says why, because nobody can look. */
   runner?: { readOnly?: string };
   keepActivityDetails?: boolean;
   researchRoots?: string[];
@@ -75,6 +76,8 @@ export interface SessionOptions {
   limits?: Partial<Limits>;
   /** Whether the provider can be reached. Without it, silence has its limit whatever the reason, as for a request in the background. */
   reach?: () => Promise<boolean>;
+  /** What the sandbox of this computer recorded. Without it, only the agent can tell that its sandbox stopped a command. */
+  findDenials?: FindDenials;
   onEvent: (event: SessionEvent) => void;
   /** When the start of the adapter began, on the clock of `performance`. */
   startedAt?: number;
@@ -100,7 +103,7 @@ export interface SessionStats {
 const sessionTitle = "Octave discussion";
 const codes = { signIn: signInCode, quota: -32003, invalidParams: -32602 };
 
-/** An agent that only runs into refusals of Octave gets no further turns after these. On a runner it can work for days. */
+/** An agent that only runs into refusals of Octave or into its sandbox gets no further turns after these. On a runner it can work for days. */
 const maxContinuations = { here: 5, onRunner: 20 };
 
 /** A timer that is this late was held up by a computer that slept. */
@@ -120,6 +123,7 @@ export class Session {
   readonly #updates: Updates;
   #tokens = new TokenEstimate();
   readonly #permissions: SessionPermissions;
+  readonly #sandboxBlocks: SandboxBlocks;
   readonly #end = Promise.withResolvers<SessionEnd>();
   readonly #startedAt = performance.now();
   readonly ended = this.#end.promise;
@@ -183,6 +187,7 @@ export class Session {
   constructor(options: SessionOptions) {
     this.#options = options;
     this.#permissions = new SessionPermissions(options, (event) => this.#emit(event));
+    this.#sandboxBlocks = new SandboxBlocks(options.role === "draft" ? undefined : options.findDenials);
     if (options.role) {
       const reminder = options.provider.backendId === "codex" && options.providerSessionId !== undefined;
       this.stats.instructionProfile = `${options.role}-v1-acp${reminder ? "-reminder" : ""}`;
@@ -461,6 +466,7 @@ export class Session {
       }
       if (this.#turn && !this.#stopRequest) this.#permissions.watch(update);
     }
+    if (sessionId === this.#sessionId && this.#turn && !this.#stopRequest) this.#sandboxBlocks.watch(update);
     if (sessionId !== this.#sessionId) {
       if (this.#isHelperWeb(sessionId, update)) this.#updates.apply(update);
       else this.#updates.counts.ignored += 1;
@@ -541,10 +547,17 @@ export class Session {
     }
     const { command } = policy;
     const { approvedCommands } = this.#options;
+    const asked = policy.shell?.text ?? policy.card?.title;
+    // Whether it leaves the sandbox or gets more permissions for it. Inside, it would only be stopped again.
+    const leaves = asked !== undefined && policy.shell?.outsideSandbox !== false;
+    const isApproved = command !== undefined && approvedCommands?.has(command.key);
+    if (leaves && !isApproved && (this.#options.role || this.#options.runner) && this.#sandboxBlocks.holdsBack(asked)) {
+      return { outcome: deny ? { outcome: "selected" as const, optionId: deny.optionId } : { outcome: "cancelled" as const } };
+    }
     // Even an immediate answer can restart an idle agent. Keep the turn open in both cases.
     turn.requestOpened();
     let decision: Decision | undefined;
-    if (command && approvedCommands?.has(command.key)) decision = "allow";
+    if (isApproved) decision = "allow";
     else {
       clearTimeout(this.#progressTimer);
       decision = await this.#permissions.decide(request, withdrawn, policy);
@@ -553,7 +566,8 @@ export class Session {
     this.#sawProgress();
     // The adapter has to get the decision first. It handles one message after the other.
     setTimeout(() => this.#deliver(), 0);
-    const asked = policy.shell?.text ?? policy.card?.title;
+    // A command that may only run inside the sandbox can still be stopped there.
+    if (leaves && decision) this.#sandboxBlocks.asked(asked);
     if (decision === "deny" && asked !== undefined) this.#noteRefusal(parent, { by: "person", what: asked });
     // Never select an adapter's persistent rule, even when remembering a command locally.
     const remember = decision === "allow-session" && !withdrawn.aborted && !this.#stopRequest && !this.#isOver && command;
@@ -688,9 +702,12 @@ export class Session {
 
   #follow() {
     const turn = this.#turn;
-    void turn?.ended.then((end) => {
+    void turn?.ended.then(async (end) => {
       if (turn !== this.#turn || this.#isOver) return;
-      if (this.#goOn(end)) return;
+      // Before the run is over, because afterwards the person would have to ask for another try.
+      const stopped = IdleStateUpdate.isEndTurn(end) && !this.#stopRequest ? await this.#sandboxBlocks.take() : undefined;
+      if (turn !== this.#turn || this.#isOver) return;
+      if (this.#goOn(end, stopped)) return;
       this.#complete(end);
       // Paid credits can take over when a plan is used up, so nothing may start the next turn.
       if (this.#isUsedUp() && this.#steering.pending.length > 0) this.#abort("usage-limit");
@@ -705,17 +722,21 @@ export class Session {
   /**
    * Codex often offers no other refusal than one that ends its turn, with the rest of the work undone. In Brainstorm and on a
    * runner it goes on in another turn of the same run. Only that turn can say who refused. The same holds for an address that was
-   * allowed after its command had given up. Returns whether there is such a turn.
+   * allowed after its command had given up, and for commands in `stopped`, which the sandbox stopped and nobody was asked about,
+   * and for a request that would have repeated completed steps.
+   * Returns whether there is such a turn.
    */
-  #goOn(end: IdleStateUpdate) {
+  #goOn(end: IdleStateUpdate, stopped: StoppedCommand[] = []) {
     const refusals = this.#refusals;
     this.#refusals = [];
     const opened = this.#permissions.takeOpened();
     if (this.#stopRequest || !this.#prompt || this.#isUsedUp()) return false;
     const isRefused = IdleStateUpdate.isCancelled(end) && refusals.length > 0;
-    if (!isRefused && !(opened.length > 0 && IdleStateUpdate.isEndTurn(end))) return false;
+    const held = this.#sandboxBlocks.takeHeld();
+    const isStopped = stopped.length > 0 || held.length > 0;
+    if (!isRefused && !isStopped && !(opened.length > 0 && IdleStateUpdate.isEndTurn(end))) return false;
     // An answer of the person is no loop of the agent.
-    if (isRefused && !(this.#options.runner && refusals.some(({ by }) => by === "person"))) {
+    if ((isRefused || isStopped) && !(this.#options.runner && refusals.some(({ by }) => by === "person"))) {
       if (this.#continuations >= maxContinuations[this.#options.runner ? "onRunner" : "here"]) return false;
       this.#continuations += 1;
     }
@@ -730,7 +751,8 @@ export class Session {
     this.#turn = new Turn();
     this.#follow();
     const { connection, sessionId } = this.#prompt;
-    const prompt = promptBlocks(isRefused ? afterRefusal(refusals, opened) : afterOpening(opened));
+    const notes = [isRefused && afterRefusal(refusals, opened), isStopped && afterSandbox(this.#options.provider.backendId, stopped, held, isRefused ? [] : opened)].filter((note) => note !== false);
+    const prompt = promptBlocks(notes.join("\n\n") || afterOpening(opened));
     void connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }).catch(() => this.#abort("backend-error"));
     this.#sawProgress();
     return true;

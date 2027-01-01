@@ -17,11 +17,11 @@ test("Claude Code gets only the tools that its work needs, and works in its sand
   expect(claude("discussion").options.sandbox).toBeUndefined();
   const brainstorm = claude("brainstorm");
   expect(brainstorm).toMatchObject({ mode: "acceptEdits", options: { tools: ["Read", "Glob", "Grep", "Edit", "Write"], sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false } } });
-  expect(brainstorm.options.settings!.permissions).toEqual({ allow: ["Read(//home/me/disk \\[a\\]/session-1/**)"], deny: ["Edit(//home/me/disk \\[a\\]/session-1/**)"] });
+  expect(brainstorm.options.settings!.permissions).toEqual({ allow: ["Read(//home/me/disk \\[a\\]/session-1/**)"], ask: ["Edit(//home/me/disk \\[a\\]/session-1/**)"] });
   const implementation = claude("implementation").options;
-  expect(implementation).toMatchObject({ tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"], sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false } });
+  expect(implementation).toMatchObject({ tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"], sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: true } });
   // Without it, Claude Code asks about a command with a variable in a file name.
-  expect(implementation.settings!.permissions).toEqual({ allow: ["Bash"] });
+  expect(implementation.settings!.permissions).toEqual({ allow: ["Bash"], ask: ["Bash(dangerouslyDisableSandbox:true)"] });
 });
 
 test("a tool of Octave may take any time", () => {

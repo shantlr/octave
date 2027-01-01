@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { symlinkSync } from "node:fs";
 import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expect, test as base, type Instance } from "../support/lab.ts";
@@ -131,7 +131,7 @@ test("a Codex command outside the sandbox warns, and only its exact repeat runs 
   await octave.quit();
 });
 
-test("Claude Code asks only about a process command and without a warning, and a blocked edit is not the person's decision", async ({ lab, agents }) => {
+test("Claude Code asks with a warning about what leaves its sandbox or its workspace, and an unclear edit is not the person's decision", async ({ lab, agents }, testInfo) => {
   const octave = await lab.open("inside", { agents: agents.access });
   await prepare(octave);
   await octave.openRow("OES", "Passenger types");
@@ -160,15 +160,39 @@ test("Claude Code asks only about a process command and without a warning, and a
   expect(await copied).toMatchObject({ behavior: "allow" });
   claude.toolEnds("copy");
 
-  const edit = { name: "Edit", input: { file_path: join("/work/shop", "README.md"), old_string: "a", new_string: "b" } };
+  const touch = "touch /work/shop/docs/meter.html";
+  const leaves = { name: "Bash", input: { command: touch, description: "Create the page", dangerouslyDisableSandbox: true } };
+  claude.usesTool("outside", leaves);
+  const left = claude.asks("outside", leaves);
+  await expect(octave.permission.locator("strong").last()).toHaveText(touch);
+  await expect(octave.permission.last()).toContainText(warning);
+  await octave.screenshot("permission-claude-outside");
+  await answer(octave, "Allow once").click();
+  expect(await left).toMatchObject({ behavior: "allow" });
+  claude.toolEnds("outside");
+
+  const change = { old_string: "a", new_string: "b" };
+  const edit = { name: "Edit", input: { file_path: "/work/shop/README.md", ...change } };
   claude.usesTool("edit", edit);
-  expect(await claude.asks("edit", edit)).toMatchObject({ behavior: "deny" });
+  const edited = claude.asks("edit", edit);
+  await expect(octave.permission.last()).toContainText("Edit /work/shop/README.md");
+  await expect(octave.permission.last()).toContainText("Warning: outside the workspace. Only for this one edit.");
+  await octave.screenshot("permission-claude-edit");
+  await answer(octave, "Deny").click();
+  expect(await edited).toMatchObject({ behavior: "deny" });
   claude.toolEnds("edit");
-  claude.says("Octave doesn't allow edits to your repository in a brainstorm, so I'll put the change in the brief instead.");
+
+  // Nobody can tell what an edit through this link would create.
+  const gone = testInfo.outputPath("gone");
+  symlinkSync("/nowhere/sample", gone);
+  const unclear = { name: "Edit", input: { file_path: gone, ...change } };
+  claude.usesTool("unclear", unclear);
+  expect(await claude.asks("unclear", unclear)).toMatchObject({ behavior: "deny" });
+  claude.toolEnds("unclear");
+  claude.says("You denied the edit of the README. The link named gone leads nowhere, so Octave could not show you what that edit would change.");
   const blocked = octave.page.getByText("Blocked by Octave");
   await expect(blocked).toBeVisible();
-  await expect(blocked.locator("..")).toHaveText("Blocked by OctaveEdit /work/shop/README.md");
-  await expect(octave.page.getByText("Denied", { exact: true })).toHaveCount(0);
+  await expect(blocked.locator("..")).toHaveText(/^Blocked by OctaveEdit .*\/gone$/);
   await octave.screenshot("blocked-by-octave");
 
   await test.step("Stop closes an open request", async () => {

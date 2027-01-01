@@ -30,9 +30,11 @@ for (const backend of ["claude-code", "codex"] as const) {
       for (const suffix of ["; kill 1", " && pwd", " | cat", " >file", " -o args", "\nwhoami", " $(id)"]) {
         expect(standardCommand(request(command + suffix, codex), backend, "/")).toBeUndefined();
       }
-      for (const extra of [{ cwd: "/tmp" }, { additionalPermissions: {} }, { dangerouslyDisableSandbox: true }]) {
+      for (const extra of [{ cwd: "/tmp" }, { additionalPermissions: {} }]) {
         expect(standardCommand(request(command, codex, extra), backend, "/")).toBeUndefined();
       }
+      // Claude Code runs exactly these outside of its sandbox anyway.
+      expect(standardCommand(request(command, codex, { dangerouslyDisableSandbox: true }), backend, "/")).toBe(codex ? undefined : "routine");
     }
     for (const command of sensitive) {
       expect(await policy.policy(request(command, codex), true, "one")).toMatchObject({ command: undefined, sensitive: command });
@@ -40,6 +42,7 @@ for (const backend of ["claude-code", "codex"] as const) {
     for (const command of routine) {
       expect(standardCommand(request(command, codex), backend, "/")).toBe(codex ? undefined : "routine");
     }
+    expect(standardCommand(request("/bin/df -h", codex, { dangerouslyDisableSandbox: true }), backend, "/")).toBeUndefined();
     for (const command of ["ps eww", "/bin/ps", "git status", "./bash --version", "curl localhost", "/bin/kill 1"]) {
       expect(standardCommand(request(command, codex), backend, "/")).toBeUndefined();
     }
@@ -92,15 +95,18 @@ test("Claude Code runs what stays in its sandbox, and the person decides about p
   const text = "cp -R studio/a/v1 studio/a/v2 && python3 - <<'E'\nprint(1)\nE";
   for (const parent of [true, false]) {
     expect(await claude.policy(request(text, false), parent, "one")).toEqual({ allow: "one" });
-    // Its settings ignore the wish to leave the sandbox.
-    expect(await claude.policy(request("touch x", false, { dangerouslyDisableSandbox: true }), parent, "one")).toEqual({ allow: "one" });
-    for (const inspection of ["ps eww", "echo a; /bin/ps -A -o pid,args"]) {
+    const leaves = request("touch x", false, { dangerouslyDisableSandbox: true });
+    expect(await claude.policy(leaves, parent, "one")).toEqual({ command: undefined, shell: { text: "touch x", outsideSandbox: true } });
+    // It cannot start there, so the only question is the one about leaving.
+    expect(await claude.policy(request("ps eww", false), parent, "one")).toEqual({ allow: "one" });
+    for (const inspection of ["ps eww | head", "echo a; /bin/ps -A -o pid,args"]) {
       expect(await claude.policy(request(inspection, false), parent, "one")).toEqual({ command: undefined, shell: { text: inspection, outsideSandbox: false } });
     }
     // Without a way to allow it once, nothing is allowed.
     expect(await claude.policy(request("touch x", false), parent, undefined)).toEqual({ deny: true });
     const implementation = new SessionPermissions({ role: "implementation", provider: providers["claude-code"], cwd: "/work" }, () => {});
     expect(await implementation.policy(request(text, false), parent, "one")).toEqual({ command: undefined });
+    expect(await implementation.policy(leaves, parent, "one")).toEqual({ command: undefined, shell: { text: "touch x", outsideSandbox: true } });
     expect(await codex.policy(request("touch x", true), parent, "one")).toEqual({ command: undefined, shell: { text: "touch x", directory: "/", outsideSandbox: true } });
   }
   for (const [command, shown] of [
@@ -108,13 +114,11 @@ test("Claude Code runs what stays in its sandbox, and the person decides about p
     ["/bin/zsh -lc 'ls' extra", "/bin/zsh -lc 'ls' extra"],
     ["/tmp/bin/zsh -lc 'ls'", "/tmp/bin/zsh -lc 'ls'"],
   ] as const) expect(await codex.policy(request("", true, { command }), true, "one")).toMatchObject({ shell: { text: shown } });
-  // These ask for more than the command, so no request could show what they allow.
-  for (const extra of [{ url: "https://example.invalid" }, { additionalPermissions: { fileSystem: { write: ["/repo"] } } }]) {
-    expect(await codex.policy(request("touch x", true, extra), true, "one")).toEqual({ deny: true });
-  }
-  for (const role of ["draft", "discussion"] as const) {
-    for (const [provider, isCodex] of [[providers.codex, true], [providers["claude-code"], false]] as const) {
-      expect(await new SessionPermissions({ role, provider, cwd: "/work" }, () => {}).policy(request("touch x", isCodex), true, "one")).toEqual({ deny: true });
-    }
+  // These ask for more than the command, so the question says what. One that it cannot describe stays blocked.
+  const more = request("touch x", true, { additionalPermissions: { fileSystem: { write: ["/repo"] } } });
+  expect(await codex.policy(more, true, "one")).toMatchObject({ card: { title: "touch x", detail: expect.stringContaining("Read and edit /repo") } });
+  expect(await codex.policy(request("touch x", true, { url: "https://example.invalid" }), true, "one")).toEqual({ deny: true });
+  for (const [provider, isCodex] of [[providers.codex, true], [providers["claude-code"], false]] as const) {
+    expect(await new SessionPermissions({ role: "draft", provider, cwd: "/work" }, () => {}).policy(request("touch x", isCodex), true, "one")).toEqual({ deny: true });
   }
 });

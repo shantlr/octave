@@ -1,7 +1,8 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { RequestPermissionSubject, type RequestPermissionRequest } from "@agentclientprotocol/sdk/experimental/v2/unstable";
-import { processes, routine, sensitive } from "./diagnostics.ts";
+import { listeners, processes, routine, sensitive } from "./diagnostics.ts";
+import { leavesSandbox, sandboxExit } from "./permission-question.ts";
 
 export function standardCommand({ subject, title }: RequestPermissionRequest, backend: string, cwd: string, roots: string[] = []) {
   if (!subject || !RequestPermissionSubject.isToolCall(subject)) return;
@@ -17,8 +18,10 @@ export function standardCommand({ subject, title }: RequestPermissionRequest, ba
     if (!wrapped) return;
     command = wrapped[1]!;
   } else if (backend !== "claude-code" || name !== "Bash" ||
-    Object.keys(rawInput).some(key => key !== "command" && key !== "description")) return;
+    Object.keys(rawInput).some(key => key !== "command" && key !== "description" && key !== sandboxExit)) return;
 
+  // The settings let exactly these out of the sandbox anyway. Every other command stays a question when it asks to leave.
+  if (!codex && leavesSandbox(rawInput) && !processes.has(command) && !sensitive.has(command) && command !== listeners) return;
   if (processes.has(command)) return "routine";
   if (sensitive.has(command)) return { sensitive: command };
   if (codex) return;
