@@ -9,7 +9,6 @@ import { useShortcuts } from "./ui/keys.ts";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Checkbox, Dialog, DialogPresence, Icon, Menu } from "./controls.tsx";
 import { ariaKeys, closeKey, label, noteKey } from "./shortcuts.ts";
-import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 export async function closeSession(id: string, childIds: string[] = []) {
@@ -44,8 +43,7 @@ interface Selection {
 
 interface Options {
   stopped: boolean;
-  selectedId: string | undefined;
-  onSelect: (id: string) => void;
+  performClose: typeof closeSession;
   /** Unfolds a project that has a row of the discussion, and names it. */
   reveal: (discussion: Discussion) => string;
 }
@@ -56,11 +54,10 @@ function openChildren(workspace: WorkspaceData | undefined, parentId: string) {
   return workspace?.discussions.filter(child => ids.has(child.id) && child.closedAt === null) ?? [];
 }
 
-export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Options) {
+export function useSessionClose({ stopped, performClose, reveal }: Options) {
   const [selection, setSelection] = useState<Selection>();
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
-  const [closed, setClosed] = useState<{ ids: string[]; wasSelected: boolean; problem?: string }>();
   const generation = useRef(0);
   const pending = useRef(false);
   useEffect(() => {
@@ -71,7 +68,6 @@ export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Optio
 
   const isGone = useWorkspaceStore(({ workspace }) => !!selection?.place && !workspace?.discussions.some(({ id, closedAt }) => id === selection.parent.id && closedAt === null));
   if (isGone) dismissWarning();
-  const isReopened = useWorkspaceStore(({ workspace }) => !!closed && !!workspace?.discussions.some(({ id, closedAt }) => id === closed.ids[0] && closedAt === null));
 
   function dismiss() {
     if (pending.current) return;
@@ -88,32 +84,17 @@ export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Optio
   async function close(parent: Discussion, childIds: string[], isWarned = false) {
     if (pending.current) return;
     pending.current = true;
-    const wasSelected = [parent.id, ...childIds].includes(selectedId ?? "");
-    const outcome = await closeSession(parent.id, childIds);
+    const outcome = await performClose(parent.id, childIds);
     pending.current = false;
     if (outcome === "closed") {
       if (isWarned) {
         dismissWarning();
-        setClosed({ ids: [parent.id, ...childIds], wasSelected });
       } else if (selection) setLeaving(true);
     } else {
       setError(outcome === "running"
         ? "Work is still running. Wait for it to finish, then try again."
         : "Could not close the session. Try again.");
     }
-  }
-
-  async function undo() {
-    if (!closed || pending.current) return;
-    pending.current = true;
-    const left: string[] = [];
-    for (const id of closed.ids) {
-      const result = await window.octave.reopenDiscussion(id).catch(() => undefined);
-      if (result?.status !== "accepted") left.push(id);
-    }
-    pending.current = false;
-    if (closed.wasSelected && !left.includes(closed.ids[0]!)) onSelect(closed.ids[0]!);
-    setClosed(left.length ? { ...closed, ids: left, problem: "Could not reopen everything. Try again, or use the history of the project." } : undefined);
   }
 
   function request(parent: Discussion, place: string) {
@@ -124,7 +105,6 @@ export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Optio
     setLeaving(false);
     setError("");
     setSelection(undefined);
-    setClosed(undefined);
     const children = openChildren(workspace, parent.id);
     const isUnfinished = openBriefs(workspace, parent.id).length > 0;
     if (!children.length && !isUnfinished) return void close(parent, []);
@@ -164,10 +144,7 @@ export function useSessionClose({ stopped, selectedId, onSelect, reveal }: Optio
       <CloseDialog {...choices} selection={selection} close={(parent, childIds) => close(parent, childIds)} />
     </DialogPresence>
   );
-  const notice = closed && !isReopened && (
-    <div role="status" className="close-notice">{closed.problem ?? "Discussion closed."} <Button disabled={stopped} onClick={undo}>Undo</Button></div>
-  );
-  return { actions, warning, dialog, notice };
+  return { actions, warning, dialog };
 }
 
 function SessionActions({ session, stopped, request, children }: { session: Discussion; stopped: boolean; request: () => void; children: ReactNode }) {
@@ -228,7 +205,20 @@ function CloseWarning(props: ChoiceProps & { selection: Selection }) {
   // After the menu has closed and given the focus back to its button.
   useLayoutEffect(() => {
     cancel.current?.focus({ preventScroll: true });
-    section.current?.scrollIntoView({ block: "nearest" });
+    const warning = section.current!;
+    warning.scrollIntoView({ block: "nearest" });
+    return () => {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const copy = warning.cloneNode(true) as HTMLElement;
+      copy.inert = true;
+      warning.after(copy);
+      const fold = copy.animate([
+        { height: warning.offsetHeight + "px", opacity: 1 },
+        { height: "0px", paddingBlock: 0, marginBlock: 0, borderBlockWidth: 0, opacity: 0 },
+      ], { duration: 190, easing: "cubic-bezier(.23,1,.32,1)" });
+      copy.style.overflow = "clip";
+      fold.onfinish = () => copy.remove();
+    };
   }, []);
   function leave() {
     // The button is gone after this, and the focus would be lost with it.

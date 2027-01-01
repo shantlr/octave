@@ -1329,6 +1329,57 @@ test("reorder discussions within one project without opening them", async ({ lab
   await again.quit();
 });
 
+test("sidebar close keeps the next row steady and waits for focus to leave", async ({ lab }) => {
+  const octave = await lab.open("close-place");
+  const { page } = octave;
+  const row = octave.row("Octave", "Agent diagnostics");
+  const next = octave.row("Octave", "Passenger types");
+  const list = page.locator(".projects");
+  const undo = list.locator(".closed-row button");
+  const close = async () => {
+    await row.hover();
+    await row.locator("..").locator(".session-more").click();
+    await page.keyboard.press("c");
+    await expect(undo).toBeFocused();
+  };
+  await next.click();
+  const before = await next.boundingBox();
+  const height = await list.evaluate(node => node.clientHeight);
+  await close();
+  await expect(next).toBeVisible();
+  expect(await next.boundingBox()).toEqual(before);
+  expect(await list.evaluate(node => node.clientHeight)).toBe(height);
+  await octave.screenshot("single-closed");
+  await page.mouse.move(600, 400);
+  await next.focus();
+  await page.waitForTimeout(5100);
+  await expect(undo).toBeVisible();
+  await octave.app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as any)._invokeHandlers;
+    const original = handlers.get("octave:command");
+    handlers.set("octave:command", (event: unknown, input: { type: string }) => {
+      if (input.type !== "discussion.reopen") return original(event, input);
+      handlers.set("octave:command", original);
+      return { status: "rejected" };
+    });
+  });
+  await undo.click();
+  await expect(list.getByRole("alert")).toHaveText("Could not reopen");
+  await undo.click();
+  await expect(row).toBeVisible();
+  expect(await next.boundingBox()).toEqual(before);
+  await close();
+  await page.mouse.move(600, 400);
+  await page.locator(".new-discussion").focus();
+  await page.waitForTimeout(4200);
+  await expect(undo).toBeVisible();
+  await expect.poll(() => list.evaluate(node => node.querySelector(".closed-row")?.getAnimations().length), {
+    intervals: [25], timeout: 3000,
+  }).toBe(1);
+  await expect(undo).toHaveCount(0);
+  await octave.quit();
+});
+
 test("bulk close uses the adjusted range and keeps closed sessions in History", async ({ lab }) => {
   const octave = await lab.open("bulk");
   const { page } = octave;
@@ -1364,6 +1415,11 @@ test("bulk close uses the adjusted range and keeps closed sessions in History", 
   await octave.screenshot("bulk-no-children");
   await confirmation.getByRole("button", { name: "Close 2 sessions" }).click();
   await expect(rows(octave, "Octave")).toHaveText(["Passenger types"]);
+  const undo = page.locator(".closed-row button");
+  await expect(undo).toHaveCount(2);
+  await expect(undo.first()).toBeFocused();
+  await expect(page.locator(".close-notice")).toHaveCount(0);
+  await octave.screenshot("bulk-closed");
   await menu(octave, "Octave menu", "History")();
   for (const title of ["New discussion", "Agent diagnostics"]) {
     await expect(page.getByRole("region", { name: "History", exact: true }).getByRole("button", { name: title })).toBeVisible();
@@ -2073,6 +2129,10 @@ test("bulk close counts 95 idle children, reviews them and leaves 5 running", as
   expect(await openTitles()).toEqual(["Agent diagnostics", "Passenger types", "Update 2", ...running].sort());
   await expect(rows(octave, "Octave")).toHaveCount(8);
   await octave.screenshot("bulk-children-result");
+  const last = page.locator(".projects .discussion:visible").last();
+  await last.evaluate(element => element.scrollIntoView({ block: "end" }));
+  const bottom = await last.evaluate(element => element.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(await page.locator(".close-notice").evaluate(element => element.getBoundingClientRect().top));
   await octave.quit();
 });
 

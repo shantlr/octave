@@ -1,3 +1,4 @@
+import { ClosedRows, useClosedRows } from "./closed-rows.tsx";
 import { TerminalSign } from "./terminal/terminal-sign.tsx";
 import { RunnerSign } from "./runner-sign.tsx";
 import { QuickAction } from "./quick-action.tsx";
@@ -82,7 +83,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   const parents = useWorkspaceStore(useShallow(state => sessionStatus(state).parents));
   const open = new Set(discussions.map(item => item.id));
   const byPlan = Map.groupBy(parents, ([, parent]) => parent);
-  const close = useSessionClose({ stopped: coreStopped, selectedId, onSelect, reveal: discussion => {
+  const closed = useClosedRows(workspace?.discussions ?? [], selectedId, onSelect, coreStopped);
+  const close = useSessionClose({ stopped: coreStopped, performClose: closed.close, reveal: discussion => {
     // Any row of it will do, as long as its project is unfolded.
     const place = [target?.id, discussion.homeProjectId, ...discussion.linkedProjectIds].find(id => id && !collapsedProjects[id] && (id === discussion.homeProjectId || discussion.linkedProjectIds.includes(id)));
     if (!place) setCollapsedProjects(previous => ({ ...previous, [discussion.homeProjectId]: false }));
@@ -90,7 +92,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
   } });
   const notes = useSessionNotes(coreStopped);
   const folders = useFolderOpener();
-  const selection = useSessionSelection(discussions, parents, coreStopped);
+  const selection = useSessionSelection(discussions, parents, coreStopped, closed);
 
   function row(discussion: Discussion, projectId: string, collapsed?: boolean) {
     const home = projects.find(({ id }) => id === discussion.homeProjectId);
@@ -137,7 +139,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
             <Icon name="plus" />
           </button>
         </div>
-        <div className="project-list">
+        <div className="project-list" {...closed.events}>
+          <ClosedRows.Provider value={closed.row}>
           <div className="projects" onContextMenu={notes.openFromRow} onScroll={event => {
             event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
             notes.hide();
@@ -182,7 +185,7 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                         {notes.preview(discussion)}
                       </>
                     )}
-                    drafts={discussion => <DraftRows discussionId={discussion.id} shown={shownBrief} onOpen={onBrief} />}
+                    drafts={discussion => <DraftRows closed={discussion.closedAt !== null} discussionId={discussion.id} shown={shownBrief} onOpen={onBrief} />}
                     below={discussion => close.warning(discussion, project.id)}
                     sessionButton={selection.button}
                     isSelected={selection.has}
@@ -192,8 +195,8 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
                     selectedId={selectedId}
                     onSelect={onSelect}
                     discussions={[
-                      ...discussions.filter(({ homeProjectId }) => homeProjectId === project.id),
-                      ...discussions.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
+                      ...closed.visible.filter(({ homeProjectId }) => homeProjectId === project.id),
+                      ...closed.visible.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
                     ]}
                   >
                     {(discussion, collapsed) => row(discussion, project.id, collapsed)}
@@ -202,7 +205,9 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
               </section>
             ))}
           </div>
+          </ClosedRows.Provider>
           {selection.actions}
+          {selection.notice}
         </div>
         {instance.profileKind !== "personal" && (
           <footer className="instance">
@@ -215,8 +220,6 @@ export function Sidebar({ initialWidth, instance, updateNotice, updateHint, sele
           </footer>
         )}
         <div className="sidebar-foot">
-          {selection.footer}
-          {close.notice}
           {instance.canUpdate && <UpdateNotice notice={updateNotice} onOpen={() => onSettings({ section: "updates" })} />}
           {workspace && <SubscriptionRow catalog={workspace.catalog} quotas={workspace.quotas} />}
         </div>

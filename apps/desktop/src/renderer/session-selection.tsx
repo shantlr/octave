@@ -6,7 +6,7 @@ import { isSelected, toggleSelected, type Parents } from "./session-families.ts"
 import type { BulkClosePlan } from "./bulk-close.ts";
 import { BulkCloseDialog } from "./bulk-close-dialog.tsx";
 import { DialogPresence, Icon } from "./controls.tsx";
-import { closeSession } from "./session-close.tsx";
+import type { useClosedRows } from "./closed-rows.tsx";
 import { isMac } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { Button } from "./ui/button.tsx";
@@ -17,7 +17,7 @@ export type SessionButton = (id: string, open: () => void) => {
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
-export function useSessionSelection(openSessions: Discussion[], parents: Parents, stopped: boolean) {
+export function useSessionSelection(openSessions: Discussion[], parents: Parents, stopped: boolean, closed: ReturnType<typeof useClosedRows>) {
   // Only what the person picked. Implementation sessions follow their brainstorm without being in here.
   const [selected, setSelected] = useState(new Set<string>());
   const [pending, setPending] = useState(false);
@@ -81,6 +81,8 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
   async function close({ families, included, runningSessions, runningChildren }: BulkClosePlan) {
     if (pending) return;
     setPending(true);
+    closed.beginBulk();
+    let anyClosed = false;
     dismiss();
     clear();
     const running = [...runningSessions, ...runningChildren].map(({ title }) => title);
@@ -92,9 +94,10 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
         running.push(session.title);
         continue;
       }
-      // Children first, so none of them moves to the root list for a moment.
+      const family = { parent: session.id };
       for (const { id, title } of [...children.filter(({ id }) => included.has(id)), session]) {
-        const outcome = isBusy(id) ? "running" : await closeSession(id);
+        const outcome = isBusy(id) ? "running" : await closed.close(id, [], family);
+        if (outcome === "closed") anyClosed = true;
         if (outcome === "running") running.push(title);
         if (outcome === "failed") failed.push(title);
       }
@@ -104,6 +107,7 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
       failed.length && `Could not close ${failed.join(", ")}. Try again.`,
     ].filter(Boolean).join(" "));
     setPending(false);
+    closed.endBulk(anyClosed);
   }
 
   // While it closes them, the button keeps the count that it had.
@@ -113,7 +117,7 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
       <button className="clear-selection" aria-label="Clear selection" title="Clear selection" disabled={pending} onClick={clear}><Icon name="close" /></button>
     </div>
   );
-  const footer = notice && <div role="status" className="close-notice">{notice}</div>;
+  const message = notice && <div role="status" className="close-notice"><span>{notice}</span><button aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="close" /></button></div>;
   const dialog = confirmation && (
     <DialogPresence key={confirmation.key} isLeaving={confirmation.isLeaving} onGone={() => {
       // The button can open the next dialog before this one has faded out.
@@ -122,5 +126,5 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
       <BulkCloseDialog selected={confirmation.selected} stopped={stopped} onCancel={dismiss} onConfirm={plan => void close(plan)} />
     </DialogPresence>
   );
-  return { button, has, actions, footer, dialog };
+  return { button, has, actions, notice: message, dialog };
 }

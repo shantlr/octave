@@ -648,8 +648,8 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(parent).toHaveCount(0);
     expect(await closedCount()).toBe(before + 2);
-    const notice = page.getByRole("status").filter({ hasText: "Discussion closed." });
-    await expect(notice).toBeVisible();
+    const notice = page.locator(".closed-row").filter({ hasText: "Coordinating briefs" });
+    await expect(notice.getByRole("button", { name: "Undo" })).toBeFocused();
     await expect(page.getByRole("dialog", { name: "Close discussion" })).toHaveCount(0);
     await sidebar("closed");
     await notice.getByRole("button", { name: "Undo" }).click();
@@ -677,8 +677,11 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await expect(warning).toContainText("1 open brief");
     await expect(warning.getByRole("checkbox")).toHaveCount(0);
     await sidebar("no-sessions");
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await warning.getByRole("button", { name: "Close discussion only" }).click();
     await expect(parent).toHaveCount(0);
+    await expect(page.locator(".close-warning")).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.evaluate((closed) => (globalThis as unknown as Window).octave.reopenDiscussion(closed), id);
     await parent.click();
   });

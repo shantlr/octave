@@ -775,8 +775,6 @@ button.download:hover { color: var(--accent); background: var(--selected); }
 .close-warning footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; font-size: 13px; }
 .close-warning footer button { height: auto; padding: 8px 10px; font-weight: inherit; line-height: normal; }
 .close-warning footer button:not(.primary):hover { background: var(--bubble); }
-.close-notice button { padding: 4px 8px; color: var(--accent); }
-.close-notice button:hover:enabled { background: var(--bubble); }
 .session-note { color: var(--sub); font-size: 12px; margin-top: 12px; }
 .bulk-close { max-height: 92dvh; }
 .bulk-close[open] { display: flex; }
@@ -857,4 +855,19 @@ button.download:hover { color: var(--accent); background: var(--selected); }
 .close-selected:hover:enabled { background: #483698; }
 .clear-selection { width: 30px; height: 30px; margin-left: 3px; display: grid; place-items: center; border-radius: 50%; }
 .clear-selection:hover { background: #ffffff24; }
-.close-notice { max-height: 100px; overflow: auto; overflow-wrap: anywhere; padding: 8px; font-size: 13px; color: var(--sub); }
+.session-row:has(> .closed-row) { background: transparent; }
+.closed-row { height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 34px; font-size: 13px; color: #8a8da3; white-space: nowrap; }
+.sessions .closed-row { padding-left: 52px; }
+.closed-row .title { flex: 1; overflow: hidden; text-overflow: ellipsis; text-decoration: line-through #b9bccd; }
+.closed-row button { color: var(--accent); padding: 4px 8px; }
+.closed-row button:hover { background: #dedff5; }
+.projects:has(~ .close-notice) { padding-bottom: 116px; scroll-padding-bottom: 116px; }
+.close-notice {
+  position: absolute; z-index: 2; bottom: 6px; left: 0; right: 0;
+  display: flex; align-items: flex-start; gap: 3px; padding: 9px 6px 9px 13px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--paper);
+  color: var(--ink); font-size: 13px; box-shadow: 0 4px 14px #23165030;
+}
+.close-notice span { flex: 1; max-height: 80px; overflow: auto; overflow-wrap: anywhere; }
+.close-notice button { height: 24px; padding: 0 7px; color: var(--sub); }
+.close-notice button:hover { background: var(--bubble); }
