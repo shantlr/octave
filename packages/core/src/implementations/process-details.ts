@@ -37,7 +37,7 @@ function elapsed(value: string) {
 const measurement = (value: string) => /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : null;
 
 /** Ownership, parentage and metrics come from one snapshot, even for short-lived children. */
-export async function sampleProcesses(entries: ProcessEntry[]) {
+export async function sampleProcesses(entries: ProcessEntry[], commands: (ids: string) => Promise<string>) {
   if (!entries.length) return [];
   const paths = await folders(entries.map(({ pid }) => String(pid)));
   const rows: RunningProcess[] = entries.map(({ pid, parent, stats }) => {
@@ -53,7 +53,7 @@ export async function sampleProcesses(entries: ProcessEntry[]) {
   const shells = rows.filter(({ name }) => name === "bash");
   if (shells.length) {
     const ids = shells.map(({ pid }) => pid).join(",");
-    const { stdout } = await run("/bin/ps", ["-ww", "-p", ids, "-o", "pid=,lstart=,args="], options).catch(() => ({ stdout: "" }));
+    const stdout = await commands(ids);
     for (const line of stdout.split("\n")) {
       const [, id, start, command] = /^\s*(\d+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.+)$/.exec(line) ?? [];
       const shell = shells.find(({ pid }) => pid === Number(id));
