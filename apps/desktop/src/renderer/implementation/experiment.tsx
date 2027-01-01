@@ -1,5 +1,5 @@
-import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
-import { experimentOf, isLive, type AgentDefault, type ExperimentRequest, type Implementation, type PassageComment } from "@octave/contracts";
+import { createContext, useContext, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { experimentOf, experimentPaneWidths, isLive, type AgentDefault, type ExperimentRequest, type Implementation, type PassageComment } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
@@ -11,6 +11,7 @@ import { PlainMarkdown } from "../markdown.tsx";
 import type { ImageTarget } from "../panes.ts";
 import { ClampedMarkdown } from "./clamped-markdown.tsx";
 import { Findings } from "./findings.tsx";
+import { ResizeHandle } from "../resize-handle.tsx";
 import "./experiment.css";
 
 type View = { mode: "results" | "delivery"; id?: string };
@@ -47,6 +48,35 @@ export function FindingsCard({ submissionId, entryId, children }: { submissionId
 }
 
 const Retained = ({ text }: { text: string }) => <div className="experiment-findings"><PlainMarkdown className="experiment-text" text={text} /></div>;
+
+/** What the conversation keeps beside the pane, and what stays in sight of it beneath. The styles keep to the same numbers. */
+const conversationWidth = 320;
+const inSight = (all: number) => Math.min(48, all * 0.1);
+
+/** The styles fit it to the window. Only a width that the person chose is kept, for every view and every experiment. */
+function ExperimentPane({ ref, label, children }: { ref: RefObject<HTMLElement | null>; label: string; children: ReactNode }) {
+  const id = useId();
+  const [initial] = useState(() => useWorkspaceStore.getState().workspace?.experimentPaneWidth ?? null);
+  const width = useRef(initial);
+  const keep = (next: number | null) => {
+    // The pane starts anew each time, and the next one begins with this width.
+    useWorkspaceStore.getState().dispatch({ type: "experiment-pane-resized", width: next });
+    return window.octave.saveExperimentPaneWidth(next);
+  };
+  const room = () => {
+    const pane = ref.current!;
+    const stage = pane.parentElement!;
+    if (getComputedStyle(pane).position === "absolute") return Math.floor(stage.clientWidth - inSight(stage.clientWidth));
+    // Another pane can stand beside this one, so only what the conversation can spare counts.
+    return Math.floor(pane.getBoundingClientRect().width + stage.querySelector(":scope > .conversation")!.getBoundingClientRect().width - conversationWidth);
+  };
+  return (
+    <aside id={id} className="experiment-pane" tabIndex={-1} ref={ref} aria-label={label} style={{ "--width": width.current === null ? undefined : `${width.current}px` } as CSSProperties}>
+      <ResizeHandle className="divider" label={`Resize ${label}`} aria-controls={id} title="Drag or use ← → to resize. Double-click or press Enter to reset." width={width} pane={ref} property="--width" limits={experimentPaneWidths} side="right" room={room} clear={() => keep(null)} save={keep} />
+      {children}
+    </aside>
+  );
+}
 
 interface WorkspaceProps {
   children: (pane: { show: (view: View) => void; close: () => void; visible: boolean; /** Opens a comment on the findings in the pane. False when they are not there. */ reveal: (comment: PassageComment) => boolean }) => ReactNode;
@@ -119,7 +149,7 @@ export function ExperimentWorkspace({ children, work, open, agent, comments, mes
   const title = experiment?.started ? "Implementation" : review ? "Delivery brief" : latest ? "Findings" : "Experiment brief";
   return <Navigation.Provider value={{ show, open, openFile: onFile }}>
     {children({ show, close, visible: !!view, reveal })}
-    {view && <aside className="experiment-pane" tabIndex={-1} ref={pane} aria-label={title}>
+    {view && <ExperimentPane ref={pane} label={title}>
       <header>{title}<button aria-label="Close pane" onClick={close}><Icon name="close" /></button></header>
       <ExperimentFiles work={target}>
       <article ref={page} tabIndex={0} aria-label={`${title} text`}>
@@ -173,6 +203,6 @@ export function ExperimentWorkspace({ children, work, open, agent, comments, mes
           </>}
         </>)}
       </footer>
-    </aside>}
+    </ExperimentPane>}
   </Navigation.Provider>;
 }

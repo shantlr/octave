@@ -496,6 +496,10 @@ export const migrations: readonly string[] = [
    ALTER TABLE runs ADD COLUMN legacy_runner INTEGER;`,
   `ALTER TABLE squash_message_requests ADD COLUMN started_ms INTEGER;`,
   recentSessionsMigration,
+  `CREATE TABLE experiment_settings (
+     only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+     pane_width INTEGER NOT NULL
+   ) STRICT;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

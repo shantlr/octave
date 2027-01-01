@@ -51,6 +51,7 @@ export type Action =
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "commit-details-resized"; width: number }
   | { type: "file-pane-resized"; part: FilePanePart; width: number }
+  | { type: "experiment-pane-resized"; width: number | null }
   | { type: "new-project-opened" }
   | { type: "new-project-closed" }
   | { type: "draft"; id: string; text: string }
@@ -142,6 +143,8 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       return state.workspace ? { ...state, workspace: { ...state.workspace, commitDetailsWidth: action.width } } : state;
     case "file-pane-resized":
       return state.workspace ? { ...state, workspace: { ...state.workspace, filePaneWidths: { ...state.workspace.filePaneWidths, [action.part]: action.width } } } : state;
+    case "experiment-pane-resized":
+      return state.workspace ? { ...state, workspace: { ...state.workspace, experimentPaneWidth: action.width } } : state;
     case "new-project-opened":
       return { ...state, newProjectVisit: (state.newProjectVisit ?? 0) + 1, awaitedId: undefined };
     case "new-project-closed":

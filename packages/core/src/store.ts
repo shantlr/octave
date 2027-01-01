@@ -4,7 +4,7 @@ import { gitHistory } from "./history-git.ts";
 import { historyTools } from "./session-history.ts";
 import { openings, searchMessages } from "./project-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type AgentStartError, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { experimentPaneWidths, filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type AgentStartError, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -824,6 +824,16 @@ export class Store {
     this.#run(`INSERT INTO file_pane_widths (part, width) VALUES (?, ?) ON CONFLICT (part) DO UPDATE SET width = excluded.width`, part, width);
   }
 
+  saveExperimentPaneWidth(width: number | null) {
+    if (width === null) this.#run(`DELETE FROM experiment_settings`);
+    else this.#run(`INSERT INTO experiment_settings (only_row, pane_width) VALUES (1, ?) ON CONFLICT (only_row) DO UPDATE SET pane_width = excluded.pane_width`, width);
+  }
+
+  #experimentPaneWidth() {
+    const { width } = (this.#get(`SELECT pane_width AS width FROM experiment_settings`) ?? { width: null }) as { width: number | null };
+    return width !== null && width >= experimentPaneWidths.min && width <= experimentPaneWidths.max ? width : null;
+  }
+
   #filePaneWidths(): WorkspaceSnapshot["filePaneWidths"] {
     const rows = this.#all(`SELECT part, width FROM file_pane_widths`) as { part: FilePanePart; width: number }[];
     return { pane: null, tree: filePaneWidths.tree.initial, ...Object.fromEntries(rows.map(({ part, width }) => [part, width])) };
@@ -981,6 +991,7 @@ export class Store {
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       commitDetailsWidth: commits?.width ?? null,
       filePaneWidths: this.#filePaneWidths(),
+      experimentPaneWidth: this.#experimentPaneWidth(),
       defaultAgent: this.defaultAgent(),
       runners: this.launches.machines(),
       runnerPreferences: this.launches.preferences(),

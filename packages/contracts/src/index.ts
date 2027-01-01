@@ -142,6 +142,8 @@ export const commitDetailsWidths = { min: 242, max: 1200 } as const;
 /** The file pane, and the tree that it has for a folder. */
 export const filePaneWidths = { pane: { min: 280, max: 4096 }, tree: { min: 140, max: 480, initial: 200 } } as const;
 export type FilePanePart = keyof typeof filePaneWidths;
+/** One width for everything that the pane of an experiment shows. Without a chosen one, it depends on the window. */
+export const experimentPaneWidths = { min: 280, max: 4096 } as const;
 
 /** Whole runs, oldest first, so a question is never separated from its reply. */
 export interface HistoryPage {
@@ -303,6 +305,8 @@ export interface WorkspaceSnapshot {
   commitDetailsWidth: number | null;
   /** Without a chosen width, the pane depends on the window. */
   filePaneWidths: { pane: number | null; tree: number };
+  /** Null until the person chooses one, and again after a reset. */
+  experimentPaneWidth: number | null;
   sidebarOrders?: Record<string, string[]>;
   /** The open sessions that the person wrote to last, in the order of their rows. A thread counts for its discussion. */
   recentSessions: string[];
@@ -417,6 +421,7 @@ export type CoreCommand =
   | { type: "sidebar.resize"; width: number }
   | { type: "commit-details.resize"; width: number }
   | { type: "file-pane.resize"; part: FilePanePart; width: number }
+  | { type: "experiment-pane.resize"; width: number | null }
   | { type: "history.get"; discussionId: string; before: number | null }
   /** Both cover every session that the History tab of the project can list, and can have others as well. */
   | { type: "history.firstPrompt"; discussionId: string }
@@ -495,6 +500,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "sidebar.resize": null;
   "commit-details.resize": null;
   "file-pane.resize": null;
+  "experiment-pane.resize": null;
   "history.get": HistoryResult;
   "history.firstPrompt": string | null;
   "history.openings": HistoryOpening[];
@@ -577,6 +583,8 @@ export interface OctaveBridge {
   saveSidebarWidth(width: number): Promise<null>;
   saveCommitDetailsWidth(width: number): Promise<null>;
   saveFilePaneWidth(part: FilePanePart, width: number): Promise<null>;
+  /** Null goes back to the width that depends on the window. */
+  saveExperimentPaneWidth(width: number | null): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
   getFirstPrompt(discussionId: string): Promise<string | null>;
   getHistoryOpenings(projectId: string): Promise<HistoryOpening[]>;
@@ -905,6 +913,13 @@ export function parseCommand(value: unknown): Command {
       const { min, max } = filePaneWidths[part];
       if (typeof width !== "number" || !Number.isInteger(width) || width < min || width > max) throw new InvalidCommandError("Invalid width");
       return { type: "file-pane.resize", part, width };
+    }
+    case "experiment-pane.resize": {
+      fields("width");
+      const { width } = input;
+      const { min, max } = experimentPaneWidths;
+      if (width !== null && (typeof width !== "number" || !Number.isInteger(width) || width < min || width > max)) throw new InvalidCommandError("Invalid width");
+      return { type: "experiment-pane.resize", width };
     }
     case "history.get": {
       fields("discussionId", "before");

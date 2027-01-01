@@ -594,6 +594,9 @@ export class Core {
       case "file-pane.resize":
         this.#store.saveFilePaneWidth(command.part, command.width);
         return null;
+      case "experiment-pane.resize":
+        this.#store.saveExperimentPaneWidth(command.width);
+        return null;
       case "history.get": {
         const { discussionId, before } = command;
         if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };

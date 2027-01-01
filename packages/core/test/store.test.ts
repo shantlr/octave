@@ -71,16 +71,38 @@ test("a profile from the first version upgrades and keeps its data", () => {
   database.close();
   const store = new Store(path);
   store.saveSidebarWidth(300);
-  expect(store.snapshot()).toMatchObject({ projects: [project], sidebarWidth: 300, commitDetailsWidth: null, filePaneWidths: { pane: null, tree: 200 } });
+  expect(store.snapshot()).toMatchObject({ projects: [project], sidebarWidth: 300, commitDetailsWidth: null, filePaneWidths: { pane: null, tree: 200 }, experimentPaneWidth: null });
   store.saveCommitDetailsWidth(420);
   store.saveCommitDetailsWidth(480);
   store.saveFilePaneWidth("tree", 260);
   store.saveFilePaneWidth("pane", 500);
   store.saveFilePaneWidth("pane", 640);
+  store.saveExperimentPaneWidth(500);
+  store.saveExperimentPaneWidth(620);
   store.close();
   const again = new Store(path);
-  expect(again.snapshot()).toMatchObject({ sidebarWidth: 300, commitDetailsWidth: 480, filePaneWidths: { pane: 640, tree: 260 } });
+  expect(again.snapshot()).toMatchObject({ sidebarWidth: 300, commitDetailsWidth: 480, filePaneWidths: { pane: 640, tree: 260 }, experimentPaneWidth: 620 });
+  again.saveExperimentPaneWidth(null);
   again.close();
+  const reset = new Store(path);
+  expect(reset.snapshot().experimentPaneWidth).toBeNull();
+  reset.close();
+});
+
+test("a width of the experiment pane that no pane can have counts as none", () => {
+  const store = new Store(path);
+  store.saveExperimentPaneWidth(620);
+  store.close();
+  for (const width of [0, 279, 4097]) {
+    const database = new DatabaseSync(path);
+    database.prepare("UPDATE experiment_settings SET pane_width = ?").run(width);
+    database.close();
+    const again = new Store(path);
+    expect(again.snapshot().experimentPaneWidth, String(width)).toBeNull();
+    again.saveExperimentPaneWidth(620);
+    expect(again.snapshot().experimentPaneWidth).toBe(620);
+    again.close();
+  }
 });
 
 test("a database of main before the runners gets their tables", () => {

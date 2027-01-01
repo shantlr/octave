@@ -5,13 +5,35 @@
   overflow-wrap: anywhere;
 }
 .experiment-pane {
-  width: clamp(335px, 36vw, 460px);
-  flex: 0 1 auto;
+  position: relative;
+  width: var(--width, clamp(335px, 36vw, 460px));
+  min-width: 280px;
+  /* Beside another pane, this one gives way first. In proportion, a divider would move both. */
+  flex: 0 1000 auto;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
   outline: none;
 }
+/* The numbers are in experiment.tsx as well. */
+.stage:has(> .experiment-pane) > .conversation { min-width: 320px }
+@container stage (width < 600px) {
+  .stage:has(> .experiment-pane) > .conversation { min-width: 0 }
+  .experiment-pane { position: absolute; z-index: 3; inset: 0 0 anchor(--message-area top, 0) auto; max-width: calc(100% - min(48px, 10%)); box-shadow: -8px 0 25px #20213910 }
+}
+/* A short window leaves little between its top and the message, so both sides give some room, as beside the other panes. */
+@media (max-height: 600px) {
+  @container stage (width < 600px) {
+    .experiment-pane { min-height: min(100%, 260px) }
+    .stage:has(> .experiment-pane) .composer { margin-bottom: 10px; padding-block: 8px }
+    .stage:has(> .experiment-pane) .composer textarea { height: 42px }
+  }
+}
+/* It lies on the border of the pane, which is its line. */
+.experiment-pane > .divider { position: absolute; z-index: 1; inset: 0 auto 0 -1px; background: none }
+.experiment-pane > .divider::before { inset: 0 -1px 0 0 }
+.experiment-pane > .divider:hover::before { opacity: 1 }
+.experiment-pane > .divider::after { inset: 0 -6px 0 -5px }
 .experiment-card { padding: 18px; margin: 18px 0 18px auto; width: min(100%, 540px); border: 1px solid var(--line); border-radius: 12px }
 
 /* What belongs to the pane and the card themselves. Rendered text, notes on it and popovers bring their own styles. */

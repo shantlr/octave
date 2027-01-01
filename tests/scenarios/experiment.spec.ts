@@ -494,3 +494,188 @@ test("a long question is cut to three lines, and plain text keeps its lines", as
   expect(second.y).toBeGreaterThan(first.y + first.height);
   await octave.quit();
 });
+
+const divider = (octave: Instance) => pane(octave).getByRole("separator");
+const widthOf = async (part: Locator) => Math.round((await part.boundingBox())!.width);
+/** The pane on screen and what its divider tells are the same. */
+async function expectWidth(octave: Instance, width: number) {
+  await expect.poll(() => widthOf(pane(octave))).toBe(width);
+  await expect(divider(octave)).toHaveAttribute("aria-valuenow", String(width));
+}
+const savedWidth = async (octave: Instance) => (await workspace(octave)).experimentPaneWidth;
+async function grab(octave: Instance) {
+  const box = (await pane(octave).boundingBox())!;
+  const at = { x: box.x + 0.5, y: 400 };
+  await octave.page.mouse.move(at.x, at.y);
+  await octave.page.mouse.down();
+  return at;
+}
+async function drag(octave: Instance, distance: number) {
+  const { x, y } = await grab(octave);
+  await octave.page.mouse.move(x - distance, y, { steps: 4 });
+  await octave.page.mouse.up();
+}
+/** As long as the window is wide enough for it, nothing of the pane is out of reach. */
+async function expectUsable(octave: Instance) {
+  await expect(octave.message).toBeInViewport({ ratio: 1 });
+  await expect(button(octave, "Close pane")).toBeInViewport({ ratio: 1 });
+  for (const action of await pane(octave).locator("footer button").all()) await expect(action).toBeInViewport({ ratio: 1 });
+  const article = pane(octave).locator("article");
+  await article.evaluate((node: any) => node.scrollTo(0, node.scrollHeight));
+  await expect(pane(octave).getByText("Add a note")).toBeInViewport();
+  expect(await article.evaluate((node: any) => node.scrollWidth - node.clientWidth)).toBe(0);
+  await article.evaluate((node: any) => node.scrollTo(0, 0));
+}
+
+test("every view of the experiment pane has the width that someone chose, also after a restart", async ({ lab, agents }) => {
+  const { octave, answer, work } = await start(lab, agents, "experiment-width");
+  const { page } = octave;
+  await resize(octave, 1360, 900);
+  await test.step("the brief follows the divider", async () => {
+    await expect(pane(octave)).toHaveAccessibleName("Experiment brief");
+    await expectWidth(octave, 460);
+    expect(await savedWidth(octave)).toBeNull();
+    await drag(octave, 60);
+    await expectWidth(octave, 520);
+  });
+  answer(findings);
+  await expect(button(octave, "Stop")).toBeHidden();
+
+  await test.step("findings move live, with a draft and a comment that stay", async () => {
+    await expect(pane(octave)).toHaveAccessibleName("Findings");
+    await expectWidth(octave, 520);
+    await octave.message.fill("Not sent yet");
+    await select(octave, document(octave), "gust");
+    await comment(octave, "Which one?");
+    const { x, y } = await grab(octave);
+    for (const [to, width] of [[x - 120, 640], [x + 400, 280], [x - 2000, 793], [x - 100, 620]] as const) {
+      await page.mouse.move(to, y, { steps: 3 });
+      await expectWidth(octave, width);
+      if (width === 620) await shot(octave, "width-held");
+    }
+    expect(await savedWidth(octave)).toBe(520);
+    await page.mouse.up();
+    await expect.poll(() => savedWidth(octave)).toBe(620);
+    await expect(octave.message).toHaveValue("Not sent yet");
+    await expect(chips(octave)).toHaveText(["Which one?"]);
+    expect(await marked(document(octave))).toEqual(["gust"]);
+    await button(octave, "Edit comment: Which one?").click();
+    await expect(document(octave).getByRole("dialog")).toBeVisible();
+    await expect(field(octave)).toHaveValue("Which one?");
+    expect(await marked(document(octave), "comment-open")).toEqual(["gust"]);
+    await field(octave).press("Escape");
+    await shot(octave, "width-wide");
+  });
+
+  await test.step("the delivery brief has it as well, and hands its own on", async () => {
+    await button(octave, "Review delivery brief").click();
+    await expect(pane(octave)).toHaveAccessibleName("Delivery brief");
+    await expectWidth(octave, 620);
+    await divider(octave).press("ArrowLeft");
+    await expectWidth(octave, 636);
+    await divider(octave).press("ArrowRight");
+    await divider(octave).press("ArrowRight");
+    await expectWidth(octave, 604);
+    await shot(octave, "width-delivery");
+    await button(octave, "Back").click();
+    await expect(pane(octave)).toHaveAccessibleName("Findings");
+    await expectWidth(octave, 604);
+    await button(octave, "Close pane").click();
+    await button(octave, "Open latest findings").click();
+    await expectWidth(octave, 604);
+  });
+  await octave.quit();
+
+  const again = await lab.open("experiment-width", { agents: agents.access });
+  await test.step("after a restart, a narrow window only borrows from it", async () => {
+    await again.row("Octave", work.scope.title).click();
+    await resize(again, 900, 860);
+    await expect.poll(() => widthOf(pane(again))).toBeLessThan(340);
+    await expectUsable(again);
+    await shot(again, "width-narrow");
+    expect(await savedWidth(again)).toBe(604);
+    await resize(again, 1360, 900);
+    await expectWidth(again, 604);
+    await expect(again.message).toHaveValue("Not sent yet");
+    await expect(chips(again)).toHaveText(["Which one?"]);
+    await expectUsable(again);
+  });
+  await test.step("the implementation has it", async () => {
+    await button(again, "Review delivery brief").click();
+    await button(again, "Define delivery requirements").click();
+    await again.page.getByLabel("Delivery requirements and acceptance checks").fill("Use a long tail.");
+    await button(again, "Save revision").click();
+    await pane(again).getByRole("button", { name: "Handoff…" }).click();
+    await button(again, "Start implementation").click();
+    await expect(pane(again)).toHaveAccessibleName("Implementation");
+    await expectWidth(again, 604);
+    await drag(again, -104);
+    await expectWidth(again, 500);
+    await expect.poll(() => savedWidth(again)).toBe(500);
+    await shot(again, "width-implementation");
+  });
+  const other = await lab.open("experiment-width-other");
+  expect(await savedWidth(other)).toBeNull();
+  await other.quit();
+  await again.quit();
+});
+
+test("Enter and a double-click give the experiment pane back to the window", async ({ lab, agents }) => {
+  const { octave, answer, work } = await start(lab, agents, "experiment-width-reset");
+  await resize(octave, 1360, 900);
+  answer(findings);
+  await expect(button(octave, "Stop")).toBeHidden();
+  const follows = async (app: Instance) => {
+    await expect.poll(() => savedWidth(app)).toBeNull();
+    await resize(app, 1100, 860);
+    await expectWidth(app, 396);
+    await resize(app, 1360, 900);
+    await expectWidth(app, 460);
+  };
+  await shot(octave, "width-default");
+  await divider(octave).press("ArrowLeft");
+  await expectWidth(octave, 476);
+  await divider(octave).press("Enter");
+  await follows(octave);
+  await drag(octave, 150);
+  await expectWidth(octave, 610);
+  await divider(octave).dblclick({ position: { x: 0, y: 400 } });
+  await follows(octave);
+  await button(octave, "Review delivery brief").click();
+  await expectWidth(octave, 460);
+  await button(octave, "Back").click();
+  await octave.quit();
+
+  const again = await lab.open("experiment-width-reset", { agents: agents.access });
+  await again.row("Octave", work.scope.title).click();
+  await follows(again);
+
+  await test.step("in the smallest window, the pane lies over the conversation and leaves the message free", async () => {
+    await resize(again, 760, 480);
+    await expectWidth(again, 335);
+    await expectUsable(again);
+    await shot(again, "width-smallest");
+    await divider(again).press("End");
+    await expectWidth(again, 465);
+    await expectUsable(again);
+    await shot(again, "width-smallest-wide");
+    await divider(again).press("Enter");
+    await expectWidth(again, 335);
+  });
+  await test.step("another pane beside it leaves both dividers in place", async () => {
+    await resize(again, 1700, 900);
+    await expectWidth(again, 460);
+    await drag(again, 240);
+    await expectWidth(again, 700);
+    await again.page.locator(".conversation").getByRole("button", { name: "Design Studio" }).first().click();
+    await expect.poll(() => widthOf(again.page.locator(".conversation"))).toBe(320);
+    await shot(again, "width-two-panes");
+    expect(await savedWidth(again)).toBe(700);
+    const before = await widthOf(pane(again));
+    await drag(again, -40);
+    await expectWidth(again, before - 40);
+    await again.page.keyboard.press("Escape");
+    await expectWidth(again, before - 40);
+  });
+  await again.quit();
+});

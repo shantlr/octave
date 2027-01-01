@@ -50,6 +50,7 @@ const bridge: OctaveBridge = {
   saveSidebarWidth: (width) => send({ type: "sidebar.resize", width }),
   saveCommitDetailsWidth: (width) => send({ type: "commit-details.resize", width }),
   saveFilePaneWidth: (part, width) => send({ type: "file-pane.resize", part, width }),
+  saveExperimentPaneWidth: (width) => send({ type: "experiment-pane.resize", width }),
   getHistory: (discussionId, before) => send({ type: "history.get", discussionId, before }),
   getFirstPrompt: (discussionId) => send({ type: "history.firstPrompt", discussionId }),
   getHistoryOpenings: (projectId) => send({ type: "history.openings", projectId }),
