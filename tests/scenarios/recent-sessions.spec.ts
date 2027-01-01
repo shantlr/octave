@@ -130,6 +130,89 @@ test("a draft in a ninth session takes the row of the one left alone the longest
   });
 });
 
+test("Recent sessions clips stationary rows in sync with the chevron", async ({ lab }) => {
+  const octave = await lab.open("recent-motion");
+  const { page } = octave;
+  await addProjects(octave);
+  await resizeWindow(octave, 1000, 700);
+  await page.locator(".sidebar").evaluate((sidebar: any) => { sidebar.style.width = "311px"; });
+  await draft(octave, eight);
+  await expect(titles(page)).toHaveCount(8);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  const frame = (time?: number) => page.evaluate((time) => {
+    const { document, getComputedStyle, DOMMatrix } = globalThis as any;
+    const clip = document.querySelector(".recent-reveal");
+    const arrow = document.querySelector(".recent-toggle svg");
+    const row = clip.querySelector(".discussion");
+    if (time !== undefined) {
+      for (const element of [clip, arrow]) {
+        const [animation] = element.getAnimations();
+        animation.pause();
+        animation.currentTime = time;
+      }
+    }
+    const box = row.getBoundingClientRect();
+    const matrix = new DOMMatrix(getComputedStyle(arrow).transform);
+    return {
+      height: clip.getBoundingClientRect().height,
+      projects: document.querySelector(".project-area").getBoundingClientRect().top,
+      angle: Math.acos(Math.max(-1, Math.min(1, matrix.a))) / Math.PI,
+      row: [box.top, box.height, box.width, row.querySelector(".title").getBoundingClientRect().top, clip.firstElementChild.clientHeight],
+    };
+  }, time);
+  const open = await frame();
+  const start = () => toggle(page).evaluate(async (button: any) => {
+    button.click();
+    await Promise.resolve();
+    return button.parentElement.getAnimations({ subtree: true }).map((animation: any) => {
+      animation.pause();
+      return animation.effect.getTiming().duration;
+    });
+  });
+  const capture = (name: string) => page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/recent-${name}.png`, animations: "allow" });
+
+  for (const direction of ["closing", "opening"]) {
+    expect(await start()).toEqual([240, 240]);
+    for (const time of [0, 1, 60, 120, 239]) {
+      const current = await frame(time);
+      const progress = current.height / open.height;
+      expect(current.row).toEqual(open.row);
+      expect(current.projects - current.height).toBeCloseTo(open.projects - open.height, 1);
+      expect(current.angle).toBeCloseTo(progress, 2);
+      const elapsed = direction === "opening" ? progress : 1 - progress;
+      if (time <= 1) expect(elapsed).toBeLessThan(0.01);
+      if (time === 239) expect(elapsed).toBeGreaterThan(0.99);
+      if (time === 60) {
+        expect(elapsed).toBeCloseTo(0.409, 2);
+        await capture(direction);
+      }
+    }
+    await recent(page).evaluate((section: any) => section.getAnimations({ subtree: true }).forEach((animation: any) => animation.finish()));
+    expect((await frame()).height).toBe(direction === "closing" ? 0 : open.height);
+  }
+
+  await start();
+  const partial = await frame(60);
+  await start();
+  expect((await frame(0)).height).toBeCloseTo(partial.height, 1);
+  await recent(page).evaluate((section: any) => section.getAnimations({ subtree: true }).forEach((animation: any) => animation.play()));
+  await expect.poll(() => frame()).toEqual(open);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toggle(page).click();
+  expect((await frame()).height).toBe(0);
+  const first = shortcut(page, "Map labels");
+  await first.evaluate((row: any) => row.focus());
+  await expect(first).not.toBeFocused();
+  expect(await first.evaluate((row: any) => {
+    const { left, top } = row.getBoundingClientRect();
+    return row.contains(row.ownerDocument.elementFromPoint(left + 10, top + 10));
+  })).toBe(false);
+  await toggle(page).click();
+  expect(await frame()).toEqual(open);
+});
+
 test("the list keeps whole rows within its share of the sidebar, and folds from one button", async ({ lab }) => {
   const octave = await lab.open("recent-layout");
   const { page } = octave;
@@ -142,7 +225,7 @@ test("the list keeps whole rows within its share of the sidebar, and folds from 
     const { document } = globalThis as any;
     const list = document.querySelector(".recent-list");
     const { top, bottom, height } = list.getBoundingClientRect();
-    const space = document.querySelector(".session-lists").getBoundingClientRect().height - list.previousElementSibling.getBoundingClientRect().height;
+    const space = document.querySelector(".session-lists").getBoundingClientRect().height - document.querySelector(".recent-toggle").getBoundingClientRect().height;
     const rows = [...list.querySelectorAll(".discussion")].map((row: any) => row.getBoundingClientRect());
     return { share: height / space, height, cut: rows.filter((row) => (row.top < top - 0.5 && row.bottom > top + 0.5) || (row.top < bottom - 0.5 && row.bottom > bottom + 0.5)).length };
   });
@@ -202,7 +285,7 @@ test("the list keeps whole rows within its share of the sidebar, and folds from 
     await toggle(page).focus();
     await page.keyboard.press("Enter");
     await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator(".recent-list")).toBeHidden();
+    await expect(page.locator(".recent-reveal")).toBeHidden();
     await shot(page, "folded");
     await page.keyboard.press("Space");
     await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");

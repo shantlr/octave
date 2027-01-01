@@ -55,16 +55,18 @@ export function RecentSessions({ open, parents, projects, selectedId, sessionBut
         {waiting.length > 0 && <span className="recent-waiting">{waiting.length === 1 ? "1 more needs you" : `${waiting.length} more need you`}</span>}
         <Icon name="down" small />
       </button>
-      <ul id={listId} ref={list} className="recent-list" hidden={isFolded} onKeyDown={navigateRows}>
-        {rows.map((session) => (
-          <li key={session.id}>
-            <button className="discussion" aria-current={session.id === selectedId} {...sessionButton(session.id, () => onSelect(session.id))}>
-              {/* Each session has a row of its own here, so none speaks for those below it. */}
-              <SessionLabel discussion={session} project={projects.find(({ id }) => id === session.homeProjectId)?.name ?? ""} selected={session.id === selectedId} implementation={parents.has(session.id)} grouped collapsed={false} />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <div id={listId} className="recent-reveal" inert={isFolded}>
+        <ul ref={list} className="recent-list" onKeyDown={navigateRows}>
+          {rows.map((session) => (
+            <li key={session.id}>
+              <button className="discussion" aria-current={session.id === selectedId} {...sessionButton(session.id, () => onSelect(session.id))}>
+                {/* Each session has a row of its own here, so none speaks for those below it. */}
+                <SessionLabel discussion={session} project={projects.find(({ id }) => id === session.homeProjectId)?.name ?? ""} selected={session.id === selectedId} implementation={parents.has(session.id)} grouped collapsed={false} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }

@@ -1,16 +1,16 @@
-.session-lists { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: -12px; }
+.session-lists { container-type: size; flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: -12px; }
 .project-area { flex: 1; min-height: 68px; display: flex; flex-direction: column; }
 .project-area > .projects-heading { margin-bottom: 0; }
 .project-area > .project-list { margin-bottom: 0; }
 .recent-sessions + .project-area { margin-top: 8px; border-top: 1px solid #e3e5ef; }
 
 /* Its parts stand in the column themselves, so the list measures itself against all of it. */
-.recent-sessions { --toggle: 34px; --toggle-gap: 4px; --recent-row: 48px; display: contents; }
+.recent-sessions { --reveal: 240ms ease; --toggle: 34px; --toggle-gap: 4px; --recent-row: 48px; display: contents; }
 .recent-toggle { flex: none; height: var(--toggle); margin-bottom: var(--toggle-gap); padding: 0 8px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--sub); text-align: left; container-type: inline-size; }
 .recent-toggle:hover { background: #edeff9; }
 .recent-toggle > span { white-space: nowrap; }
 .recent-toggle > :first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.recent-toggle > svg { transition: transform .24s; }
+.recent-toggle > svg { transition: transform var(--reveal); }
 .recent-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .recent-waiting { flex: none; font-weight: 400; }
 /* The count tells more than the second word, which assistive technology still reads. */
@@ -18,12 +18,14 @@
   :has(+ .recent-waiting) > .recent-word { position: absolute; clip-path: inset(50%); }
 }
 @container (width < 180px) { .recent-waiting { font-size: 11px; } }
+/* Clip the scrollport without resizing it as Projects moves. */
+.recent-reveal { flex: none; display: grid; grid-template-rows: 1fr; overflow: clip; transition: grid-template-rows var(--reveal); }
+.recent-reveal[inert] { grid-template-rows: 0fr; }
 /* At most 45% of the room for both lists, in whole rows. */
 .recent-list {
-  flex: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scroll-snap-type: y mandatory; scrollbar-width: thin;
-  max-height: max(var(--recent-row), round(down, (100% - var(--toggle) - var(--toggle-gap)) * .45, var(--recent-row)));
+  align-self: start; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scroll-snap-type: y mandatory; scrollbar-width: thin;
+  max-height: max(var(--recent-row), round(down, (100cqh - var(--toggle) - var(--toggle-gap)) * .45, var(--recent-row)));
 }
-.recent-list[hidden] { display: none; }
 .recent-list > li { scroll-snap-align: start; }
 .recent-list .discussion { height: var(--recent-row); line-height: 16px; }
 .recent-list .discussion > :is(svg, .discussion-marker) { position: absolute; left: 12.5px; }
@@ -35,5 +37,5 @@
 :is(.recent-toggle, .recent-list .discussion):focus-visible { outline-offset: -2px; }
 .recent-list .discussion[aria-pressed="true"] { background: #e7e7fd; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 @media (prefers-reduced-motion: reduce) {
-  .recent-toggle > svg { transition: none; }
+  .recent-reveal, .recent-toggle > svg { transition: none; }
 }
