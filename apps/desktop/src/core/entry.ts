@@ -129,7 +129,12 @@ async function runnerStorage(command: Extract<CoreQuestion, { type: "runner.stor
   const script = simulated?.id === command.id ? simulated.storage : undefined;
   try {
     const client = script ? undefined : await runner(command.id);
-    if (command.type === "runner.storage") return script ? script.now : (await client?.storage(getRunning().core.runnerStorage(command.id))) ?? null;
+    if (command.type === "runner.storage") {
+      const storage = script ? script.now : (await client?.storage(getRunning().core.runnerStorage(command.id))) ?? null;
+      // Whoever looks at what is left should not have to wait for the next occasion.
+      if (!script && storage?.oldPrograms?.some(({ reason }) => reason === "soon" || reason === "copy" || reason === "delete")) getRunning().core.tidyRunner(command.id);
+      return storage;
+    }
     const answer = script ? script.answers[command.folder] : await client?.chooseStorage(command.folder);
     if (!answer) return { status: "rejected", reason: "offline" };
     if (answer.status === "accepted") {

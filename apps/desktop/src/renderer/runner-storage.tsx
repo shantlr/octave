@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isRunnerFolder, lowRunnerSpace, type RunnerDisk, type RunnerStorage, type RunnerStorageAnswer } from "@octave/contracts";
+import { isRunnerFolder, lowRunnerSpace, type OldProgram, type RunnerDisk, type RunnerStorage, type RunnerStorageAnswer } from "@octave/contracts";
 import { Button } from "./ui/button.tsx";
 import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
@@ -33,6 +33,38 @@ function lowSpace({ mount, free, disks }: RunnerStorage) {
   const better = disks.find(disk => disk.mount !== mount && disk.free > free);
   const left = `Only ${space(free)} left on this disk.`;
   return better ? `${left} ${better.mount ?? "The system disk"} has ${space(better.free)} free.` : left;
+}
+
+function programName(name: string) {
+  if (name === "cli-claude") return "Claude Code";
+  if (name === "cli-codex") return "Codex";
+  if (name.startsWith("node-")) return "Node " + name.slice("node-".length);
+  return name.startsWith("runner-") ? "Agent runner" : name === "adapters-cache" ? "Downloaded packages" : "Agent adapters";
+}
+
+function whyKept({ reason, detail }: OldProgram) {
+  switch (reason) {
+    case "agent": return "An agent still works with it.";
+    case "process": return `${detail} still uses it.`;
+    case "hidden": return `Octave may not see which programs ${detail} uses. It has to end first.`;
+    case "copy": return `Could not be copied to the current folder: ${detail}`;
+    case "delete": return `Could not be deleted: ${detail}`;
+    case "next-start": return "Replaced when the next agent starts.";
+    case "soon": return "No agent uses it any more. Octave removes it shortly.";
+  }
+}
+
+/** What Octave installed there before, and why it is not gone. */
+function OldPrograms({ programs }: { programs: OldProgram[] }) {
+  if (!programs.length) return null;
+  return <section className="old-programs" aria-label="Old programs">
+    <p><b>Old programs</b><span>{space(programs.reduce((sum, { size }) => sum + size, 0))}</span></p>
+    <ul>{programs.map((program) => <li key={program.folder + "/" + program.name}>
+      <p><b>{programName(program.name)}</b><span>{space(program.size)}</span></p>
+      <small>{whyKept(program)}</small>
+      <small className="old-program-place">{program.folder}</small>
+    </li>)}</ul>
+  </section>;
 }
 
 /** Where new sessions of a runner keep their data, and all of them their programs. `saved` changes when another window has chosen a folder. */
@@ -122,6 +154,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
         <SubmitButton type="submit" disabled={saving}>Use this folder</SubmitButton>
       </div>
     </Form>}
+    {!isOpen && <OldPrograms programs={storage.oldPrograms ?? []} />}
     <p className="storage-status" role="status">{status}</p>
   </section>;
 }

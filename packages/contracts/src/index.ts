@@ -197,6 +197,23 @@ export interface RunnerDisk {
   /** Bytes that the account of the runner can still use. */
   free: number;
 }
+/**
+ * What an earlier storage setting or version of Octave installed on a runner. `agent`: one still works with it. `process` and `hidden`:
+ * a process uses it, or keeps to itself what it uses. `copy`: the new copy does not work. `delete`: deleting it failed. `next-start`:
+ * nothing newer is installed yet. `soon`: nothing is in the way any more.
+ */
+export interface OldProgram {
+  /** Such as `cli-claude` or `node-24.24.0`. */
+  name: string;
+  folder: string;
+  /** In bytes. */
+  size: number;
+  reason: OldProgramReason;
+  /** The process, or what went wrong. */
+  detail?: string;
+}
+export type OldProgramReason = "agent" | "process" | "hidden" | "copy" | "delete" | "next-start" | "soon";
+
 export interface RunnerStorage {
   folder: string;
   mount: string | null;
@@ -204,6 +221,8 @@ export interface RunnerStorage {
   free: number | null;
   /** The one with the most space first. */
   disks: RunnerDisk[];
+  /** Missing right after another folder was chosen. */
+  oldPrograms?: OldProgram[];
 }
 export type RunnerStorageProblem = "invalid" | "not-mounted" | "not-writable" | "not-folder" | "read-only" | "full" | "unsupported" | "offline";
 /** `detail` is the mount point of a missing disk, or the account that cannot write. */

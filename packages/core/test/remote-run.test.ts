@@ -18,7 +18,7 @@ let launches: DiscussionLaunches;
 let program: RemoteProgram;
 let files: SharedFiles;
 let isFileThere: boolean;
-let left: number;
+let left: string[];
 const fileId = "00000000-0000-4000-8000-000000000001";
 const picture = attachment(fileId, "screen.png");
 
@@ -32,7 +32,7 @@ beforeEach(() => {
   program = new RemoteProgram();
   files = {};
   isFileThere = true;
-  left = 0;
+  left = [];
 });
 afterEach(() => {
   launches.close();
@@ -71,7 +71,7 @@ function begin(run = request(), isStaged = false) {
   const received: Said[] = [];
   const contact: boolean[] = [];
   if (!isStaged) launches.stage(run, () => ({ path: "/Users/sample/work", revision: "base" }));
-  const connection = launches.connect(run, runners, (message) => received.push(message as Said), (isOnline) => contact.push(isOnline), () => left++) as SteerableConnection;
+  const connection = launches.connect(run, runners, (message) => received.push(message as Said), (isOnline) => contact.push(isOnline), (runner) => left.push(runner)) as SteerableConnection;
   return { received, contact, connection };
 }
 /** Octave starts again. */
@@ -263,15 +263,84 @@ test("an agent that did not start says why, also over the runner", async () => {
   await vi.waitFor(() => expect(received).toEqual([{ type: "failed", code: "start-failed", startError: { reason: "Sandbox required but unavailable" }, isUnsent: true, sequence: 1 }]));
 });
 
-test("after a run, the runner removes programs that nobody needs any more", async () => {
-  let tidied = 0;
-  Object.assign(program, { tidy: async () => void tidied++ });
+test("after a run, its runner gets a look at the old programs", async () => {
   const { connection } = begin();
   await started();
   program.finish();
-  expect(tidied).toBe(0);
+  expect(left).toEqual([]);
   connection.close();
-  await vi.waitFor(() => expect(tidied).toBe(1));
+  await vi.waitFor(() => expect(left).toEqual(["paris"]));
+  expect(launches.ended()).toEqual([]);
+});
+
+/** A runner with these runs, all of which are over. */
+function ended(...connections: string[]) {
+  for (const connectionId of connections) launches.stage(request({ connectionId }), () => undefined);
+  const asked: string[] = [];
+  const tidied: string[] = [];
+  const answers: string[][] = [];
+  const machine = {
+    isReachable: true,
+    broken: new Set<string>(),
+    stuck: new Set<string>(),
+  };
+  const reach = (id = "") => {
+    if (!machine.isReachable || machine.broken.has(id)) throw new Error("SSH disconnected");
+  };
+  const one = Object.assign(new RemoteProgram(), {
+    cancelRun: async (id: string) => (asked.push(id), reach(id), "started" as const),
+    runState: async () => (reach(), "started" as const),
+    follow: (id: string, onMessage: (message: { type: "removed" }) => void, onClosed: () => void) => {
+      queueMicrotask(() => (machine.stuck.has(id) ? onClosed() : onMessage({ type: "removed" })));
+      return { send() {}, close() {} };
+    },
+    tidy: async () => (reach(), tidied.push("paris"), answers.shift() ?? []),
+  });
+  const runs = new EndedRuns({ launches, runners: { ...runners, resolve: (place) => (place.session ? undefined : expect(place.storage).toBeNull(), one as unknown as CommandRunner), retryMs: 10 }, isFollowed: () => false });
+  return { runs, machine, asked, tidied, answers, waiting: () => launches.ended().map(({ connection }) => connection) };
+}
+
+test("a record that cannot be removed holds up neither the others nor the programs", async () => {
+  const { runs, machine, tidied, waiting } = ended("one", "two", "three", "four");
+  machine.broken.add("one");
+  machine.stuck.add("three");
+  await runs.run();
+  expect(waiting()).toEqual(["one", "three"]);
+  expect(tidied).toEqual(["paris"]);
+  machine.broken.clear();
+  machine.stuck.clear();
+  await vi.waitFor(() => expect(waiting()).toEqual([]));
+  runs.close();
+});
+
+test("a runner that is away is asked once, and gets everything later", async () => {
+  const { runs, machine, asked, tidied, waiting } = ended("one", "two");
+  machine.isReachable = false;
+  await runs.run();
+  expect(asked).toEqual(["one"]);
+  machine.isReachable = true;
+  await vi.waitFor(() => expect(tidied).toEqual(["paris"]));
+  expect(waiting()).toEqual([]);
+  runs.close();
+});
+
+test("old programs that something keeps are looked at again, and those that wait for the next agent are not", async () => {
+  vi.useFakeTimers();
+  try {
+    const { runs, tidied, answers } = ended();
+    answers.push(["process", "next-start"], ["next-start"]);
+    runs.soon("paris");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tidied).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(tidied).toHaveLength(2);
+    runs.soon("paris");
+    runs.close();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(tidied).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a start without an answer is asked for, and not repeated", async () => {
@@ -314,7 +383,7 @@ test("the journal leaves the runner once everything was read, also after Octave 
   expect(program.isRemoved).toBe(false);
   program.disconnect();
   connection.close();
-  await vi.waitFor(() => expect(left).toBe(1));
+  await vi.waitFor(() => expect(left).toEqual(["paris"]));
   expect(launches.ended()).toMatchObject([{ connection: "turn", runner: "paris" }]);
   const ended = new EndedRuns({ launches, runners: { ...runners, retryMs: 10 }, isFollowed: () => false });
   await ended.run();

@@ -4,6 +4,7 @@ import type { SteerableMessage } from "../../src/steering.ts";
 
 /** The program of one run on a runner, in memory: it keeps what it said, and takes each message once. A test plays its agent. */
 export class RemoteProgram implements AgentRunner {
+  tidy: NonNullable<AgentRunner["tidy"]> = async () => [];
   readonly folders = { project: "/runner/session", workspace: "/runner/brainstorm" };
   /** Everything that arrived, also what came twice. */
   readonly received: ToRun[] = [];

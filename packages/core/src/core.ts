@@ -493,7 +493,10 @@ export class Core {
       ["memory", () => this.#memory.start()],
       ["lifecycle", () => this.#lifecycle.start()],
       ["cleanup", () => this.#cleanup?.start()],
-      ["remote-runs", () => this.#endedRuns?.soon()],
+      ["remote-runs", () => {
+        this.#endedRuns?.soon();
+        for (const runner of this.#store.launches.usedRunners()) this.tidyRunner(runner);
+      }],
       // Only removes. Images of earlier discussions are read and saved when their discussion is opened.
       ["images", () => this.#options.projectsFolder && this.#store.images.prune()],
       ["catalog", () => this.#wasCatalogDamaged && void this.refreshCatalog().catch(() => this.#options.record("startup.background-failed", { reason: "catalog" }))],
@@ -698,6 +701,8 @@ export class Core {
           return [...this.#steers.hold(id, ({ hold }) => hold ?? "stopped"), { type: "discussion.changed", discussion: this.#store.findDiscussion(id)! }, ...(focus ? [...this.#moveQuestionComments(focus.mainId, focus.question), ...this.#store.designComments.move(id, focus.mainId).map((comment) => ({ type: "design-comment.changed" as const, comment }))] : [])];
         }));
         for (const session of sessions) {
+          const runner = this.#store.launches.runnerOf(session.id);
+          if (runner !== undefined) this.tidyRunner(runner);
           if (!session.focus || session.closedAt) continue;
           const { mainId, question } = session.focus;
           const submissionId = this.#store.findDiscussion(session.id)!.focus!.finished!.submissionId;
@@ -1016,6 +1021,11 @@ export class Core {
 
   runnerStorage(id: string) {
     return this.#store.launches.machines().find((machine) => machine.id === id)?.storage ?? null;
+  }
+
+  /** Removes what ended runs left there, and then the programs that no agent works with. A runner that is away gets it later. */
+  tidyRunner(id: string) {
+    this.#endedRuns?.soon(id);
   }
 
   /** Brief and Studio files of a turn that was cut off on a runner. The discussion stays closed. */
@@ -1548,7 +1558,7 @@ export class Core {
         this.#store.setOutage(run.id, connected ? null : { state: "lost", since: new Date().toISOString() });
         return [this.#runChanged(run.id)];
       });
-    }, () => this.#endedRuns?.soon(), (host, session) => this.#implementations.prepareTools(request.discussionId, host, session));
+    }, (runner) => this.tidyRunner(runner), (host, session) => this.#implementations.prepareTools(request.discussionId, host, session));
     if (remote) {
       // Reuse the core's proof-of-delivery rule. An older worker keeps the actual provider ID.
       if (remote.queuesMessages) this.#unprovenSessions.set(request.runId, "remote:" + request.session.id);

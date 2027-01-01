@@ -82,6 +82,7 @@ Individual commands are also available.
     node --disable-warning=ExperimentalWarning tools/check-runner-connection.ts   # only the shared connection, or one part: text, watch, many, transfer
     node --disable-warning=ExperimentalWarning tools/measure-runner.ts   # start, output and tool calls of a runner that is 100 ms away
     node --disable-warning=ExperimentalWarning tools/check-runner-programs.ts   # what is installed on a runner and removed again, with real packages, or one part: incomplete, storage, arm64, x64
+    node --disable-warning=ExperimentalWarning tools/check-old-programs.ts   # when old programs leave a runner and what keeps them, or one part: login, agents
     node --disable-warning=ExperimentalWarning tools/check-runner-tools.ts   # Node and package manager of a repository, with the real mise, or one part: installs, agents, octave, arm64, x64
     node --disable-warning=ExperimentalWarning tools/check-runner-permissions.ts   # which commands of the real Claude Code run or ask on a Linux runner, `--show` prints its results
     pnpm baseline                                 # start time and memory of one and three instances

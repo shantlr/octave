@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { AccountProblem, ProjectTools, RunnerSetupIssue, RunnerSetupState, ToolProblem } from "@octave/contracts";
+import type { AccountProblem, OldProgramReason, ProjectTools, RunnerSetupIssue, RunnerSetupState, ToolProblem } from "@octave/contracts";
 import type { AgentRun } from "../agent.ts";
 import type { FromRun, ToRun } from "../run-output.ts";
 
@@ -149,8 +149,8 @@ export interface AgentRunner {
   startRun(request: NewRemoteRun): Promise<RemoteRunState>;
   runState(id: string): Promise<RemoteRunState | "starting" | null>;
   cancelRun(id: string): Promise<RemoteRunState>;
-  /** Removes programs that no run needs any more. */
-  tidy?(): Promise<unknown>;
+  /** Removes programs that no agent works with. Resolves to why some of them stay, and `busy` while something is being installed. */
+  tidy?(): Promise<(OldProgramReason | "busy")[]>;
   /** `onClosed` is called once, also when there never was a connection. */
   follow(id: string, onMessage: (message: FromRun) => void, onClosed: () => void): RunStream;
 }

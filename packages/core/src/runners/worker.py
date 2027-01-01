@@ -398,7 +398,11 @@ def delete_tree(folder):
             return
         for place in (Path(path).parent, Path(path)):
             if not place.is_symlink() and place.is_dir():
-                place.chmod(0o700)
+                try:
+                    place.chmod(0o700)
+                except PermissionError:
+                    # It belongs to somebody else. The first error says more.
+                    raise error[1] from None
         if remove in (os.unlink, os.rmdir):
             remove(path)
         else:
@@ -864,8 +868,8 @@ def install_agent(agent):
     return None
 
 
-def bring_agents(unused_check):
-    """Copies what Octave installed for an earlier setting. The old copy goes once nobody runs it, and is of use until then."""
+def bring_agents():
+    """Copies what Octave installed for an earlier setting. The old copy goes once that one works and nobody runs the old one."""
     for agent in packages:
         name = "cli-" + agent
         with install_lock(agent, wait=False) as free:
@@ -874,31 +878,58 @@ def bring_agents(unused_check):
             try:
                 folders = [folder for folder in program_folders() if available(folder)]
                 for folder in folders:
-                    delete_tree(folder / ("installing-" + name))
-                    delete_tree(folder / ("removing-" + name))
+                    try:
+                        delete_tree(folder / ("installing-" + name))
+                    except OSError:
+                        continue
                 old = [folder / name for folder in folders if folder != programs and (folder / name).is_dir()]
-                if old and not (programs / name).exists():
-                    copy_agent(agent, old[0])
-                for folder in old:
-                    if unused_check(folder):
-                        remove_program(folder)
-            except (OSError, shutil.Error, subprocess.SubprocessError, ProcessInspectionDenied):
+                problem = provide_agent(agent, old) if old else None
+                for path in old:
+                    settle(path, problem or retire(path))
+                for path in (folder / ("removing-" + name) for folder in folders):
+                    if path.exists() or path.is_symlink():
+                        settle(path, retire(path))
+            except OSError:
                 # Nothing waits for this. The next start tries again.
                 continue
 
 
-def copy_agent(agent, source):
-    size = sum(path.lstat().st_size for path in source.rglob("*"))
-    if free_space(programs) < size + 100 * spare_space:
-        raise OSError("No room")
+def provide_agent(agent, sources):
+    """Returns what is in the way of a working copy in the current folder."""
+    target = programs / ("cli-" + agent)
+    if not failure_of([str(target / "bin" / agent), "--version"], programs):
+        return None
+    said = ""
+    for source in sources:
+        try:
+            said = copy_agent(agent, source, target)
+        except shutil.Error:
+            said = "Some files could not be copied"
+        except OSError as error:
+            said = error.strerror or type(error).__name__
+        if not said:
+            return None
+    return "copy", said
+
+
+def copy_agent(agent, source, target):
+    needed = size_of(source) + 100 * spare_space
+    if free_space(programs) < needed:
+        return room(needed)
+    remember_programs()
     with staging("cli-" + agent) as stage:
         new = stage / "new"
         shutil.copytree(source, new, symlinks=True)
         cli = new / "bin" / agent
         if new not in cli.resolve().parents:
-            raise OSError("It leads to the old folder")
-        subprocess.run([str(cli), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=True)
-        new.rename(programs / ("cli-" + agent))
+            return "It leads to the old folder"
+        problem = failure_of([str(cli), "--version"], stage)
+        if problem:
+            return "The copy does not run: " + problem
+        if target.exists() and retire(target):
+            return "The damaged copy in the new folder could not be replaced"
+        new.rename(target)
+    return ""
 
 
 def codex_subscription(cli):
@@ -1365,6 +1396,26 @@ def installed_runtime(manifest):
     return paths if paths["adapters"] and paths["node"].exists() and paths["runner"].exists() else None
 
 
+def usable_runtime(record, manifest):
+    """
+    The programs of a run, or others when those were removed after it ended. All of them read the same journal, and its adapters go
+    along each time, because a lost connection can come before the journal knows about others.
+    """
+    recorded = recorded_paths(record)
+    if all(path.exists() for path in recorded.values()):
+        return recorded
+    others = installed_runtime(manifest) if manifest else None
+    for folder in program_folders() if not others else ():
+        found = {"node": sorted(folder.glob("node-*")), "runner": sorted(folder.glob("runner-*.mjs")),
+                 "adapters": [path for path in sorted(folder.glob("adapters-*")) if is_complete(path)]}
+        if all(found.values()):
+            others = {part: paths[-1] for part, paths in found.items()}
+            break
+    if not others:
+        raise ValueError("No program for this run")
+    return others
+
+
 @contextmanager
 def runtime_lock(exclusive=True, wait=True):
     with open(home / "runtime-lock", "a") as lock:
@@ -1402,7 +1453,7 @@ def ensure_runtime(data):
                 return wanted
             # Only now. Until everything new is there, what was there before may still be needed.
             remove_runtimes(installed_runtime(data["runtime"]).values())
-        bring_agents(unused_now)
+        bring_agents()
     except OSError as error:
         if error.errno in (errno.ENOSPC, errno.EDQUOT):
             raise RuntimeProblem("full", room()) from None
@@ -1423,10 +1474,10 @@ def install_missing(manifest, files, arch):
         return wanted
     if not has_adapters:
         # Nothing can go on with these, and their space may be needed.
-        used = used_runtimes()
+        used = agent_programs(forget=True)
         for copy in copies:
-            if (copy.parent, copy.name) not in used and paths["node"].exists():
-                remove_program(copy)
+            if copy not in used and paths["node"].exists():
+                settle(copy, retire(copy))
     needed = sum(manifest.get("space", {}).get(part, 0) for part, is_here in (("node", paths["node"].exists()), ("adapters", has_adapters)) if not is_here)
     if free_space(programs) < needed:
         raise RuntimeProblem("full", room(needed))
@@ -1945,63 +1996,275 @@ def agent_environment(session, record):
     return run_environment(session, login_environment() if record.get("login") else None)
 
 
-def used_runtimes():
-    """What agents were started with, as folders and names. Callers hold the lock, so no run can start with something else now."""
+def agent_programs(forget=False):
+    """
+    The programs of all agents that work, start or wait for an answer. The record of a run says nothing about that, because it
+    stays until Octave has read it. With `forget`, which needs the lock, the notes of all others go.
+    """
     used = set()
+    seen = processes()
     uses = home / "uses"
     for use in uses.glob("*") if uses.exists() else ():
         try:
             note = json.loads(use.read_text())
-        except ValueError:
+        except (ValueError, FileNotFoundError):
             continue
-        # A disk that is not mounted says nothing about the runs on it.
-        if (Path(note["storage"]) / "worker.sqlite").exists() and not (Path(note["storage"]) / "agents" / use.name).exists():
+        paths = {Path(note.get("programs", home)) / name for name in note["runtime"]}
+        journal_file = str(Path(note["storage"]) / "agents" / use.name / "run.db")
+        # An agent can also work on a disk that is not mounted any more, or not hold its lock yet.
+        if any(is_locked(journal_file + suffix) for suffix in (".lease", ".worker")) or any(user_of(path, seen) for path in paths):
+            used.update(paths)
+        elif forget:
             use.unlink()
-        else:
-            used.update((Path(note.get("programs", home)), name) for name in note["runtime"])
     return used
 
 
-def remove_program(path):
-    # Renamed first. Half of a program must never look like a whole one.
-    aside = path.with_name("removing-" + path.name)
-    delete_tree(aside)
-    path.rename(aside)
-    delete_tree(aside) if aside.is_dir() else aside.unlink()
+def is_locked(path):
+    try:
+        return held(Path(path), "locked")
+    except (OSError, sqlite3.Error):
+        return False
+
+
+def processes():
+    """What everything runs and has open that belongs to this account."""
+    found = []
+    for process in Path("/proc").iterdir():
+        try:
+            if process.name.isdigit() and process.stat().st_uid == os.getuid():
+                name, places, is_open = look_at(process)
+                found.append((name + " (" + process.name + ")", places, is_open or user_manager_pam(process) or carries_connection(process)))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            found.append(("unknown (" + process.name + ")", [], False))
+    return found
+
+
+def user_of(path, seen=None):
+    """
+    Which process uses a program, as a reason for the person. One that keeps everything to itself could be an agent that the
+    person started, so it counts for those. For the rest, the locks of the agents say enough.
+    """
+    is_agent = any(path.name.endswith("cli-" + name) for name in packages)
+    hidden = None
+    for who, places, is_open in processes() if seen is None else seen:
+        if any(place == path or path in place.parents for place in places):
+            return "process", who
+        if is_agent and not is_open:
+            hidden = "hidden", who
+    return hidden
+
+
+def look_at(process):
+    """The name of a process, where it is and what it has open, and whether that is everything."""
+    is_open = True
+    places = []
+    try:
+        links = [process / "cwd", process / "exe", *(process / "fd").iterdir()]
+    except PermissionError:
+        links = [process / "cwd", process / "exe"]
+        is_open = False
+    for link in links:
+        try:
+            places.append(Path(os.readlink(link)))
+        except FileNotFoundError:
+            continue
+        except PermissionError:
+            is_open = False
+    # The program of a script is the one that runs it, and only the command names the script.
+    command = (process / "cmdline").read_bytes().decode(errors="surrogateescape").split("\0")
+    for word in command:
+        for part in {word, word.partition("=")[2]}:
+            if "/" in part and len(part) < 4096:
+                place = os.path.normpath(os.path.join(str(places[0]) if places else "/", part))
+                places += [Path(place), Path(os.path.realpath(place))]
+    name = (process / "comm").read_text(errors="replace").strip()
+    if command[0] in packages and any(place.name in ("node", "nodejs") for place in places):
+        # A script that gave itself another name does not say where it is.
+        is_open = False
+    # Node calls itself after its thread.
+    return (Path(command[0]).name[:40] or name if name == "MainThread" else name), places, is_open
+
+
+def carries_connection(process):
+    """
+    An SSH login. Its privileged end keeps its descriptors private, but it runs nothing by itself: the shell and everything that is
+    started there are processes of their own. Enough for programs. A checkout needs `serving_transport`.
+    """
+    try:
+        if (process / "comm").read_text().strip() not in ("sshd", "sshd-session"):
+            return False
+        parent = re.search(r"^PPid:\t(\d+)$", (process / "status").read_text(), re.M)[1]
+        # Everybody can take this name, but only the system starts one for a login.
+        return (process.parent / parent).stat().st_uid == 0
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def delete_program(path):
+    # A link leads to something that is not from Octave.
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    else:
+        delete_tree(path)
+
+
+def retire(path):
+    """Removes a program that nobody uses. Returns why it stays, or None."""
+    user = user_of(path)
+    if user:
+        return user
+    try:
+        if path.name.startswith("removing-"):
+            delete_program(path)
+            return None
+        # Renamed first. Half of a program must never look like a whole one.
+        aside = path.with_name("removing-" + path.name)
+        delete_program(aside)
+        path.rename(aside)
+        # Nobody can start it any more, so this look is the last one.
+        user = user_of(aside)
+        if user:
+            aside.rename(path)
+            return user
+        delete_program(aside)
+        return None
+    except OSError as error:
+        return "delete", error.strerror or type(error).__name__
+
+
+def problem_note(path):
+    return home / "program-problems" / hashlib.sha256(re.sub("^removing-", "", path.name).encode() + b"\0" + str(path.parent).encode()).hexdigest()
+
+
+def settle(path, problem):
+    """Everything else can be seen at any time, but a failure has to be written down for the person."""
+    note = problem_note(path)
+    if problem and problem[0] in ("copy", "delete"):
+        note.parent.mkdir(exist_ok=True)
+        write_file(note, json.dumps(problem).encode())
+    elif note.exists():
+        note.unlink()
 
 
 def remove_runtimes(current):
     """Removes everything that no agent uses, also where an earlier setting put it. Callers hold the lock."""
-    keep = used_runtimes() | {(path.parent, path.name) for path in current}
+    keep = agent_programs(forget=True) | set(current)
     for folder in program_folders():
         try:
-            for path in list(folder.iterdir()) if available(folder) else ():
-                if re.fullmatch(r"(installing|removing)-(node|adapters|runner)[a-zA-Z0-9.-]*", path.name):
-                    delete_tree(path) if path.is_dir() else path.unlink()
-                elif runtime_names.fullmatch(path.name) and (folder, path.name) not in keep:
-                    remove_program(path)
+            found = list(folder.iterdir()) if available(folder) else []
         except OSError:
             # A disk with problems must not keep agents from starting on another one.
             continue
+        for path in found:
+            try:
+                if re.fullmatch(r"installing-(node|adapters|runner)[a-zA-Z0-9.-]*", path.name):
+                    delete_program(path)
+                elif runtime_names.fullmatch(re.sub("^removing-", "", path.name)) and path not in keep:
+                    settle(path, retire(path))
+            except OSError:
+                continue
+
+
+def remove_leftovers():
+    """What is left of a record without its journal, because some of it could not be deleted. Callers hold the lock."""
+    for folder in program_folders():
+        try:
+            for record in list((folder / "agents").iterdir()) if available(folder) and (folder / "agents").exists() else ():
+                if not (record / "run.db").exists() and not user_of(record):
+                    delete_program(record)
+        except OSError:
+            continue
+
+
+def size_of(path):
+    """What it takes on the disk."""
+    total = 0
+    for place in [path, *(Path(folder) / name for folder, folders, files in os.walk(path) for name in folders + files)]:
+        try:
+            total += place.lstat().st_blocks * 512
+        except OSError:
+            continue
+    return total
+
+
+def old_programs(manifest):
+    """What an earlier setting or version of Octave left, and why it is still here. Changes nothing."""
+    current = installed_runtime(manifest) if manifest else None
+    # What is not complete yet is not old.
+    wanted = set(current.values()) if current else {path for part in runtime_paths(manifest, programs).values() for path in copies_of(part)} if manifest else set()
+    agents = agent_programs()
+    left = []
+    for folder in program_folders():
+        try:
+            found = sorted(folder.iterdir()) if available(folder) else []
+        except OSError:
+            continue
+        for path in found:
+            name = re.sub("^removing-", "", path.name)
+            is_aside = name != path.name
+            is_agent = name in ["cli-" + agent for agent in packages]
+            if is_agent:
+                is_old = folder != programs or is_aside
+            else:
+                is_old = manifest and runtime_names.fullmatch(name) and name != adapters_cache and path not in wanted
+            if is_old:
+                reason, detail = why_kept(path, agents, (programs / name).exists() if is_agent else current)
+                left.append((path, {"name": name, "folder": str(folder), "reason": reason, **({"detail": detail} if detail else {})}))
+    return left
+
+
+def why_kept(path, agents, has_new):
+    if path in agents:
+        return "agent", None
+    user = user_of(path)
+    if user:
+        return user
+    try:
+        reason, detail = json.loads(problem_note(path).read_text())
+        return reason, detail
+    except (OSError, ValueError):
+        # Until the next agent starts, these are the only ones, and the record of a run may still need them.
+        return ("soon" if has_new else "next-start"), None
 
 
 def tidy(data):
-    """After a run. It can have been the last one that needed an old version."""
-    with runtime_lock(wait=False) as free:
-        current = installed_runtime(data["runtime"]) if free and available(programs) else None
-        if not current:
-            return False
-        remove_runtimes(current.values())
-    bring_agents(unused)
-    return True
+    """
+    After a run, after a session was closed, and from time to time. Returns why something is still here. Whoever just ended may need
+    a moment for it.
+    """
+    end = time.monotonic() + inspection_seconds
+    while True:
+        is_busy = False
+        if available(programs):
+            with runtime_lock(wait=False) as free:
+                is_busy = not free
+                current = installed_runtime(data["runtime"]) if free else None
+                if free:
+                    remove_leftovers()
+                if current:
+                    remove_runtimes(current.values())
+            bring_agents()
+        reasons = {program["reason"] for _, program in old_programs(data["runtime"])}
+        if is_busy:
+            reasons.add("busy")
+        if not reasons & {"process", "hidden", "busy"} or time.monotonic() > end:
+            return sorted(reasons)
+        time.sleep(0.3)
 
 
 def agent_journal(key):
     return root / "agents" / key / "run.db"
 
 
-def held(path):
-    """Whether a process has this lock of the runner program. Never waits and never changes anything."""
+def held(path, only=""):
+    """
+    Whether a process has this lock of the runner program. Never waits and never changes anything. An error counts as a lock, because
+    a checkout may only go when that is certain. With `only`, it has to say so.
+    """
     if not path.exists():
         return False
     lock = sqlite3.connect(path, timeout=0, isolation_level=None)
@@ -2009,8 +2272,8 @@ def held(path):
         lock.execute("BEGIN IMMEDIATE")
         lock.execute("ROLLBACK")
         return False
-    except sqlite3.OperationalError:
-        return True
+    except sqlite3.OperationalError as error:
+        return only in str(error)
     finally:
         lock.close()
 
@@ -2065,7 +2328,7 @@ def start_agent(data):
                 raise ValueError("Unexpected checkout")
             if state and agent_journal(key).exists():
                 # An answer was lost, and the agent may work already.
-                paths = recorded_paths(json.loads(db.execute("SELECT runtime FROM agents WHERE id=?", (key,)).fetchone()[0]))
+                paths = usable_runtime(json.loads(db.execute("SELECT runtime FROM agents WHERE id=?", (key,)).fetchone()[0]), data["runtime"])
             else:
                 paths = installed_runtime(data["runtime"])
                 if not paths:
@@ -2093,14 +2356,12 @@ def start_agent(data):
             run["session"]["providerSessionId"] = row[0]
         journal_file = agent_journal(key)
         journal_file.parent.mkdir(parents=True, exist_ok=True)
-        uses = home / "uses"
-        uses.mkdir(exist_ok=True)
-        write_file(uses / key, json.dumps({"storage": str(root), "programs": str(paths["node"].parent), "runtime": [path.name for path in paths.values()]}).encode())
+        note_use(key, paths)
         launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"]), **({"hasTools": True} if has_tools else {})}}
         if "agents" in data:
             launch["agents"] = data["agents"]
         try:
-            subprocess.run([str(paths["node"] / "bin/node"), str(paths["runner"]), "create", str(journal_file)], input=json.dumps(launch).encode(),
+            subprocess.run([str(paths["node"] / "bin/node"), str(paths["runner"]), "create", str(journal_file), str(paths["adapters"])], input=json.dumps(launch).encode(),
                            cwd=journal_file.parent, env=agent_environment(session, details), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         except (subprocess.SubprocessError, OSError):
             # With a journal, an agent can have started. The next request finds out.
@@ -2110,6 +2371,12 @@ def start_agent(data):
         with db:
             db.execute("UPDATE agents SET state='started' WHERE id=?", (key,))
         return "started"
+
+
+def note_use(key, paths):
+    uses = home / "uses"
+    uses.mkdir(exist_ok=True)
+    write_file(uses / key, json.dumps({"storage": str(root), "programs": str(paths["node"].parent), "runtime": [path.name for path in paths.values()]}).encode())
 
 
 def forget_agent(key):
@@ -2148,12 +2415,28 @@ def serve_agent():
         print(json.dumps({"type": "removed"}))
         return
     record = json.loads(row[1])
-    paths = recorded_paths(record)
     env = agent_environment(row[0], record)
+    # Held until Node has taken over, so nobody removes the programs in between. An installation can take minutes, and then the
+    # processes alone have to be enough.
+    for _ in range(20):
+        with runtime_lock(exclusive=False, wait=False) as free:
+            if free:
+                become_agent(key, record, data.get("runtime"), journal_file, env)
+        time.sleep(0.1)
+    become_agent(key, record, data.get("runtime"), journal_file, env)
+
+
+def become_agent(key, record, manifest, journal_file, env):
+    paths = usable_runtime(record, manifest)
+    if paths != recorded_paths(record):
+        with db:
+            db.execute("UPDATE agents SET runtime=? WHERE id=?", (json.dumps(dict(record, paths={part: str(path) for part, path in paths.items()})), key))
+    # It starts the agent again when that is gone and has not finished.
+    note_use(key, paths)
     db.close()
     os.chdir(journal_file.parent)
     node = str(paths["node"] / "bin/node")
-    os.execve(node, [node, str(paths["runner"]), "serve", str(journal_file)], env)
+    os.execve(node, [node, str(paths["runner"]), "serve", str(journal_file), str(paths["adapters"])], env)
 
 
 def request(data):
@@ -2327,7 +2610,11 @@ else:
         print(json.dumps({"runnerSetupError": "folder"}))
         sys.exit()
     if data["action"] == "storage":
-        result = choose_storage(data["folder"]) if "folder" in data else storage_state(data.get("current"))
+        if "folder" in data:
+            result = choose_storage(data["folder"])
+        else:
+            result = storage_state(data.get("current"))
+            result["oldPrograms"] = [dict(program, size=size_of(path)) for path, program in old_programs(data.get("runtime"))]
     elif data["action"] in ("checkout", "base", "handoff"):
         try:
             result = request(data) if shutil.which("git") else {"runnerSetupError": "git"}

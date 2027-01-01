@@ -41,7 +41,7 @@ export interface RemoteRunOptions {
   runners: DiscussionRunners | undefined;
   receive: (message: SteerableMessage) => void;
   contact: (isConnected: boolean) => void;
-  /** Nobody follows the run any more, and something of it can still be on the runner. */
+  /** Nobody follows the run any more, and its journal or its programs can still be on the runner. */
   onLeft: () => void;
 }
 
@@ -67,11 +67,6 @@ export async function agentHost(runners: DiscussionRunners | undefined, place: R
   const host = await runners?.resolve(place);
   if (!host || !canRunAgents(host)) throw new Error("Runner unavailable");
   return host;
-}
-
-/** Asks again for the host, because the setting can have changed since the run began. Nobody waits for it, and the next start does the same. */
-export async function tidyPrograms(runners: DiscussionRunners | undefined, place: RunnerPlace) {
-  await agentHost(runners, place).then((host) => host.tidy?.()).catch(() => {});
 }
 
 /**
@@ -367,7 +362,8 @@ export class RemoteRun implements SteerableConnection {
       const wasOpen = this.#state === "open";
       this.#options.db.prepare("UPDATE discussion_launches SET cleaned=1 WHERE connection=?").run(this.#options.id);
       this.#state = "gone";
-      void tidyPrograms(this.#options.runners, this.#options.place);
+      // Its programs may not be needed any more.
+      this.#options.onLeft();
       // Somebody emptied the runner, and what the agent did last is not known.
       if (wasOpen) this.#options.receive({ type: "disconnected" });
       return;

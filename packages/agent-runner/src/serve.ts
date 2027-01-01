@@ -28,8 +28,16 @@ export function bootOf(proc = "/proc") {
   }
 }
 
-/** Starts one run in the background. Its folder belongs to it alone, and somebody else keeps two of these apart. */
-export async function create(file: string, entry: string) {
+/** When nobody works on a run, its adapters can have been removed. Those that are there now go on with it. */
+function useAdapters(journal: Journal, file: string, adapters: string | undefined) {
+  if (adapters && isLeft(file)) journal.db.prepare("UPDATE state SET job=json_set(job, '$.settings.runner.adapters', ?) WHERE done=0").run(adapters);
+}
+
+/**
+ * Starts one run in the background. Its folder belongs to it alone, and somebody else keeps two of these apart. `adapters` takes the
+ * place of those that the journal names.
+ */
+export async function create(file: string, entry: string, adapters?: string) {
   const folder = dirname(file);
   if (!existsSync(file)) {
     const { run, place, agents = { mode: "live" } } = JSON.parse(await text(process.stdin)) as NewRun;
@@ -41,6 +49,7 @@ export async function create(file: string, entry: string) {
     renameSync(fresh, file);
   }
   const journal = new Journal(file);
+  useAdapters(journal, file, adapters);
   new Keeper(journal, file, entry);
   for (const end = Date.now() + 10_000; !leaseHeld(`${file}.lease`) && !journal.state().done; await wait(20)) {
     if (Date.now() > end) throw new Error("The agent could not be started");
@@ -52,7 +61,7 @@ export async function create(file: string, entry: string) {
 const aliveEvery = 5000;
 
 /** Connects Octave with one run, for as long as the input stays open. The run goes on without it. */
-export async function serve(file: string, entry: string) {
+export async function serve(file: string, entry: string, adapters?: string) {
   const send = async (message: FromRun) => {
     if (!process.stdout.write(`${JSON.stringify(message)}\n`)) await once(process.stdout, "drain");
   };
@@ -61,6 +70,7 @@ export async function serve(file: string, entry: string) {
   const journal = new Journal(file);
   // Nobody may go on with work whose traces are unclear, and a restart leaves no process that could tell.
   if (journal.job().settings.runner?.boot !== bootOf()) journal.interrupt();
+  useAdapters(journal, file, adapters);
   const keeper = new Keeper(journal, file, entry);
   const watch = new JournalWatch(file);
 
@@ -107,7 +117,13 @@ export async function serve(file: string, entry: string) {
     if (state.closed) {
       if (state.done && isLeft(file)) {
         journal.db.close();
-        rmSync(dirname(file), { recursive: true, force: true });
+        try {
+          rmSync(dirname(file), { recursive: true, force: true });
+        } catch {
+          // An agent can leave files that nobody may delete. The worker looks after them, and the record itself is over.
+          removeJournal(file);
+          if (existsSync(file)) throw new Error("The record could not be removed");
+        }
         return send({ type: "removed" });
       }
     } else if (cursor !== undefined) {

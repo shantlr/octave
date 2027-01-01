@@ -47,8 +47,18 @@ const fromCache = async ({ admin, node, adapters, client }: Awaited<ReturnType<t
   await client().prepareAgent("sample");
 };
 
-/** What a run leaves while its agent works. */
-const working = ({ asRunner }: Awaited<ReturnType<typeof tools>>, names: string[]) => asRunner(`mkdir -p ${home}/agents/works ${home}/uses && printf '%s' '${JSON.stringify({ storage: home, runtime: names })}' > ${home}/uses/works`);
+/** What a run has while its agent works: its record, a note about its programs, and the lock of its supervisor. */
+const working = ({ asRunner }: Awaited<ReturnType<typeof tools>>, names: string[]) => {
+  const put = (path: string, text: string) => asRunner(`echo ${Buffer.from(text).toString("base64")} | base64 -d > ${path}`);
+  const lease = `${home}/agents/works/run.db.lease`;
+  asRunner(`mkdir -p ${home}/agents/works ${home}/uses && touch ${home}/agents/works/run.db`);
+  put(`${home}/uses/works`, JSON.stringify({ storage: home, runtime: names }));
+  put("~/works.py", `import sqlite3, time\nlock = sqlite3.connect("${lease}", isolation_level=None)\nlock.execute("BEGIN IMMEDIATE")\nopen("${home}/agents/works/ready", "w").close()\ntime.sleep(3000)\n`);
+  asRunner("setsid python3 ~/works.py > /dev/null 2>&1 < /dev/null &");
+  asRunner(`timeout 10 sh -c 'until test -e ${home}/agents/works/ready; do sleep .1; done'`);
+};
+/** The record stays, because Octave has not read it. */
+const ends = ({ admin }: Awaited<ReturnType<typeof tools>>) => admin("for one in /proc/[0-9]*; do tr '\\0' ' ' < $one/cmdline 2>/dev/null | grep -q '^python3 .*works.py' && kill $(basename $one); done; sleep .3");
 
 /** Installed by an Octave from before this check: complete, and later not. */
 const incomplete = () => withVps(async (fixture) => {
@@ -67,8 +77,8 @@ const incomplete = () => withVps(async (fixture) => {
   await client().prepareAgent("sample");
   assert.deepEqual(list(home).sort(), [adapters, `${adapters}.2`, node, runner].sort());
   assert.equal(inode(`${home}/${adapters}`), before, "An agent works with the incomplete one");
-  admin(`rm -r ${home}/agents/works`);
-  assert.equal(await client().tidy(), true);
+  ends(all);
+  assert.deepEqual(await client().tidy(), []);
   assert.deepEqual(list(home).sort(), [`${adapters}.2`, node, runner].sort());
   console.log("An incomplete installation from before is noticed and replaced, and stays until its agent is done.");
 }, false);
@@ -118,8 +128,8 @@ const storage = () => withVps(async (fixture) => {
   assert.deepEqual(list(data).sort(), [adapters, "cli-claude", node, runner].sort());
   assert.equal(asRunner(`${data}/cli-claude/bin/claude`), "1");
   assert.deepEqual(list(home), old.filter((name) => name !== "cli-claude"), "An agent still works there");
-  admin(`rm -r ${home}/agents/works`);
-  assert.equal(await onData().tidy(), true);
+  ends(all);
+  assert.deepEqual(await onData().tidy(), []);
   assert.deepEqual(list(home), []);
   assert.ok(size(home) < 5 && used > 500);
   assert.equal(asRunner("~/.local/bin/claude"), "1", "The person's own program stays");

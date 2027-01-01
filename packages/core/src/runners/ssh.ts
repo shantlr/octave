@@ -1,5 +1,5 @@
 import { claudePackages, machinePackages } from "@octave/contracts";
-import type { RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
+import type { OldProgramReason, RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
@@ -132,7 +132,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
 
   /** `current` is the setting, and not the folder of one session. */
   storage(current: string | null) {
-    return this.#request<RunnerStorage>({ action: "storage", current });
+    return this.#request<RunnerStorage>({ action: "storage", current, ...(this.#runtime && { runtime: this.#runtime.manifest }) }, { timeout: 60_000 });
   }
 
   /** Makes the folder when it can, and looks whether a session could work there. */
@@ -246,7 +246,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   tidy() {
-    return this.#request<boolean>({ action: "tidy", runtime: this.#needRuntime().manifest }, { timeout: installTimeout });
+    return this.#request<(OldProgramReason | "busy")[]>({ action: "tidy", runtime: this.#needRuntime().manifest }, { timeout: installTimeout });
   }
 
   startRun(request: NewRemoteRun) {
@@ -276,7 +276,8 @@ export class SshCommands implements CommandRunner, AgentRunner {
       isClosed = true;
       onClosed();
     };
-    write(this.#pack({ id }) + "\n");
+    // When the programs of the run are gone, others can read it.
+    write(this.#pack({ id, ...(this.#runtime && { runtime: this.#runtime.manifest }) }) + "\n");
     const start = async () => {
       await (this.#ready ??= this.#install());
       if (isClosed) return;

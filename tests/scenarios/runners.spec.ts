@@ -308,6 +308,30 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   await again(on("/data/octave", "/data", null, [system]));
   await expect(warning).toContainText("/data/octave is not available. Check that its disk is mounted. Agents cannot start until then.");
   await shot("missing");
+
+  // What stays is named, with its size and the reason.
+  const MB = 1024 ** 2;
+  const old = { folder: "/home/sample/.octave-runner" };
+  await again({ ...on("/data/octave", "/data", data.free), oldPrograms: [
+    { ...old, name: "node-24.24.0", size: 121 * MB, reason: "agent" },
+    { ...old, name: "cli-claude", size: 240 * MB, reason: "process", detail: "claude (4242)" },
+    { ...old, name: "cli-codex", size: 180 * MB, reason: "hidden", detail: "ssh-agent (812)" },
+    { ...old, name: "adapters-5631d5", size: 800 * MB, reason: "delete", detail: "Permission denied" },
+    { ...old, name: "runner-fd24b5.mjs", size: 3 * MB, reason: "next-start" },
+  ] });
+  const left = storage.getByRole("region", { name: "Old programs" });
+  await expect(left.getByRole("listitem")).toHaveText([
+    /^Node 24\.24\.0121 MBAn agent still works with it\./,
+    /^Claude Code240 MBclaude \(4242\) still uses it\./,
+    /^Codex180 MBOctave may not see which programs ssh-agent \(812\) uses\. It has to end first\./,
+    /^Agent adapters800 MBCould not be deleted: Permission denied/,
+    /^Agent runner3 MBReplaced when the next agent starts\./,
+  ]);
+  await expect(left).toContainText(/Old programs1[.,]3 GB/);
+  await expect(left.getByRole("listitem").first()).toContainText("/home/sample/.octave-runner");
+  await shot("old-programs");
+  await again({ ...on("/data/octave", "/data", data.free), oldPrograms: [] });
+  await expect(left).toHaveCount(0);
 });
 
 test("runner settings keep disabled hosts and show the add form", async ({ lab }) => {

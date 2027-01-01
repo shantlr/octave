@@ -53,3 +53,11 @@
 .runner-settings .runner-storage .disk-path { display: block; width: 100%; margin-top: 8px; padding: 9px; border-color: #d9daea; border-radius: 8px; }
 .runner-settings .disk-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .runner-settings .storage-status { min-height: 20px; margin-top: 10px; color: var(--accent); }
+.runner-settings .old-programs { margin-top: 12px; padding: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.runner-settings .old-programs p { display: flex; justify-content: space-between; gap: 12px; margin: 0; color: var(--ink); }
+.runner-settings .old-programs p span { color: var(--sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.runner-settings .old-programs ul { margin: 10px 0 0; padding: 0; list-style: none; }
+.runner-settings .old-programs li { padding: 10px 0; border-top: 1px solid var(--line); }
+.runner-settings .old-programs li:last-child { padding-bottom: 0; }
+.runner-settings .old-programs small { overflow-wrap: anywhere; }
+.runner-settings .old-programs .old-program-place { font-size: 12px; }

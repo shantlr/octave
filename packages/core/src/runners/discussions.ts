@@ -197,7 +197,7 @@ export class DiscussionLaunches {
   }
 
   connect(request: AgentRun, runners: DiscussionRunners | undefined, receive: (message: SteerableMessage) => void,
-    contact: (connected: boolean) => void, onLeft: () => void, prepareTools?: (host: CommandRunner, session: string) => Promise<void>): AgentConnection | undefined {
+    contact: (connected: boolean) => void, onLeft: (runner: string) => void, prepareTools?: (host: CommandRunner, session: string) => Promise<void>): AgentConnection | undefined {
     const id = request.connectionId;
     if (!id) return;
     const row = this.#db.prepare(`SELECT runner,session,storage,confirmed,kind,path,revision FROM discussion_launches
@@ -225,7 +225,7 @@ export class DiscussionLaunches {
       mayBeNew: () => this.#checkout(session) !== null,
       onLeft: () => {
         this.#runs.delete(run);
-        onLeft();
+        onLeft(place.runner);
       },
     });
     this.#runs.add(run);
@@ -239,6 +239,17 @@ export class DiscussionLaunches {
       connection: String(row["connection"]), discussionId: String(row["discussion"]), runner: String(row["runner"]), session: String(row["session"]),
       storage: row["storage"] === null ? null : String(row["storage"]),
     }));
+  }
+
+  runnerOf(discussion: string) {
+    const row = this.#db.prepare("SELECT runner FROM discussion_runners WHERE discussion=?").get(discussion);
+    return row && String(row["runner"]);
+  }
+
+  /** Runners on which agents have worked. One that is turned off is left alone. */
+  usedRunners() {
+    return this.#db.prepare(`SELECT id FROM runner_machines WHERE enabled=1 AND EXISTS(
+      SELECT 1 FROM discussion_launches JOIN discussion_runners USING(discussion) WHERE runner=runner_machines.id)`).all().map((row) => String(row["id"]));
   }
 
   markCleaned(connection: string) {

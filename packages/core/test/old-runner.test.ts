@@ -83,3 +83,40 @@ test("why an agent did not start is still there after a restart, and its message
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("closing a session removes what its runs left on the runner, and then the old programs", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-closed-session-"));
+  const program = new RemoteProgram();
+  let tidied = 0;
+  Object.assign(program, { tidy: async () => (tidied++, []) });
+  const core = Core.start({
+    databasePath: join(folder, "core.sqlite"), agent: new ScriptedAgent({ script: scenarios.empty.script }), scenario: { ...scenarios.empty, projects: scenarios["busy-workspace"].projects }, record() {}, onEvent() {},
+    discussionRunners: { resolve: () => program as unknown as CommandRunner, prepare: async () => {}, pollMs: 5, retryMs: 20 },
+  });
+  const view = () => core.handle({ type: "workspace.get" });
+  try {
+    core.handle({ type: "runner.add", name: "Paris", host: "paris" });
+    core.handle({ type: "discussion.create", projectId: fixtureIds.octave, discussionId: "talk", title: "Talk", runner: view().runners![0]!.id });
+    core.handle({ type: "discussion.create", projectId: fixtureIds.octave, discussionId: "here", title: "Here", runner: "local" });
+    core.handle({ type: "message.submit", submissionId: "first", discussionId: "talk", text: "Start", selection: sampleSelection });
+    await vi.waitFor(() => expect(program.started).toHaveLength(1));
+    program.finish();
+    await vi.waitFor(() => expect(view().runs[0]!.status).toBe("completed"));
+    await vi.waitFor(() => expect(tidied).toBe(1), { timeout: 3000 });
+    expect(core.handle({ type: "discussion.close", discussionId: "here" })).toMatchObject({ status: "accepted" });
+    program.disconnect();
+    program.tidy = async () => {
+      if (!program.isReachable) throw new Error("SSH disconnected");
+      tidied++;
+      return [];
+    };
+    expect(core.handle({ type: "discussion.close", discussionId: "talk" })).toMatchObject({ status: "accepted" });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(tidied).toBe(1);
+    program.reconnect();
+    await vi.waitFor(() => expect(tidied).toBe(2));
+  } finally {
+    core.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
