@@ -61,8 +61,8 @@ export function useDraft(place: DraftPlace) {
 }
 
 export function useWorkspace() {
-  const state = useWorkspaceStore(useShallow(({ selectedId, projectAt, ideasAt, newProjectVisit, coreStopped, memoryVersion, tabs }) =>
-    ({ selectedId, projectAt, ideasAt, newProjectVisit, coreStopped, memoryVersion, tabs })));
+  const state = useWorkspaceStore(useShallow(({ selectedId, projectAt, newProjectVisit, coreStopped, memoryVersion, tabs }) =>
+    ({ selectedId, projectAt, newProjectVisit, coreStopped, memoryVersion, tabs })));
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
     const { projects, discussions, sidebarWidth } = workspace;

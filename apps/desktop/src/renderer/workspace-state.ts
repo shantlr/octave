@@ -1,7 +1,7 @@
 import { addEntries, appendText, type Transcripts } from "./conversation/entries.ts";
 import { inOrder } from "./in-order.ts";
 import { upsert } from "./upsert.ts";
-import { applyIdeasChange, type IdeasPlace } from "./ideas/ideas-state.ts";
+import { applyIdeasChange } from "./ideas/ideas-state.ts";
 import { applyBriefChange } from "./handoff/brief-state.ts";
 import { applyDesignsChange } from "./studio/studio-state.ts";
 import { returnToDraft, type Brief, type FilePanePart, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
@@ -28,9 +28,8 @@ export interface WorkspaceState {
   tabs?: Record<string, string>;
   /** Selected before its event arrived. The answer to a command can overtake the events it caused. */
   awaitedId: string | undefined;
-  /** The project page or Ideas can temporarily replace the selected discussion. */
+  /** The project page can temporarily replace the selected discussion. */
   projectAt: ProjectPlace | undefined;
-  ideasAt: IdeasPlace | undefined;
   /** Set while the New project page covers whichever of the above was there, and counts how often it was asked for. Closing it uncovers that work. */
   newProjectVisit: number | undefined;
   /** Discussions with replies that arrived while another one was open. */
@@ -52,8 +51,6 @@ export type Action =
   | { type: "project-opened"; place: ProjectPlace }
   | { type: "commit-details-resized"; width: number }
   | { type: "file-pane-resized"; part: FilePanePart; width: number }
-  | { type: "ideas-opened"; place: IdeasPlace }
-  | { type: "ideas-closed" }
   | { type: "new-project-opened" }
   | { type: "new-project-closed" }
   | { type: "draft"; id: string; text: string }
@@ -69,10 +66,10 @@ export type Action =
   | { type: "history-unreadable"; discussionId: string }
   | { type: "core-stopped" };
 
-export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, selectedReplies: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, inventoryVersion: 0, coreStopped: false };
+export const initialState: WorkspaceState = { sequence: 0, transcripts: new Map(), drafts: {}, failedDrafts: new Set(), noteDrafts: {}, selectedReplies: {}, runs: [], requests: [], workspace: undefined, selectedId: undefined, awaitedId: undefined, projectAt: undefined, newProjectVisit: undefined, unread: new Set(), isStale: false, memoryVersion: 0, inventoryVersion: 0, coreStopped: false };
 
 /** The selected discussion is on screen, not covered by a page. */
-export const showsDiscussion = ({ projectAt, ideasAt, newProjectVisit }: WorkspaceState) => !projectAt && !ideasAt && newProjectVisit === undefined;
+export const showsDiscussion = ({ projectAt, newProjectVisit }: WorkspaceState) => !projectAt && newProjectVisit === undefined;
 
 export function activeThread({ selectedId, tabs, workspace }: {
   selectedId: string | undefined;
@@ -136,19 +133,15 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       const unread = new Set(state.unread);
       unread.delete(visibleThread({ ...state, selectedId: action.discussionId })!);
       if (!isOpen(state.workspace, action.discussionId)) return { ...state, awaitedId: action.discussionId };
-      return { ...state, selectedId: action.discussionId, awaitedId: undefined, ideasAt: undefined, projectAt: undefined, newProjectVisit: undefined, unread };
+      return { ...state, selectedId: action.discussionId, awaitedId: undefined, projectAt: undefined, newProjectVisit: undefined, unread };
     }
     case "project-opened":
-      return { ...state, projectAt: action.place, ideasAt: undefined, newProjectVisit: undefined, awaitedId: undefined };
+      return { ...state, projectAt: action.place, newProjectVisit: undefined, awaitedId: undefined };
     case "commit-details-resized":
       // The page of each project starts anew, and the next one begins with this width.
       return state.workspace ? { ...state, workspace: { ...state.workspace, commitDetailsWidth: action.width } } : state;
     case "file-pane-resized":
       return state.workspace ? { ...state, workspace: { ...state.workspace, filePaneWidths: { ...state.workspace.filePaneWidths, [action.part]: action.width } } } : state;
-    case "ideas-opened":
-      return { ...state, projectAt: undefined, ideasAt: action.place, newProjectVisit: undefined, awaitedId: undefined };
-    case "ideas-closed":
-      return readSelected({ ...state, ideasAt: undefined, projectAt: undefined });
     case "new-project-opened":
       return { ...state, newProjectVisit: (state.newProjectVisit ?? 0) + 1, awaitedId: undefined };
     case "new-project-closed":
@@ -228,7 +221,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       }
       const next = applyEvent(workspace, event);
       const hasArrived = isOpen(next, state.awaitedId);
-      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), inventoryVersion: state.inventoryVersion + (action.event.type === "inventory.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, ideasAt: hasArrived ? undefined : state.ideasAt, newProjectVisit: hasArrived ? undefined : state.newProjectVisit };
+      return { ...advanced, workspace: next, memoryVersion: state.memoryVersion + (action.event.type === "memory.changed" || action.event.type === "memory-settings.changed" ? 1 : 0), inventoryVersion: state.inventoryVersion + (action.event.type === "inventory.changed" ? 1 : 0), selectedId: hasArrived ? state.awaitedId : openDiscussion(next, state.selectedId), awaitedId: hasArrived ? undefined : state.awaitedId, projectAt: hasArrived ? undefined : state.projectAt, newProjectVisit: hasArrived ? undefined : state.newProjectVisit };
     }
   }
 }

@@ -808,10 +808,11 @@ test("a request says which page it means, and a passage in a long page can be fo
     await resize(octave, 840, 480);
     await button(octave, "Octave menu").click();
     await window.locator(".sidebar").getByRole("button", { name: "Ideas", exact: true }).click();
-    await button(octave, "Back to chat").click();
+    await window.keyboard.press("Escape");
+    await expect(window.locator("dialog")).toHaveCount(0);
     await expect(studio(octave)).toBeVisible();
     await button(octave, "Octave ideas").click();
-    await window.getByRole("button", { name: /Rules/, expanded: false }).click();
+    await window.getByRole("dialog", { name: "Ideas" }).getByRole("button", { name: /^Rules/ }).click();
     await window.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Agent diagnostics" }).click();
     const isSeen = `(() => {
       const [range] = CSS.highlights.get("source") ?? [];

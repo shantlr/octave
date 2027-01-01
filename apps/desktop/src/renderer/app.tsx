@@ -17,6 +17,7 @@ import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { useEditorLooks } from "./editors/editors.ts";
 import { Handoff } from "./handoff.tsx";
 import "./ideas/ideas.css";
+import type { IdeasPlace } from "./ideas/ideas-state.ts";
 import { IdeasView } from "./ideas/ideas-view.tsx";
 import { PassingNotice } from "./ideas/idea-notice.tsx";
 import { QuickIdea } from "./ideas/quick-idea.tsx";
@@ -48,6 +49,7 @@ type Panel =
   | { type: "discussion"; projectId: string }
   | { type: "settings"; page: SettingsPage }
   | { type: "links" }
+  | { type: "ideas"; place: IdeasPlace }
   | { type: "idea"; projectId: string; discussionId: string | null }
   | { type: "handoff" | "records" }
   | { type: "launch"; intent: LaunchIntent }
@@ -80,8 +82,8 @@ export function App() {
   const [problem, setProblem] = useState("");
   /** Why the first prompt of a discussion is still a draft. */
   const [unsentPrompts, setUnsentPrompts] = useState<ReadonlyMap<string, { prompt: string; warning: string }>>(new Map());
-  const { workspace, selectedId, ideasAt, newProjectVisit, coreStopped } = state;
-  const detail = useWorkspaceStore(store => usage || opened.length || state.projectAt || ideasAt || newProjectVisit !== undefined ? store.workspace : undefined);
+  const { workspace, selectedId, newProjectVisit, coreStopped } = state;
+  const detail = useWorkspaceStore(store => usage || opened.length || state.projectAt || newProjectVisit !== undefined ? store.workspace : undefined);
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
 
   useEffect(() => {
@@ -139,11 +141,8 @@ export function App() {
   };
 
   const openIdeas = (projectId: string, ideaId?: string) => {
-    setUsage(false);
     setProblem("");
-    ideas.clearJump();
-    dispatch({ type: "ideas-opened", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
-    close();
+    setPanel({ type: "ideas", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
   };
 
   /** An idea can be in another project than the one on screen. */
@@ -246,16 +245,15 @@ export function App() {
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
   const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
-  const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
-  const page = usage ? "usage" : newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
-  const shownProjectId = (pageProject ?? ideasProject ?? project)?.id;
+  const page = usage ? "usage" : newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : undefined;
+  const shownProjectId = (pageProject ?? project)?.id;
 
   const openQuickIdea = (projectId: string) => {
     ideas.clearNotice();
     setPanel({ type: "idea", projectId, discussionId: page ? null : (active ?? discussion)?.id ?? null });
   };
-  // The Ideas page has the same key for its list. A new project has no ideas yet.
-  const canAddIdea = !usage && shownProjectId !== undefined && page !== "ideas" && page !== "new-project";
+  // Ideas has the same key for its list. A new project has no ideas yet.
+  const canAddIdea = !usage && shownProjectId !== undefined && page !== "new-project";
   useShortcuts("workspace", canAddIdea ? [{ ...newIdeaKey, editing: true, disabled: coreStopped, run: () => openQuickIdea(shownProjectId) }] : []);
 
   if (!isReady) return null;
@@ -337,17 +335,6 @@ export function App() {
           onReopen={id => ideas.show(id)}
           onOpen={openDiscussion}
         />
-      ) : detail && ideasAt && ideasProject ? (
-        <IdeasView
-          key={ideasProject.id}
-          project={ideasProject}
-          place={ideasAt}
-          workspace={detail}
-          control={ideas}
-          coreStopped={coreStopped}
-          problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
-          onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
-        />
       ) : workspace && discussion && project ? (
         <div key={discussion.id} className="stage">
           <Conversation
@@ -360,7 +347,8 @@ export function App() {
             isNew={discussion.id === createdId}
             selectProblem={state => {
               const unsent = unsentPrompts.get(discussion.id);
-              if (problem) return problem;
+              // Ideas says itself what did not work in it.
+              if (problem && panel?.type !== "ideas") return problem;
               if (unsent && state.drafts[discussion.id] === unsent.prompt) return unsent.warning;
               return ideas.unsentProblem(discussion.id, state);
             }}
@@ -451,6 +439,23 @@ export function App() {
               onClose={close}
             />
           )}
+          {detail && panel.type === "ideas" && detail.projects.filter(({ id }) => id === panel.place.projectId).map((owner) => (
+            <IdeasView
+              key={owner.id}
+              project={owner}
+              place={panel.place}
+              workspace={detail}
+              control={ideas}
+              coreStopped={coreStopped}
+              problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
+              onNewDiscussion={() => openNewDiscussion(owner.id)}
+              onClose={() => {
+                // What did not work in here says nothing about the page behind it.
+                setProblem("");
+                close();
+              }}
+            />
+          ))}
           {detail && discussion && panel.type === "links" && (
             <LinksDialog
               discussion={discussion}

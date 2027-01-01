@@ -135,7 +135,6 @@ test("the New project page covers other work, and closing it uncovers and reads 
   expect(play(open, entry, shut)).toMatchObject({ newProjectVisit: undefined, selectedId: "a", unread: new Set() });
   const place = { projectId: "p", tab: "History" } as const;
   expect(play({ type: "project-opened", place }, entry, open, shut)).toMatchObject({ projectAt: place, unread: new Set(["a"]) });
-  expect(play({ type: "ideas-opened", place: { projectId: "p" } }, open, shut)).toMatchObject({ ideasAt: { projectId: "p" } });
   expect(play(open, { type: "project-opened", place }).newProjectVisit).toBeUndefined();
   expect(play(selected, open, project, created)).toMatchObject({ selectedId: "a", newProjectVisit: 1 });
 });

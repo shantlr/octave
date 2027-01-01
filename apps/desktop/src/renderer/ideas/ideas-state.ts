@@ -1,4 +1,4 @@
-import type { Discussion, Idea, IdeasChange, IdeasSnapshot, IdeaSuggestion } from "@octave/contracts";
+import type { Discussion, Idea, IdeaLink, IdeasChange, IdeasSnapshot, IdeaSuggestion, Implementation } from "@octave/contracts";
 import { upsert } from "../upsert.ts";
 
 /** Which notes are on screen, and which one is open. */
@@ -23,6 +23,21 @@ export function applyIdeasChange(ideas: IdeasSnapshot, change: IdeasChange): Ide
 export const notesOf = ({ notes }: IdeasSnapshot, projectId: string) => notes.filter((note) => note.projectId === projectId && !note.isRemoved).toReversed();
 
 export const pendingOf = ({ suggestions }: IdeasSnapshot, projectId: string): IdeaSuggestion[] => suggestions.filter((suggestion) => suggestion.projectId === projectId && suggestion.status === "pending");
+
+export interface RelatedWork {
+  discussions: number;
+  merged: number;
+}
+
+/** What came of each idea that started a discussion. An implementation counts for the discussion that it was planned in, and only once its merge is confirmed. */
+export function relatedWork(links: readonly IdeaLink[], implementations: readonly Pick<Implementation, "planningDiscussionId" | "completion">[]): Map<string, RelatedWork> {
+  const merged = Map.groupBy(implementations.filter(({ completion }) => completion?.status === "merged"), (work) => work.planningDiscussionId);
+  const discussions = Map.groupBy(links, ({ ideaId }) => ideaId);
+  return new Map([...discussions].map(([ideaId, own]) => {
+    const ids = [...new Set(own.map(({ discussionId }) => discussionId))];
+    return [ideaId, { discussions: ids.length, merged: ids.reduce((sum, id) => sum + (merged.get(id)?.length ?? 0), 0) }];
+  }));
+}
 
 /** The notes a discussion was started with, and those that were saved from it. */
 export function notesAround({ notes, links }: IdeasSnapshot, { id }: Discussion) {

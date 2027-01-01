@@ -83,7 +83,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   from { mask-image: linear-gradient(black calc(100% - 20px), transparent); }
   to { mask-image: none; }
 }
-:is(.project-ideas, .projects-heading > .quiet)[aria-current] { color: var(--accent); background: var(--selected); }
+.projects-heading > .quiet[aria-current] { color: var(--accent); background: var(--selected); }
 /* The gap above belongs to the project and moves with it. */
 .projects > section { position: relative; display: flow-root; padding-top: 6px; }
 .projects > :is(.held, .landing) { z-index: 1; isolation: isolate; }

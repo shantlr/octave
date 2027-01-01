@@ -88,7 +88,7 @@ export function Suggestions({ project, workspace, control, coreStopped, search }
       </div>
       <footer>
         <span role="status">{status || `${chosen.length} selected`}</span>
-        <SubmitButton type="button" anywhere disabled={coreStopped || isSaving || chosen.length === 0} onClick={save}>
+        <SubmitButton type="button" disabled={coreStopped || isSaving || chosen.length === 0} onClick={save}>
           {chosen.length < 2 ? "Save idea" : `Save ${chosen.length} ideas`}
         </SubmitButton>
       </footer>

@@ -45,7 +45,7 @@ interface SidebarProps {
   onSettings: (page: SettingsPage) => void;
   /** The page that covers the selected discussion. */
   onUsage: () => void;
-  page: "usage" | "project" | "ideas" | "new-project" | undefined;
+  page: "usage" | "project" | "new-project" | undefined;
   onProject: (projectId: string, tab?: "History" | "Settings") => void;
   onIdeas: (projectId: string) => void;
   onQuickFix: (projectId: string) => void;
@@ -176,7 +176,7 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
                         <Tile {...project} />
                         <span>{project.name}</span>
                       </button>
-                      <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={page === "ideas" && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                      <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} onClick={() => onIdeas(project.id)}>
                         <Icon name="idea" />
                       </button>
                       <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />} onOpen={() => void lookForEditors()}>

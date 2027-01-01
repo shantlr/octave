@@ -2794,6 +2794,8 @@ test("project pages and independent folding keep linked discussions and Ideas se
   await octave.screenshot("project-menu");
   await button("Ideas").click();
   await expect(page.locator(".ideas header")).toContainText("Edited");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
   await button("Edited").click();
   await expect(title).toHaveValue("Edited");
   await button("Knowledge").click();
@@ -2803,6 +2805,8 @@ test("project pages and independent folding keep linked discussions and Ideas se
   await expect(page.locator(".ideas header")).toContainText("Edited");
   await expect(button("Toggle Edited")).toHaveAttribute("aria-expanded", "false");
   await octave.screenshot("project-ideas");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog")).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await button("Toggle Edited").click();
   expect(await fold.evaluate(node => node.getAnimations().length)).toBe(0);
@@ -2968,7 +2972,7 @@ test.describe("New project page", () => {
       await expect(name).toHaveValue("Harbor");
     });
 
-    await test.step("cancelling returns to a discussion, a project page or Ideas", async () => {
+    await test.step("cancelling returns to a discussion or a project page", async () => {
       await cancel.click();
       await expect(octave.row("OES", "Passenger types")).toHaveAttribute("aria-current", "true");
       await expect(octave.message).toBeVisible();
@@ -2981,10 +2985,6 @@ test.describe("New project page", () => {
       await cancel.click();
       await expect(page.getByRole("heading", { name: /^Rules/ })).toBeVisible();
 
-      await page.getByRole("button", { name: "Octave ideas" }).click();
-      await plus.click();
-      await cancel.click();
-      await expect(page.locator(".ideas header")).toContainText("Octave");
       expect(await projects.allTextContents()).toEqual(before);
     });
     await octave.quit();

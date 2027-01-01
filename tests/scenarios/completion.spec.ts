@@ -488,6 +488,45 @@ test("a follow-up after the merge shows its agent at work, then the merge again"
 });
 
 /** Saves a plan with these briefs, and approves and starts them without their screens, also in a window that opens later. */
+test("an idea counts an implementation once its merge is confirmed", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+  const ideas = page.getByRole("dialog", { name: "Ideas", exact: true });
+  const counts = async (labels: string[]) => {
+    await button(page, "Octave ideas").click();
+    for (const place of [ideas.locator(".idea-row"), ideas.getByRole("region", { name: "Note", exact: true })]) {
+      await expect(place.getByRole("img")).toHaveCount(labels.length);
+      for (const label of labels) await expect(place.getByRole("img", { name: label, exact: true })).toBeVisible();
+    }
+  };
+  await page.evaluate(async (projectId) => {
+    const { ideas: bridge } = (globalThis as unknown as Window).octave;
+    await bridge.save("idea-prices", projectId, "Show prices in euros\nAnd remember the choice.", null);
+    await bridge.start("discussion-prices", projectId, ["idea-prices"]);
+  }, fixtureIds.octave);
+  await octave.row("Octave", "New discussion").click();
+  await button(page, "Discussion menu").click();
+  await button(page, "Quick fix…").click();
+  await page.getByRole("textbox", { name: "Goal" }).fill("Add a currency");
+  await startImplementation(page);
+  await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await counts(["1 discussion"]);
+  await page.keyboard.press("Escape");
+  await expect(ideas).toHaveCount(0);
+  await openReview(octave);
+  await button(page, "Direct local merge").click();
+  await button(page, "Merge into main").click();
+  await expect(outcome(page)).toContainText("Merged into main");
+  await counts(["1 discussion", "1 merged implementation"]);
+  await page.screenshot({ path: "test-reports/screenshots/ideas-merged.png", animations: "disabled" });
+  await ideas.getByRole("region", { name: "Note", exact: true }).getByRole("img", { name: "1 merged implementation" }).click();
+  await expect(ideas).toBeVisible();
+  await octave.quit();
+});
+
 async function planBriefs(current: () => Instance, id: string, root: string, briefs: [id: string, title: string][]) {
   const outcomes = briefs.map(([key, title]) => ({ id: key, title, document: `Support ${title}.`, requires: [], mockups: [] }));
   const data = () => current().page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
@@ -933,7 +972,7 @@ test("a brief that was never started opens from its row in the sidebar", async (
     // A second click keeps it open.
     await row("Zoom to fit").click();
     await expect(openPane(page)).toHaveCount(1);
-    await button(page, "Octave ideas").click();
+    await page.locator(".project-link", { hasText: "Octave" }).click();
     await expect(tinted).toHaveCount(0);
     await row("Collapse flows").click();
     await expect(pane.getByRole("heading", { name: "Collapse flows", exact: true })).toBeVisible();
