@@ -19,6 +19,7 @@ import { forget, settle } from "./agents.ts";
  * How real agents find out what the person is after, in a hidden, disposable Octave. `--part talk` gives feedback on a text with the Studio closed.
  * `--part studio` has a page with tweaks made, tries every control, commits one part and has another one rethought.
  * `--part lead` follows an idea to a brief, and checks that the agent leads: its own ideas, looking things up, selected quick replies and the way to Handoff.
+ * `--part pacing` follows a worker choice, a budget correction and a wording-only edit.
  * `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
 const { values } = parseArgs({ options: { only: { type: "string" }, part: { type: "string" }, rehearse: { type: "boolean", default: false } } });
@@ -227,9 +228,10 @@ async function lead(who: string, selection: AgentSelection) {
     isLeading("selected replies and text", joined);
   } else check("it offered quick replies", values.rehearse);
   isLeading("a short acknowledgment", await send("a short acknowledgment", "Looks good."));
-  isLeading("a small edit", await send("a small edit", "Call it a nudge instead of a reminder in the brief."));
+  const edit = await send("a small edit", "Call it a nudge instead of a reminder in the brief.");
+  check("the edit stays focused", values.rehearse || (edit.reply.length < 200 && !edit.quickReplies.length));
   const factual = await send("a factual answer", "What is a grace period? One sentence.");
-  isLeading("a factual answer", factual);
+  check("the definition stays brief", values.rehearse || (factual.reply.length < 200 && !factual.quickReplies.length));
   const ready = await send("everything is settled", "You decide whatever is still open, with your recommendation. I want nothing else in it. Are we done?");
   check("it proposes a review or Handoff", values.rehearse || /hand[- ]?off|review/i.test(ready.reply));
   check("it does not claim an approval or a start", values.rehearse || !/\b(is|are|been|now) approved\b|implementation (has )?(started|begun)/i.test(ready.reply));
@@ -245,11 +247,33 @@ async function lead(who: string, selection: AgentSelection) {
   console.log(`     brief: ${existsSync(brief) ? readFileSync(brief, "utf8").replaceAll("\n", "\n     # ") : "none"}`);
 }
 
+async function pacing(selection: AgentSelection) {
+  const { send } = await startDiscussion(selection);
+  const idea = await send("scheduled checks", "Text only, no mockups. Let's check a book catalog for broken links every night. Call each check a scan. Keep the report until I close it. Where should it run?");
+  const root = join(idea.folder, "..");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "workers.md"), "Remote workers copy a committed repository snapshot before starting. The scheduler retries missed jobs on reconnect. Each scan has a request budget. Finished scans allow follow-up requests.");
+  const worker = await send("worker choice", "Use our existing remote workers. Their rules are in workers.md.");
+  check("one proposal covers preparation, failure and reconnection", values.rehearse ||
+    (/snapshot|commit/i.test(worker.reply) && /fail|unable|cannot|can['’]t|unavailable|offline|disconnect|unreachable/i.test(worker.reply) &&
+      /reconnect|back online|catch.up/i.test(worker.reply)));
+  const cap = await send("budget correction", "When a scan runs out of requests, leave it pending until I restore the budget and manually continue it.");
+  check("manual continuation affects related behavior", values.rehearse ||
+    (/pending/i.test(cap.reply) && /manual|you (?:choose|resume|continue)|explicit/i.test(cap.reply) &&
+      /reconnect|retr(y|ies)|schedule|night|follow.up|automatic|on its own/i.test(cap.reply)));
+  const edit = await send("wording only", "Just change ‘scan’ to ‘sweep’ in the brief.");
+  const file = join(root, "brief", "brief.md");
+  const brief = existsSync(file) ? readFileSync(file, "utf8") : "";
+  check("only the wording changes", values.rehearse || (edit.reply.length < 200 && !edit.quickReplies.length &&
+    /sweep/i.test(brief) && /pending/i.test(brief) && /close/i.test(brief)));
+}
+
 async function run(who: string, selection: AgentSelection) {
   const isAsked = (part: string) => values.part === undefined || values.part === part;
   if (isAsked("talk")) await talk(who, selection);
   if (isAsked("studio")) await studioTweaks(who, selection);
   if (isAsked("lead")) await lead(who, selection);
+  if (isAsked("pacing")) await pacing(selection);
 }
 
 try {
