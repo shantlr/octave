@@ -5,6 +5,7 @@ import { emptyBrief } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository, git, write } from "../../packages/core/test/support/repository.ts";
 import { expect as baseExpect, test as base, type Instance, type Lab } from "../support/lab.ts";
+import { mergeWork } from "../support/implementers.ts";
 import { paneSettled } from "../support/right-pane.ts";
 import { choose } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
@@ -115,16 +116,6 @@ async function work(octave: Instance, agents: StandInAgents, title: string, file
   const { discussionId } = (await data(octave)).implementations.at(-1)!;
   await expect.poll(async () => (await data(octave)).runs.find((run) => run.discussionId === discussionId)?.status).toBe("completed");
   return discussionId;
-}
-
-/** The review of an implementation has its own tests. */
-async function mergeWork({ page }: Instance, discussionId: string, message: string) {
-  const token = () => page.evaluate(async (id) => {
-    const answer = await (globalThis as unknown as Window).octave.completion.look(id);
-    return answer.status === "found" && answer.look.status === "open" ? answer.look.preview.token : null;
-  }, discussionId);
-  await expect.poll(token).not.toBeNull();
-  expect(await page.evaluate(([id, token, message]) => (globalThis as unknown as Window).octave.completion.merge(id, `merge-${id}`, token, false, message), [discussionId, (await token())!, message] as const)).toMatchObject({ status: "merged" });
 }
 
 test("a feature goes from a suggested name to main while its last brief stays a draft", async ({ lab, agents }) => {

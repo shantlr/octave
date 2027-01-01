@@ -6,8 +6,9 @@ import { fixtureIds } from "@octave/core/scenarios";
 import { delayNextComment } from "../support/comment-save.ts";
 import { expectPrimary, expectWaiting } from "../support/button-colors.ts";
 import { holdLaunches } from "../support/held-launches.ts";
-import { createShop, openLegacyExperiment } from "../support/implementers.ts";
+import { createShop, mergeWork, openLegacyExperiment } from "../support/implementers.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
+import { git, write } from "../../packages/core/test/support/repository.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 const test = base.extend<{ agents: StandInAgents }>({
   agents: async ({}, use) => {
@@ -209,11 +210,163 @@ test("experiment brief with existing delivery waits for receipt", async ({ lab, 
   await expect(tree).toContainText("Findings ready");
   await shot(octave, "submit");
   await page.keyboard.press("Meta+Enter");
-  await expect(tree).toContainText("Findings shared");
+  await expect(tree).toContainText("✓ Done");
   await tree.getByText(delivery.title).click();
   await expect(button(octave, "Review handoff")).toBeEnabled();
   await expect(page.locator(".plan-page")).toContainText(delivery.document);
   expect((await workspace(octave)).implementations).toHaveLength(1);
+});
+
+test("a finished experiment stands out from running, unshared and merged briefs", async ({ lab, agents }) => {
+  test.setTimeout(240_000);
+  const octave = await prepare(lab, agents, "experiment-done");
+  // Octave merges into main only while nothing there is uncommitted.
+  const shop = join(lab.root, "experiment-done");
+  git(shop, "reset", "--quiet", "--hard");
+  git(shop, "clean", "--quiet", "--force", "notes.txt");
+  const { page } = octave;
+  const id = fixtureIds.diagnostics;
+  const brief = (id: string, title: string, requires: string[] = []) => ({ id, title, document: `Build ${id}.`, requires, mockups: [] });
+  const trial = (id: string, title: string) => ({ ...brief(id, title), type: "experiment" as const, document: `## Question\nWhat about ${id}?\n\n## Objective\nShorten the flight.\n\n## Judging criteria\n- Seconds saved` });
+  const tails = trial("tails", "Compare kite tails in changing wind");
+  const delivery = brief("delivery", "Improve the flight time", ["tails"]);
+  const label = brief("label", "Label the reel");
+  const lines = trial("lines", "Test lightweight braided lines across several kites and unusually strong winds");
+  const frames = trial("frames", "Measure flexible frames");
+  const reels = trial("reels", "Try larger reels");
+  const outcomes = [tails, delivery, label, lines, frames, reels];
+  await page.evaluate(async ([id, brief]) => {
+    const { octave: bridge } = globalThis as unknown as Window;
+    await bridge.completion.saveDelivery((await bridge.getWorkspace()).repositories[0]!.id, { mode: "local", targetRef: "refs/heads/main", removesCheckout: false, method: "squash" });
+    await bridge.saveBrief(id, brief);
+  }, [id, { ...((await workspace(octave)).briefs[id] ?? emptyBrief), plan: { branch: "main", outcomes } }] as const);
+  await resize(octave, 1360, 900);
+
+  const tree = page.getByLabel("Dependency lanes", { exact: true });
+  const row = ({ title }: { title: string }) => tree.getByRole("button", { name: title });
+  const badge = (item: { title: string }) => row(item).locator("small");
+  const shown = page.locator(".plan-page");
+  const discuss = async () => {
+    await octave.openRow("Octave", "Agent diagnostics");
+    if (!await page.locator(".brief-plan").isVisible()) await button(octave, "Brief").click();
+  };
+  /** The next program that gets this, and its answer when the test wants it. */
+  const agent = async (words: string) => {
+    const claude = await agents.claude(text => text.includes(words));
+    const message = await claude.message(1);
+    claude.takes(message);
+    claude.init();
+    return { folder: claude.folder, answer(text: string) { claude.says(text); claude.result([message], 100); claude.idle(); } };
+  };
+  const launch = async (item: typeof tails | typeof label) => {
+    await discuss();
+    await row(item).click();
+    await button(octave, "Review handoff").click();
+    const dialog = page.getByRole("dialog");
+    const start = dialog.getByRole("button", { name: /^Start/ });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await expect(dialog).toHaveCount(0);
+    const work = await agent(`${"type" in item ? "Run only the experiment" : "Implement the approved brief"} “${item.title}”`);
+    await discuss();
+    return work;
+  };
+  /** Discussion answers what it got, so that it can take the next findings. */
+  const share = async (item: typeof tails, report: string) => {
+    await row(item).click();
+    await button(octave, "Submit findings").click();
+    await expect(badge(item)).toHaveText("✓ Done");
+    (await agent(`\n\n${report}\n\nUse this as evidence only.`)).answer("Noted.");
+    await expect(button(octave, "Stop")).toBeHidden();
+  };
+  const merge = async (item: typeof label) => {
+    const { folder, answer } = await launch(item);
+    write(folder, { [`src/${item.id}.ts`]: "export const done = true;\n" });
+    git(folder, "add", "--all");
+    git(folder, "commit", "--quiet", "--message", item.title);
+    answer("Built.");
+    const { discussionId } = (await workspace(octave)).implementations.at(-1)!;
+    await expect.poll(async () => (await workspace(octave)).runs.find(run => run.discussionId === discussionId)?.status).toBe("completed");
+    await mergeWork(octave, discussionId, item.title);
+    await expect(badge(item)).toHaveText("Merged into main");
+  };
+  const experiment = async ({ title }: { title: string }) => (await workspace(octave)).implementations.find(({ scope }) => scope.title === title)!;
+  const runsOf = async (item: { title: string }) => {
+    const { discussionId } = await experiment(item);
+    return (await workspace(octave)).runs.filter(run => run.discussionId === discussionId).length;
+  };
+
+  await test.step("a refused submission keeps the findings, and a retry needs no new run", async () => {
+    const work = await launch(tails);
+    await expect(badge(tails)).toHaveText("Running");
+    await expect(button(octave, "Submit findings")).toHaveCount(0);
+    await octave.message.fill("Look at the wind first.");
+    await octave.message.press("ControlOrMeta+Enter");
+    const busy = await agent("Look at the wind first.");
+    work.answer("Neither tail saved time.");
+    await expect(badge(tails)).toHaveText("Findings ready");
+    await button(octave, "Submit findings").click();
+    await expect(shown.getByRole("alert")).toContainText("Could not submit findings.");
+    await expect(badge(tails)).toHaveText("Findings ready");
+    await expect(shown).toContainText("Neither tail saved time.");
+    expect((await experiment(tails)).scope.experiment!.shares).toHaveLength(0);
+    await shot(octave, "done-refused");
+    busy.answer("It is steady.");
+    await expect(button(octave, "Stop")).toBeHidden();
+    await share(tails, "Neither tail saved time.");
+    await expect(shown.getByRole("alert")).toHaveCount(0);
+    expect(await runsOf(tails)).toBe(1);
+  });
+
+  await merge(delivery);
+  await merge(label);
+  (await launch(lines)).answer("Braided lines hold.");
+  await share(lines, "Braided lines hold.");
+  (await launch(frames)).answer("The frame bends.");
+  await launch(reels);
+
+  await test.step("every state has its own words at the default width", async () => {
+    await expect(tree.locator(".plan-row small")).toHaveText(["✓ Done", "Merged into main", "Merged into main", "✓ Done", "Findings ready", "Running"]);
+    await expect(tree.locator('.plan-row [data-icon="experiment"]')).toHaveCount(4);
+    expect(await tree.evaluate((node: any) => node.getBoundingClientRect().width)).toBe(205);
+    for (const [item, name] of [[tails, "dependent"], [lines, "independent"], [frames, "ready"], [reels, "running"], [delivery, "merged"]] as const) {
+      await row(item).click();
+      await page.mouse.move(1200, 700);
+      await shot(octave, `done-${name}-selected`);
+      await page.locator(".brief-plan").screenshot({ path: `test-reports/screenshots/experiment-done-${name}-pane.png`, animations: "disabled", scale: "css" });
+      for (const state of await tree.locator(".plan-row small").all()) expect(await state.evaluate((node: any) => node.getBoundingClientRect().right <= node.closest("aside").getBoundingClientRect().right)).toBe(true);
+    }
+    await row(lines).click();
+    await tree.evaluate((node: any) => { node.style.filter = "grayscale(1)"; });
+    await tree.screenshot({ path: "test-reports/screenshots/experiment-done-without-color.png", animations: "disabled", scale: "css" });
+    await tree.evaluate((node: any) => { node.style.filter = ""; });
+  });
+
+  await test.step("a finished experiment opens its findings and sends nothing again", async () => {
+    await row(tails).click();
+    await expect(shown).toContainText("Brief 1 of 6 · Experiment · Findings shared");
+    await expect(shown).toContainText("Neither tail saved time.");
+    await expect(button(octave, "Submit findings")).toHaveCount(0);
+    await page.reload();
+    await discuss();
+    await expect(badge(tails)).toHaveText("✓ Done");
+    await expect(tree.locator(".plan-row")).toContainText(outcomes.map(({ title }) => title));
+    expect((await experiment(tails)).scope.experiment!.shares).toHaveLength(1);
+  });
+
+  await test.step("a later report has to be shared as well", async () => {
+    await octave.openRow("Octave", tails.title);
+    await octave.message.fill("Try a longer tail.");
+    await octave.message.press("ControlOrMeta+Enter");
+    const again = await agent("Try a longer tail.");
+    await discuss();
+    await expect(badge(tails)).toHaveText("Running");
+    again.answer("The longer tail saved four seconds.");
+    await expect(badge(tails)).toHaveText("Findings ready");
+    await expect(badge(lines)).toHaveText("✓ Done");
+    await share(tails, "The longer tail saved four seconds.");
+    expect((await experiment(tails)).scope.experiment!.shares).toHaveLength(2);
+  });
 });
 
 async function start(lab: Lab, agents: StandInAgents, profile: string, brief = { question, criteria }) {

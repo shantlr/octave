@@ -14,10 +14,11 @@ import { ResizeHandle } from "../resize-handle.tsx";
 import { designsOf } from "../studio/studio-state.ts";
 import { SubmitButton } from "../ui/submit-button.tsx";
 import { useWorkspaceFields } from "../workspace.ts";
+import { hasContent } from "../workspace-state.ts";
 import { DestinationView, useDestination } from "./destination.tsx";
 import { FeatureConflict } from "./feature-conflict.tsx";
 import { FeatureMerge } from "./feature-merge.tsx";
-import { countDrafts, explainBrief, isShared, labelOf, needsDestination } from "./plan-words.ts";
+import { countDrafts, explainBrief, findingsOf, isShared, labelOf, needsDestination } from "./plan-words.ts";
 import type { BriefControl } from "./use-brief.ts";
 import "./plan.css";
 
@@ -86,16 +87,16 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
   const missing = type === "experiment" && experimentProblem(node.document);
   const experiment = run?.scope.experiment;
   const reports = useWorkspaceStore(useShallow(state => rows.map(({ run }) => {
-    if (!run?.scope.experiment || state.runs.some(item => item.discussionId === run.discussionId && isLive(item.status))) return undefined;
+    if (!run?.scope.experiment || !hasContent(state.workspace, run.discussionId) || state.runs.some(item => item.discussionId === run.discussionId && isLive(item.status))) return undefined;
     return entriesOf(run.discussionId)(state).findLast(entry => entry.role === "agent" && entry.text.trim());
   })));
   const report = reports[rows.indexOf(row)];
-  function status(item: typeof row) {
-    const latest = reports[rows.indexOf(item)];
-    if (latest && !item.run?.scope.experiment?.shares.some(share => share.findings === latest.text)) return "Findings ready";
-    return labelOf(item, feature);
-  }
-  const shared = experiment?.shares.some(item => item.findings === report?.text);
+  const findings = useWorkspaceStore(useShallow(state => rows.map((item, index) => findingsOf(item, {
+    report: reports[index]?.text,
+    isLive: state.runs.some(({ discussionId, status }) => discussionId === item.run?.discussionId && isLive(status)),
+    isLoaded: !item.run || hasContent(state.workspace, item.run.discussionId),
+  }))));
+  const shared = findings[rows.indexOf(row)] === "shared";
   function discussionAgent() {
     const { workspace } = useWorkspaceStore.getState();
     const project = workspace?.projects.find(item => item.id === discussion.homeProjectId);
@@ -179,7 +180,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
         {rows.map((item, index) => <div key={item.node.id}>
           {item.run?.scope.experiment && <LoadContent discussionId={item.run.discussionId} />}
           {layout[index]!.independent && !layout[index-1]?.independent && <small>Independent</small>}
-          <button type="button" className="plan-row" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { select(item.node.id); setProblem(undefined); }}>
+          <button type="button" className="plan-row" disabled={busy || !!edit} data-state={findings[index] === "shared" ? "done" : item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { select(item.node.id); setProblem(undefined); }}>
             <svg aria-hidden="true">
               <svg className="dependency-lines" width="100%" height="100%" viewBox="0 0 42 68" preserveAspectRatio="none">
                 {layout[index]!.paths.map((path, i) => <path key={i} d={path} />)}
@@ -188,7 +189,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
                 <Icon name="experiment"/>
               </svg> : <circle cx={layout[index]!.center} cy="50%" r="5" />}
             </svg>
-            <span>{item.node.title}<small>{status(item)}</small></span>
+            <span>{item.node.title}<small>{labelOf(item, feature, findings[index])}</small></span>
           </button>
         </div>)}
       </aside>
@@ -212,7 +213,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
             <Markdown text={node.document} entryId={null} comments={undefined}/>
           </div>}
           {edit ? <><BriefTypeField value={edit.type} change={type => setEdit({ ...edit, type })} disabled={busy}/><textarea aria-label="Edit brief" value={edit.text} disabled={busy} onChange={event => setEdit({ ...edit, text: event.target.value })}/></> : <>
-            <small>Brief {rows.indexOf(row) + 1} of {rows.length} · {type === "experiment" ? "Experiment" : "Implementation"} · {status(row)}</small>
+            <small>Brief {rows.indexOf(row) + 1} of {rows.length} · {type === "experiment" ? "Experiment" : "Implementation"} · {shared ? "Findings shared" : labelOf(row, feature, findings[rows.indexOf(row)])}</small>
             <h1>{node.title}</h1>
             <Markdown text={node.document} entryId={null} comments={comments} before={marked === key ? before : undefined}/>
             {missing && !run && <p role="alert">{missing}</p>}

@@ -134,3 +134,13 @@ async function stopped(agent: { interrupts: unknown[] }) {
   while (agent.interrupts.length === 0) await wait(50);
   return undefined;
 }
+
+/** The review of an implementation has its own tests. */
+export async function mergeWork({ page }: Instance, discussionId: string, message: string) {
+  const token = () => page.evaluate(async (id) => {
+    const answer = await (globalThis as unknown as { octave: OctaveBridge }).octave.completion.look(id);
+    return answer.status === "found" && answer.look.status === "open" ? answer.look.preview.token : null;
+  }, discussionId);
+  await expect.poll(token).not.toBeNull();
+  expect(await page.evaluate(([id, token, message]) => (globalThis as unknown as { octave: OctaveBridge }).octave.completion.merge(id, `merge-${id}`, token, false, message), [discussionId, (await token())!, message] as const)).toMatchObject({ status: "merged" });
+}

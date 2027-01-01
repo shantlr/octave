@@ -14,10 +14,26 @@ export const countDrafts = (count: number) => `${count} ${count === 1 ? "draft" 
 
 const isInMain = ({ run }: PlanRow, feature: FeatureBranch | undefined) => feature?.merge?.status === "merged" || run?.completion?.targetRef === mainRef;
 
+/** Where the latest report of an experiment is. `unknown`: its messages are not here, so nobody can tell. Undefined while there is none. */
+export type FindingsState = "ready" | "shared" | "unknown" | undefined;
+
+/** An earlier share says nothing about a later report, so the texts are compared. */
+export function findingsOf({ run }: PlanRow, { report, isLive, isLoaded }: { report: string | undefined; isLive: boolean; isLoaded: boolean }): FindingsState {
+  const experiment = run?.scope.experiment;
+  if (!experiment || isLive) return undefined;
+  if (report !== undefined) return experiment.shares.some(({ findings }) => findings === report) ? "shared" : "ready";
+  return !isLoaded || experiment.shares.length ? "unknown" : undefined;
+}
+
 /** The word below a brief in the list. */
-export function labelOf(row: PlanRow, feature: FeatureBranch | undefined) {
+export function labelOf(row: PlanRow, feature: FeatureBranch | undefined, findings?: FindingsState) {
   const { node, run, blocked, waitingFor } = row;
-  if (node.type === "experiment") return !run ? "Not started" : run.scope.experiment?.shares.length ? "Findings shared" : describeStatus(run) ?? "Running";
+  if (node.type === "experiment") {
+    if (!run) return "Not started";
+    if (findings === "shared") return "✓ Done";
+    if (findings === "ready") return "Findings ready";
+    return describeStatus(run) ?? (findings === "unknown" ? "Findings not loaded" : "Running");
+  }
   if (run?.completion?.status === "merged") return isInMain(row, feature) ? "Merged into main" : "Merged in feature branch";
   if (run) return describeStatus(run) ?? "Running";
   if (blocked) return `Waiting for ${waitingFor.length}`;
