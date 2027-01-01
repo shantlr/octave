@@ -23,6 +23,20 @@ export class IdeaStore {
     return this.#ideas(`WHERE id = ?`, id)[0];
   }
 
+  evidence(project: string, discussion: string | null, quote: string) {
+    return this.#all(`SELECT ${entryColumns} FROM entries JOIN discussions d ON d.id = entries.discussion_id
+      WHERE d.home_project_id = ? AND d.octie IS NULL AND (? IS NULL OR d.id = ?)
+        AND instr(entries.text, ?) > 0 ORDER BY entries.position DESC LIMIT 1`, project, discussion, discussion, quote)[0] as Entry | undefined;
+  }
+
+  suggestionsOf(project: string) {
+    return this.#suggestions("WHERE project_id = ? AND status <> 'saved'", project);
+  }
+
+  setSources(id: string, sources: Idea["sources"]) {
+    this.#run("UPDATE ideas SET sources = ? WHERE id = ?", JSON.stringify(sources), id);
+  }
+
   setText(id: string, text: string) {
     this.#run(`UPDATE ideas SET text = ? WHERE id = ?`, text, id);
   }
@@ -52,8 +66,8 @@ export class IdeaStore {
     return this.#suggestions(`WHERE project_id = ? AND topic = ?`, projectId, topic)[0];
   }
 
-  updateSuggestion({ id, sources, status }: IdeaSuggestion) {
-    this.#run(`UPDATE idea_suggestions SET sources = ?, status = ? WHERE id = ?`, JSON.stringify(sources), status, id);
+  updateSuggestion({ id, text, sources, status }: IdeaSuggestion) {
+    this.#run(`UPDATE idea_suggestions SET text = ?, sources = ?, status = ? WHERE id = ?`, text, JSON.stringify(sources), status, id);
   }
 
   /** A note that was saved by hand made this suggestion unnecessary, for as long as the note is there. */
@@ -107,7 +121,19 @@ export class IdeaStore {
 
   #suggestions(where: string, ...values: SQLInputValue[]) {
     const rows = this.#all(`SELECT ${suggestionColumns} FROM idea_suggestions ${where} ORDER BY rowid`, ...values) as (Omit<IdeaSuggestion, "sources"> & { sources: string })[];
-    return rows.map((row): IdeaSuggestion => ({ ...row, sources: JSON.parse(row.sources) as IdeaSuggestion["sources"] }));
+    return rows.map((row): IdeaSuggestion => {
+      const sources = JSON.parse(row.sources) as IdeaSuggestion["sources"];
+      // Older profiles only stored the passage. Recover its author without loading the transcript.
+      for (const source of sources) {
+        if (source.raisedBy || !source.entryId) continue;
+        const [entry] = this.#all("SELECT role FROM entries WHERE id = ?", source.entryId) as { role: string }[];
+        if (entry) {
+          source.raisedBy = entry.role === "user" ? "You" : "Octave";
+          source.via = "Live";
+        }
+      }
+      return { ...row, sources };
+    });
   }
 
   #run(sql: string, ...values: SQLInputValue[]) {

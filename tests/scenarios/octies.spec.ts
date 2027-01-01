@@ -140,6 +140,10 @@ test("Octie templates use isolated source context and independent project settin
   await page.getByRole("region", { name: "Octave", exact: true }).getByText("Octies", { exact: true }).click();
   await page.locator(".oct-item").filter({ hasText: "Scout" }).click();
   await shot("project");
+  await page.getByLabel("Reflect on discussions for Ideas").check();
+  await expect(page.getByLabel("Input tokens")).toHaveValue("20000");
+  await expect(page.getByLabel("Output tokens")).toHaveValue("2000");
+  await shot("reflection");
   await button("Assign to project").click();
   await expect(page.locator(".oct-item").filter({ hasText: "Scout" })).toContainText("Edit");
   await button("Selected days").click();

@@ -5,6 +5,10 @@ export interface IdeaSource {
   entryId: string | null;
   /** The words as they were shown. Empty for a thought that was written beside the conversation. */
   quote: string;
+  raisedBy?: "You" | "Octave";
+  via?: "Live" | "Reflection";
+  goal?: string;
+  benefit?: string;
   /** Where the quote starts in the message as it is shown. `null` when only the words are known. */
   start: number | null;
 }
@@ -26,7 +30,7 @@ export interface IdeaLink {
   discussionId: string;
 }
 
-/** Found in the project's own messages by fixed rules. No model is involved. */
+/** A proposal with evidence in this project's messages. */
 export interface IdeaSuggestion {
   id: string;
   projectId: string;

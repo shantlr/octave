@@ -5,6 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import type { AgentSelection, CoreCommand, IdeaSource, WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
+import { Ideas } from "../src/ideas/ideas.ts";
+import { ideaTool } from "../src/ideas/tool.ts";
+import { Ledger } from "../src/memory/capture/ledger.ts";
+import { capped } from "../src/octie-runs.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { migrations } from "../src/migrations.ts";
@@ -251,4 +255,67 @@ test("a captured idea empties the draft of its project only, once, and never new
   capture("b", "Second");
   expect(read(projectId)).toMatchObject({ text: "Second, and newer" });
   core.close();
+});
+
+test("live and past discussions share outcomes, preserve authors and enrich saved notes only once", () => {
+  const app = start();
+  const quote = "I want tasks to run on my VPS";
+  app.submit(diagnostics, "prior", quote + " so I can close my laptop and go to sleep.");
+  app.finish("prior");
+  app.core.close();
+  const store = new Store(databasePath(folder));
+  try {
+    const ideas = new Ideas({ store, accept(work) { store.transaction(work); return { status: "accepted" }; },
+      addDiscussion() { throw new Error(); } });
+    const live = ideaTool(store, ideas, [projectId], diagnostics, () => true);
+    const reflect = ideaTool(store, ideas, [projectId], null, () => true);
+    const proposal = { project: projectId, quote, raisedBy: "You", goal: "Run jobs on a VPS", benefit: "Keep jobs going offline." };
+    expect(live.call(proposal).isError).toBe(false);
+    const [item] = store.ideas.snapshot().suggestions;
+    const repeat = { ...proposal, goal: "Use a remote worker", match: item!.id };
+    expect(reflect.call(repeat).isError).toBe(false);
+    expect(reflect.call(repeat).isError).toBe(false);
+    expect(reflect.call({ ...proposal, project: oes }).isError).toBe(true);
+    expect(reflect.call({ ...proposal, quote: "invented" }).isError).toBe(true);
+    const check = { ...proposal, goal: "Check remote capacity", raisedBy: "Octave", benefit: "Warn before jobs stall." };
+    expect(reflect.call(check).isError).toBe(false);
+    expect(store.ideas.snapshot().suggestions).toMatchObject([
+      { sources: [{ via: "Live", raisedBy: "You" }, { via: "Reflection", raisedBy: "You" }] },
+      { sources: [{ via: "Reflection", raisedBy: "Octave" }] },
+    ]);
+    ideas.handle({ type: "suggestion.save", projectId, items: [{ suggestionId: item!.id, ideaId: "saved" }] });
+    for (let i = 0; i < 2; i++) reflect.call({ ...repeat, match: "saved", quote: "tasks to run on my VPS", raisedBy: "Octave" });
+    expect(store.ideas.find("saved")!.sources).toHaveLength(3);
+    expect(store.ideas.snapshot().suggestions).toHaveLength(1);
+  } finally { store.close(); }
+});
+
+test("reflection counts cumulative research reports once and independently of memory jobs", () => {
+  const app = start();
+  app.submit(diagnostics, "research", "Read the notes.");
+  app.finish("research");
+  app.core.close();
+  const store = new Store(databasePath(folder));
+  try {
+    store.saveOctieRun(diagnostics, { scope: "review", templateId: "review", projects: [projectId], global: false,
+      combined: false, due: 1, started: 1, catchUp: false, role: "Review", tokens: 0, skipped: 0, status: "running",
+      submission: "research", reflection: { input: 0, output: 0, inputLimit: 20000, outputLimit: 2000, baseInput: 0, baseOutput: 0 } });
+    const charge = (input: number, output: number) => store.chargeOctie(diagnostics, runIdFor("research"), input + output, input, output);
+    const memory = new Ledger(store.memory.sql);
+    memory.addJob({ id: "job", discussionId: diagnostics, agent: sampleSelection, watermark: 1, submissionIds: [], tokenLimit: 700 }, Date.now());
+    expect(memory.tokensSince(0)).toBe(700);
+    expect(store.octieRun(diagnostics)!.reflection).toMatchObject({ input: 0, output: 0 });
+    charge(9000, 400);
+    charge(9000, 400);
+    charge(18000, 1900);
+    const run = store.octieRun(diagnostics)!;
+    expect(run.tokens).toBe(19900);
+    expect(capped(run)).toBe(false);
+    charge(18000, 2000);
+    expect(capped(store.octieRun(diagnostics)!)).toBe(true);
+    charge(20000, 2000);
+    expect(store.octieRun(diagnostics)!.reflection).toMatchObject({ input: 20000, output: 2000 });
+    expect(store.octieBalance().used).toBe(22000);
+    expect(memory.tokensSince(0)).toBe(700);
+  } finally { store.close(); }
 });

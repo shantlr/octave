@@ -20,6 +20,9 @@ export interface OctieTemplate extends OctieText {
   schedule: Schedule;
 }
 export type Overrides = Partial<Pick<OctieTemplate, "model" | "schedule" | "instructions">> & {
+  reflection?: boolean;
+  inputLimit?: number;
+  outputLimit?: number;
   paused?: boolean;
   cap?: number;
 };
@@ -51,6 +54,14 @@ export interface OctieRun {
   due: number;
   catchUp: boolean;
   role: string;
+  reflection?: {
+    input: number;
+    output: number;
+    inputLimit: number;
+    outputLimit: number;
+    baseInput: number;
+    baseOutput: number;
+  };
   tokens: number;
   cap?: number;
   skipped: number;

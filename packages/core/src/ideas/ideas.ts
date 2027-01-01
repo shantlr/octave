@@ -157,21 +157,58 @@ export class Ideas {
       // The message that notes were sent with. Its thoughts are already kept.
       if (!previous && this.#ideas.isStartedFromIdea(entry.discussionId)) return [];
       // Also for a discussion that other projects show. Its words belong to its home.
-      const projectId = this.#options.store.findDiscussion(entry.discussionId)!.homeProjectId;
+      const discussion = this.#options.store.findDiscussion(entry.discussionId)!;
+      if (discussion.octie) return [];
+      const projectId = discussion.homeProjectId;
       const proposals = propose(entry, previous);
       if (proposals.length === 0) return [];
-      const known = new Set(topicsOf(this.#ideas.ofProject(projectId).flatMap(({ text, sources }) => [text, ...sources.map(({ quote }) => quote)])));
       return proposals.flatMap(({ text, topic, passages }) => {
-        const sources = passages.map(({ entryId, quote }): IdeaSource => ({ discussionId: entry.discussionId, entryId, quote, start: null }));
-        const existing = this.#ideas.findTopic(projectId, topic);
-        // Said again. That is more evidence for the same suggestion, and a dismissed one stays dismissed.
-        if (existing) return [this.#update({ ...existing, sources: [...existing.sources, ...sources] })];
-        if (known.has(topic)) return [];
-        const suggestion: IdeaSuggestion = { id: `suggestion-${randomUUID()}`, projectId, text, sources, status: "pending" };
-        this.#ideas.addSuggestion(suggestion, topic);
-        return [{ type: "suggestion.changed" as const, suggestion }];
+        const sources = passages.map(({ entryId, quote }): IdeaSource => ({
+          discussionId: entry.discussionId, entryId, quote, start: null, via: "Live",
+          raisedBy: (entryId === entry.id ? entry : previous)?.role === "user" ? "You" : "Octave",
+        }));
+        return this.#merge(projectId, topic, text, sources);
       });
     });
+  }
+
+  contribute(projectId: string, goal: string, source: IdeaSource, match?: string) {
+    const topic = topicOf(goal);
+    if (!topic) throw new Error("Missing goal");
+    this.#options.accept(() => this.#merge(projectId, topic, goal, [source], match));
+  }
+
+  #merge(projectId: string, topic: string, text: string, sources: IdeaSource[], match?: string): WorkspaceChange[] {
+    const notes = this.#ideas.ofProject(projectId);
+    const matches = (item: Idea | IdeaSuggestion) => topicsOf([item.text, ...item.sources.map(s => s.goal ?? s.quote)]).includes(topic);
+    const note = match ? notes.find(n => n.id === match) : notes.find(matches);
+    if (note?.isRemoved) return [];
+    const existing = match ? this.#ideas.findSuggestion(match) : this.#ideas.findTopic(projectId, topic)
+      ?? this.#ideas.suggestionsOf(projectId).find(matches);
+    const append = (old: IdeaSource[]) => {
+      const result = [...old];
+      for (const source of sources) {
+        const index = result.findIndex(s => s.entryId === source.entryId &&
+          (s.quote === source.quote || s.quote.includes(source.quote) || source.quote.includes(s.quote)) &&
+          s.raisedBy === source.raisedBy && s.via === source.via);
+        if (index < 0) result.push(source);
+        else if (!result[index]!.benefit && source.benefit) result[index] = { ...source, ...result[index]! };
+      }
+      return result;
+    };
+    if (note) {
+      this.#ideas.setSources(note.id, append(note.sources));
+      return [this.#changed(note.id)];
+    }
+    if (existing && existing.projectId === projectId && existing.status !== "saved") {
+      const enriched = sources.some(s => s.benefit) && !existing.sources.some(s => s.benefit);
+      return [this.#update({ ...existing, text: enriched ? text : existing.text, sources: append(existing.sources) })];
+    }
+    if (match) throw new Error("Unknown match");
+    if (existing) return [];
+    const suggestion: IdeaSuggestion = { id: `suggestion-${randomUUID()}`, projectId, text, sources, status: "pending" };
+    this.#ideas.addSuggestion(suggestion, topic);
+    return [{ type: "suggestion.changed", suggestion }];
   }
 
   #isIn(projectId: string, { discussionId, entryId }: IdeaSource) {

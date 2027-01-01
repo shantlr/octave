@@ -1,3 +1,4 @@
+import { Checkbox } from "./controls.tsx";
 import { OctiePicture } from "./octie-picture.tsx";
 import { Select } from "./select.tsx";
 import { Button } from "./ui/button.tsx";
@@ -113,6 +114,7 @@ function Assignment({ template, workspace, project, initial, saved, global, conf
   const valid = (next: GlobalOctie) => {
     const t = { ...template, ...next.overrides };
     return (global ? next.projects.length > 0 : !!project) && !!t.instructions.trim() && validSchedule(t.schedule)
+      && [t.inputLimit, t.outputLimit].every(n => n === undefined || (Number.isSafeInteger(n) && n > 0))
       && (t.cap === undefined || (Number.isSafeInteger(t.cap) && t.cap > 0));
   };
   async function persist(next: GlobalOctie) {
@@ -159,6 +161,20 @@ function Assignment({ template, workspace, project, initial, saved, global, conf
           ? [{ value: runner, label: runnerName + " · unavailable", disabled: true }] : [])
       ]}/>
     </> : null}
+    <div className="oct-reflection">
+      <label><Checkbox checked={!!values.reflection} onChange={e => set({ ...values, reflection: e.target.checked })}/>
+        Reflect on discussions for Ideas</label>
+      {values.reflection && <>
+        <small>Review past discussions for suggestions. Limits cover all research in each run.</small>
+        <div className="oct-row">
+          {(["inputLimit", "outputLimit"] as const).map(key =>
+            <label key={key}>{key === "inputLimit" ? "Input tokens" : "Output tokens"}
+              <input type="number" min="1" value={values[key] ?? (key === "inputLimit" ? 20000 : 2000)}
+                onChange={e => set({ ...values, [key]: Number(e.target.value) })}/>
+            </label>)}
+        </div>
+      </>}
+    </div>
     <label>Tokens per run<input type="number" placeholder="No cap" min="1" value={values.cap ?? ""} onChange={e => {
       const next = { ...values };
       if (e.target.value) next.cap = Number(e.target.value);

@@ -143,3 +143,5 @@
 .handoff-note .quiet { flex: none; font-size: 12px; }
 
 ::highlight(source) { background-color: #ffe9a8; color: #282546; }
+
+.idea-benefit { display: block; font-weight: 400; margin-top: 3px; }

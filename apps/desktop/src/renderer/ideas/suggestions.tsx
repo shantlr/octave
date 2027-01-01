@@ -4,7 +4,7 @@ import { SubmitButton } from "../ui/submit-button.tsx";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { matchesSearch, type IdeaSuggestion, type Project } from "@octave/contracts";
 import { useState } from "react";
-import { Sources } from "./links.tsx";
+import { passages, Sources } from "./links.tsx";
 import type { IdeasControl } from "./use-ideas.ts";
 
 interface SuggestionsProps {
@@ -109,21 +109,25 @@ interface RowProps {
 
 function Row({ suggestion, isChosen, disabled, workspace, onChoose, onDismiss, onRestore, onGoTo }: RowProps) {
   const { id, text, sources, status } = suggestion;
+  const count = passages(sources).size;
+  const authors = [...new Set(sources.map(s => s.raisedBy).filter(Boolean))].join(" and ");
+  const benefit = sources.find(s => s.benefit)?.benefit;
   if (status === "dismissed") return <Dismissed row={id} text={text} disabled={disabled} onRestore={onRestore} />;
   return (
     <li className="suggestion" data-row={id} aria-label={text}>
       <label>
         <Checkbox checked={isChosen} disabled={disabled} onChange={onChoose} />
-        <span>{text}</span>
+        <span>{text}{benefit && <span className="idea-benefit">{benefit}</span>}</span>
       </label>
       <Button type="button" className="quiet" aria-label={`Dismiss ${text}`} disabled={disabled} onClick={onDismiss}>
         Dismiss
       </Button>
       <details data-fold={id}>
         <summary>
-          Where this was said · {sources.length} {sources.length === 1 ? "passage" : "passages"}
+          {authors && <strong>{authors} · </strong>}
+          <span>Where this was said · {count} {count === 1 ? "passage" : "passages"}</span>
         </summary>
-        <Sources sources={sources} discussions={workspace.discussions} disabled={disabled} onGoTo={onGoTo} />
+        <Sources summaryBenefit={benefit} sources={sources} discussions={workspace.discussions} disabled={disabled} onGoTo={onGoTo} />
       </details>
     </li>
   );

@@ -15,22 +15,34 @@ export function DiscussionLink({ discussion, disabled, onOpen }: { discussion: D
 }
 
 interface SourcesProps {
+  summaryBenefit?: string | undefined;
   sources: IdeaSource[];
   discussions: Discussion[];
   disabled: boolean;
   onGoTo: (source: IdeaSource) => void;
 }
 
+export function passages(sources: IdeaSource[]) {
+  return Map.groupBy(sources, s => JSON.stringify([s.discussionId, s.entryId, s.quote]));
+}
+
 /** The original words, and the way back to them. */
-export function Sources({ sources, discussions, disabled, onGoTo }: SourcesProps) {
+export function Sources({ summaryBenefit, sources, discussions, disabled, onGoTo }: SourcesProps) {
   return (
     <ul className="sources">
-      {sources.map((source, index) => (
+      {Array.from(passages(sources).values(), (group, index) => {
+        const source = group[0]!;
+        const credits = group.flatMap(s => s.raisedBy ? [s.raisedBy + " · " + s.via] : []);
+        const benefits = new Set(group.flatMap(s => s.benefit && s.benefit !== summaryBenefit ? [s.benefit] : []));
+        return (
         <li key={index}>
+          {credits.map(label => <small key={label}>{label}</small>)}
+          {Array.from(benefits, benefit => <div key={benefit}>{benefit}</div>)}
           {source.quote && <blockquote>{source.quote}</blockquote>}
           <DiscussionLink discussion={discussions.find(({ id }) => id === source.discussionId)} disabled={disabled} onOpen={() => onGoTo(source)} />
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

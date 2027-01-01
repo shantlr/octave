@@ -76,6 +76,7 @@ import { Briefs } from "./brief/briefs.ts";
 import { Designs } from "./designs/designs.ts";
 import { connectInWorkspace } from "./implementations/connection.ts";
 import { Implementations, type ImplementationWorkspace } from "./implementations/implementations.ts";
+import { guidance, ideaTool } from "./ideas/tool.ts";
 import { Ideas } from "./ideas/ideas.ts";
 import { OctieRuns, capped, finishedOctie } from "./octie-runs.ts";
 import { runIdFor } from "./ids.ts";
@@ -1677,6 +1678,15 @@ export class Core {
         offered.coordinationTool = planningTool(this.#store, mainId, (plan, version) => this.#briefs.savePlan(mainId, plan, version, request.runId), available);
         offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
       }
+      const discussion = this.#store.findDiscussion(request.discussionId);
+      const review = discussion?.octie;
+      if (discussion && !self && (!review || (request.octie && review.reflection))) {
+        offered.historyTools.push(ideaTool(this.#store, this.#ideas, review?.projects ?? [discussion.homeProjectId],
+          review ? null : discussion.id, available));
+        offered.briefEdit = [offered.briefEdit, review && "Review earlier discussions with history tools for Ideas. Stay within the remaining reflection allowance of " +
+          (review.reflection!.inputLimit - review.reflection!.input) + " input and " +
+          (review.reflection!.outputLimit - review.reflection!.output) + " output tokens across all research.", guidance].filter(Boolean).join(" ");
+      }
     }
     const remote = this.#store.launches.connect(offered, this.#options.discussionRunners, onMessage, connected => {
       const run = this.#store.findRun(link.runId);
@@ -1969,7 +1979,7 @@ export class Core {
         case "usage": {
           this.#store.setRunUsage(runId, message.usage, run.source === "live" && message.usage.models ? pickRates(this.#rates, run.agent.backendId, message.usage.models.map(({ modelId }) => modelId)) : null);
           const {totalTokens,inputTokens,outputTokens}=message.usage;
-          return [...this.#store.chargeOctie(discussionId,runId,totalTokens??((inputTokens??0)+(outputTokens??0))),this.#runChanged(runId)];
+          return [...this.#store.chargeOctie(discussionId,runId,totalTokens??((inputTokens??0)+(outputTokens??0)),inputTokens,outputTokens),this.#runChanged(runId)];
         }
         case "text": {
           const text = storableText(message.text);

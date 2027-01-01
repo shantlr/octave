@@ -4,6 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
+import { Store } from "../../packages/core/src/store.ts";
+import { Ideas } from "../../packages/core/src/ideas/ideas.ts";
+import { ideaTool } from "../../packages/core/src/ideas/tool.ts";
 import { migrations } from "../../packages/core/src/migrations.ts";
 import { expectClear } from "../support/fades.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
@@ -605,9 +608,12 @@ test("messages that put something off become suggestions to review", async ({ la
   await test.step("the evidence leads to the words, and the choice stays", async () => {
     const voice = suggestion(octave, "Support voice commands.");
     await voice.getByRole("checkbox").check();
+    await expect(voice.locator("summary")).toContainText("You");
+    await octave.page.screenshot({path:"test-reports/screenshots/ideas-collapsed.png", animations:"disabled", scale:"css"});
     await voice.getByText("Where this was said · 2 passages").click();
     await expect(voice.locator("blockquote")).toHaveText(["At some point we could also support voice commands.", "Maybe support voice commands later."]);
     await octave.screenshot("58-suggestions");
+    await octave.page.screenshot({path:"test-reports/screenshots/ideas-expanded.png", animations:"disabled", scale:"css"});
     await voice.getByRole("button", { name: "Agent diagnostics" }).first().click();
     await expect(suggestions(octave)).toHaveCount(0);
     await expect.poll(() => marked(octave)).toEqual(["At some point we could also support voice commands."]);
@@ -1329,4 +1335,37 @@ test("suggestions come back where they were, with their passages open", async ({
   await expect(items.nth(1).locator("details")).toHaveAttribute("open", "");
   await octave.screenshot("ideas-suggestions-returned");
   await octave.quit();
+});
+
+test("live and reflected suggestions explain the benefit and show evidence inline", async ({ lab }) => {
+  const first = await lab.open("reflection");
+  await openDiagnostics(first);
+  const quote = "I want to run tasks on a VPS";
+  await send(first, quote + " so I can close my laptop and sleep.");
+  await first.app.close();
+  const store = new Store(join(first.launch.profile.root, "data", "octave.db"));
+  try {
+    const ideas = new Ideas({ store, accept(work) { store.transaction(work); return { status: "accepted" }; },
+      addDiscussion() { throw new Error(); } });
+    const project = fixtureIds.octave;
+    const proposal = { project, goal: "Run tasks on a VPS", benefit: "Keep builds running while the laptop is offline.", raisedBy: "You", quote };
+    const live = ideaTool(store, ideas, [project], fixtureIds.diagnostics, () => true);
+    const reflect = ideaTool(store, ideas, [project], null, () => true);
+    expect(live.call(proposal).isError).toBe(false);
+    expect(reflect.call(proposal).isError).toBe(false);
+    expect(reflect.call({ ...proposal, goal: "Check the remote runner before launch",
+      benefit: "Flag an unreachable server before a long build gets stuck.", raisedBy: "Octave" }).isError).toBe(false);
+  } finally { store.close(); }
+  const app = await lab.open("reflection");
+  await app.page.setViewportSize({ width: 1047, height: 600 });
+  await app.row("Octave", "Agent diagnostics").click();
+  await openIdeas(app);
+  await button(app, "2 suggestions").click();
+  const row = suggestion(app, "Run tasks on a VPS");
+  await expect(row).toContainText("Keep builds running");
+  await expect(suggestion(app, "Check the remote runner before launch").locator("summary")).toContainText("Octave");
+  await row.locator("summary").press("Enter");
+  await expect(row.locator("blockquote")).toHaveCount(1);
+  await expect(row.getByText("You · Reflection")).toBeVisible();
+  await app.page.screenshot({path:"test-reports/screenshots/ideas-reflection.png", animations:"disabled", scale:"css"});
 });

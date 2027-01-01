@@ -896,6 +896,16 @@ export function parseCommand(value: unknown): Command {
       }
       if (!saving) {
         const { paused, cap } = data;
+        if (data["reflection"] !== undefined) {
+          if (typeof data["reflection"] !== "boolean") throw new InvalidCommandError("Invalid reflection setting");
+          overrides.reflection = data["reflection"];
+        }
+        for (const key of ["inputLimit", "outputLimit"] as const) {
+          const value = data[key];
+          if (value === undefined) continue;
+          if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new InvalidCommandError("Invalid reflection limit");
+          overrides[key] = value;
+        }
         if (paused !== undefined) {
           if (typeof paused !== "boolean") throw new InvalidCommandError("Invalid pause");
           overrides.paused = paused;

@@ -112,7 +112,10 @@ test("recent sessions, title hits and run details stay tied to matching runs", (
   const foreign = app.turn("Try again", undefined, { discussionId: "roses" }).connection;
   const live = app.submit("Investigate", { discussionId: "redesign", agent: "codex" });
   const tools = live.run.historyTools!;
-  expect(tools.every(tool => tool.readOnly)).toBe(true);
+  // The same transport also offers a write to Ideas. History itself stays read-only.
+  expect(tools.filter(tool => !tool.readOnly).map(tool => tool.name)).toEqual(["suggest_idea"]);
+  const suggest = tools.find(tool => tool.name === "suggest_idea")!;
+  expect(suggest.call({ project: "outside" }).isError).toBe(true);
   const call = (name: string, args = {}) => {
     const reply = tools.find(t => t.name === name)!.call(args);
     expect(reply.isError, name + JSON.stringify(args)).toBe(false);

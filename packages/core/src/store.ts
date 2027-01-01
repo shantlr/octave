@@ -929,12 +929,18 @@ export class Store {
     return { used, remaining:budget.tokens-used, budget };
   }
 
-  chargeOctie(id:string, runId:string, total:number) {
+  chargeOctie(id:string, runId:string, total:number, input?:number|null, output?:number|null) {
     const octie = this.octieRun(id);
     if (!octie || this.findRun(runId)?.submissionId !== octie.submission) return [];
     const previous = this.#get("SELECT tokens FROM octie_usage WHERE run=?",runId) as { tokens:number } | undefined;
     const delta = total - (previous?.tokens ?? 0);
-    if (!Number.isSafeInteger(delta) || delta <= 0) return [];
+    // Provider reports are cumulative within a submission, including earlier research steps.
+    const meter = octie.reflection;
+    if (meter) {
+      meter.input = Math.max(meter.input, meter.baseInput + (input ?? total - (output ?? 0)));
+      meter.output = Math.max(meter.output, meter.baseOutput + (output ?? total - (input ?? 0)));
+    }
+    if (!Number.isSafeInteger(delta) || delta <= 0) return meter ? [this.saveOctieRun(id, octie)] : [];
     this.octieBalance();
     this.#run("INSERT OR REPLACE INTO octie_usage VALUES(?,?)",runId,total);
     this.#run("UPDATE octie_meter SET used=used+? WHERE id=1",delta);

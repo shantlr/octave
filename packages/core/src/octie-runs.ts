@@ -8,7 +8,8 @@ type Scheduled = ReturnType<Store["dueOcties"]>[number];
 type Session = Discussion & { octie: OctieRun };
 
 export const finishedOctie = (run: OctieRun) => ["completed","failed","ended"].includes(run.status);
-export const capped = (run: OctieRun) => run.cap !== undefined && run.tokens >= run.cap;
+export const capped = (run: OctieRun) => (run.cap !== undefined && run.tokens >= run.cap) ||
+  !!(run.reflection && (run.reflection.input >= run.reflection.inputLimit || run.reflection.output >= run.reflection.outputLimit));
 
 export class OctieRuns {
   readonly problems = new Map<string,string>();
@@ -82,6 +83,14 @@ export class OctieRuns {
             changed = true;
           }
         }
+        if (run.reflection && !finishedOctie(run) && config) {
+          const inputLimit = config.overrides.inputLimit ?? 20000;
+          const outputLimit = config.overrides.outputLimit ?? 2000;
+          if (inputLimit !== run.reflection.inputLimit || outputLimit !== run.reflection.outputLimit) {
+            Object.assign(run.reflection, { inputLimit, outputLimit });
+            changed = true;
+          }
+        }
         if (!finishedOctie(run) && config && config.overrides.cap !== run.cap) {
           if (config.overrides.cap === undefined) delete run.cap;
           else run.cap = config.overrides.cap;
@@ -106,6 +115,10 @@ export class OctieRuns {
         } else if (session.agent && !this.store.hasLiveRun(id)) {
           if (run.status!=="starting") {
             run.submission=randomUUID();
+            if (run.reflection) {
+              run.reflection.baseInput = run.reflection.input;
+              run.reflection.baseOutput = run.reflection.output;
+            }
             run.status="starting";
             delete run.continued;
             this.change(()=>[this.store.saveOctieRun(id,run)]);
@@ -179,6 +192,8 @@ export class OctieRuns {
     const prompt = [template.read,template.instructions,template.result].join("\n\n");
     const now = Date.now();
     const run:OctieRun = { scope:key, projects, templateId:template.id, combined:scope.combined, global:scope.global,
+      ...(template.reflection && { reflection: { input: 0, output: 0, baseInput: 0, baseOutput: 0,
+        inputLimit: template.inputLimit ?? 20000, outputLimit: template.outputLimit ?? 2000 } }),
       started:now,due:scope.due,catchUp:current.catchUp,role:template.role,tokens:0,skipped:0,status:"starting",
       ...(runner!=="local" && {remoteRoots:projects.map(id=>folders.get(id)!)}),
       submission:randomUUID(),prompt,...(template.cap!==undefined && {cap:template.cap}) };

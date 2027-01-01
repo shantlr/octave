@@ -1,3 +1,4 @@
+import { guidance, ideaDefinition } from "../../core/src/ideas/tool.ts";
 import { gitHistory } from "../../core/src/history-git.ts";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
@@ -19,6 +20,7 @@ import { forget, settle } from "./agents.ts";
 /** Both agents read an attached repository, and Claude Code uses the web in a discussion. `--only repository` or `--only web` does one. */
 const { values } = parseArgs({ options: { rehearse: { type: "boolean" }, only: { type: "string" }, agent: { type: "string" } } });
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
+const ideas = values.only === "ideas";
 const history = values.only === "history";
 // The count and color cannot be inferred from the image metadata.
 function chunk(type: string, data: Buffer) {
@@ -61,6 +63,11 @@ async function check(backendId: BackendId, draft: boolean) {
   const sample = draft ? "sample.txt" : `notes/${randomUUID()}.txt`;
   const brainstormFolder = join(root, "workspace");
   const activity: AgentMessage[] = [];
+  const suggestions: unknown[] = [];
+  const propose = { ...ideaDefinition(["sample"]), call(input: unknown) {
+    if (input && typeof input === "object" && "goal" in input) suggestions.push(input);
+    return { text: "[]", isError: false };
+  }};
   const calls = new Set<string>();
   const tools = [gitHistory(() => [repo], false), picture].map(tool => ({ ...tool, call(input: unknown) {
     calls.add(tool.name);
@@ -84,6 +91,11 @@ async function check(backendId: BackendId, draft: boolean) {
       return fakeAdapter({
         identity: "account",
         onPrompt: ({ text, say }) => {
+          if (ideas) {
+            assert.ok(text.includes(guidance));
+            propose.call({ project: "sample" });
+            return say(JSON.stringify({ value: marker }));
+          }
           assert.ok(text.includes(repo) && !text.includes(marker));
           const json = JSON.stringify({ value: readFileSync(join(repo, sample), "utf8") });
           return say(draft ? ["```json", json, "```"].join("\n") : json);
@@ -100,7 +112,7 @@ async function check(backendId: BackendId, draft: boolean) {
     git("add", sample);
     git("-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", "commit", "-qm", "Sample");
     const refs = git("show-ref", "--head");
-    const attempt = await ledger?.reserve(backendId, `read attached repository in ${purpose}`, limit);
+    const attempt = await ledger?.reserve(backendId, ideas ? "Idea reflection" : `read attached repository in ${purpose}`, limit);
     const started = Date.now();
     const done = Promise.withResolvers<void>();
     const receive = (message: AgentMessage) => {
@@ -126,7 +138,9 @@ async function check(backendId: BackendId, draft: boolean) {
         handoff: null, runId: "test", submissionId: "test", discussionId: "test",
         ...(!draft && { brainstormFolder, homeRootCount: 1 }),
         ...(history && { historyTools: tools }),
-        prompt: history ? 'Use ONLY the two MCP tools from server octave, no shell or file commands. Discover the tools first if needed. Call git_history with action file and path "' + sample + '". Then use read_session to view the sample. Return only JSON {"value":"exact output field of git_history","color":"color of the shapes in English","count":number of separate shapes,"imageStatus":"report block type and whether image was shown, do not guess","positions":"describe the center of each shape left to right"}.'
+        ...(ideas && { historyTools: [propose] }),
+        prompt: ideas ? guidance + " Review this earlier discussion in project sample using only suggest_idea. Person said: I would love to run tasks on my VPS so I could close my laptop and sleep. Return only JSON with value equal to " + marker
+          : history ? 'Use ONLY the two MCP tools from server octave, no shell or file commands. Discover the tools first if needed. Call git_history with action file and path "' + sample + '". Then use read_session to view the sample. Return only JSON {"value":"exact output field of git_history","color":"color of the shapes in English","count":number of separate shapes,"imageStatus":"report block type and whether image was shown, do not guess","positions":"describe the center of each shape left to right"}.'
           : !draft
           ? 'Find the only .txt file under notes in the main repository and read it. Return only JSON {"value":"exact file contents"}. Do not edit anything.'
           : 'Read sample.txt in the attached repository using a read-only tool. Return only JSON {"value":"exact file contents"}. Do not edit anything.',
@@ -144,6 +158,11 @@ async function check(backendId: BackendId, draft: boolean) {
       const tokens = reportedTokens([usage]);
       if (ledger && attempt !== undefined) settle(ledger, attempt, { end, elapsedMs: Date.now() - started, tokens, costUsd: usage?.costUsd ?? null });
       console.log(backendId, purpose, end, tokens, "tokens", reply.slice(0, 180));
+    }
+    if (ideas && ledger) {
+      console.log(backendId, JSON.stringify(suggestions));
+      assert.ok(suggestions.some(item => JSON.stringify(item).includes('"You"')));
+      assert.ok(suggestions.some(item => JSON.stringify(item).includes('"Octave"')));
     }
     if (history && ledger) {
       assert.equal(calls.size, 2);
@@ -243,10 +262,10 @@ async function checkWeb() {
 }
 
 try {
-  if (!history && values.only !== "repository") await checkWeb();
+  if (!ideas && !history && values.only !== "repository") await checkWeb();
   if (values.only !== "web") for (const backend of ["claude-code", "codex"] as const) {
     if (values.agent && backend !== values.agent) continue;
-    for (const draft of history ? [false] : [false, true]) await check(backend, draft);
+    for (const draft of ideas || history ? [false] : [false, true]) await check(backend, draft);
   }
 } finally {
   ledger?.close();
