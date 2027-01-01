@@ -1083,6 +1083,63 @@ test("phone screens keep their shape, and long words above them stay in view and
   }
 });
 
+for (const mode of ["Questions", "Review"]) {
+  test(`${mode} keeps the space and caret across screen note autosaves`, async ({ lab }) => {
+    const { octave } = mode === "Review" ? await withChanges(lab, "spaces-review") : await openMap(lab, "spaces-questions");
+    if (mode === "Review") {
+      await inStudio(octave, "Show me what changed · 4 screens").click();
+    } else {
+      await reviewAll(octave);
+      await inStudio(octave, "Fit all").click();
+      await node(octave, "Report").getByRole("button", { name: "Report", exact: true }).click();
+      await inStudio(octave, /^Questions/).click();
+    }
+    const field = mode === "Review" ? panel(octave) : studio(octave).getByRole("region", { name: "Questions" });
+    const note = field.getByRole("textbox", { name: mode === "Review" ? "Note" : "Screen note" });
+    const comments = async () => (await workspace(octave)).designComments.map(({ text }) => text);
+    const check = async (value: string) => {
+      await expect(note).toBeFocused();
+      expect(await note.inputValue()).toBe(value);
+      expect(await note.evaluate((input: any) => [input.selectionStart, input.selectionEnd])).toEqual([value.length, value.length]);
+    };
+    const capture = (stage: string) => note.screenshot({ path: `test-reports/screenshots/${mode}-${stage}.png`, caret: "initial", animations: "disabled" });
+
+    await note.pressSequentially("one ");
+    await expect.poll(comments).toEqual(["one"]);
+    await check("one ");
+    await capture("before");
+    await note.pressSequentially("two");
+    await check("one two");
+    await capture("after");
+    await expect.poll(comments).toEqual(["one two"]);
+    await note.fill("");
+    await expect.poll(comments).toEqual([]);
+    await check("");
+    await note.pressSequentially("one two");
+    await check("one two");
+    await note.fill("one");
+    await expect.poll(comments).toEqual(["one"]);
+    await note.press("End");
+    await note.press("Space");
+    // A space alone triggers the debounce without a storage write to wait for.
+    await octave.page.waitForTimeout(700);
+    await check("one ");
+    const rejectSave = mode === "Questions" && await delayNextComment(octave, "design-comment.save");
+    await note.pressSequentially("two");
+    await check("one two");
+    if (rejectSave) {
+      await expect.poll(() => octave.app.evaluate(() => "failSave" in globalThis)).toBe(true);
+      await note.pressSequentially(" three ");
+      await rejectSave();
+      await check("one two three ");
+      await note.press("Control+Enter");
+      await expect.poll(() => lastMessage(octave)).toContain("one two three");
+      expect((await lastMessage(octave)).match(/one two/g)).toHaveLength(1);
+      await expect(note).toHaveValue("");
+    }
+  });
+}
+
 test("Questions opens the first question before changes and keeps general and screen notes separate", async ({ lab }) => {
   const { octave, folder } = await openMap(lab, "quick-notes");
   await reviewAll(octave);
