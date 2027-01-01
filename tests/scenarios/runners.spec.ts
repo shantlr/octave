@@ -181,6 +181,7 @@ test("guided setup rechecks each provider after browser approval", async ({ lab 
     await expect(open).toHaveCount(0);
     await expect(guide.locator(".xterm-rows")).toContainText("Waiting for browser approval");
     await expect(open).toBeVisible();
+    await expect(guide).toBeInViewport({ ratio: .99 });
     await dialog.screenshot({ path: "test-reports/screenshots/setup-" + agent.split(" ")[0] + ".png", scale: "css", animations: "disabled" });
     if (agent === "Codex") {
       expect(await opened()).toEqual([]);
@@ -332,6 +333,219 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   await shot("old-programs");
   await again({ ...on("/data/octave", "/data", data.free), oldPrograms: [] });
   await expect(left).toHaveCount(0);
+});
+
+/** Holds each check of a machine until the test answers it. */
+async function holdChecks(instance: Instance) {
+  await instance.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    const shared = globalThis as unknown as { checks: ((answer: unknown) => void)[] };
+    shared.checks = [];
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", (event, input) => input.type === "runner.check" ? new Promise(resolve => { shared.checks.push(resolve); }) : original(event, input));
+  });
+  return {
+    count: () => instance.app.evaluate(() => (globalThis as unknown as { checks: unknown[] }).checks.length),
+    answer: (index: number, answer: object | null) => instance.app.evaluate((_, [index, answer]) => (globalThis as unknown as { checks: ((answer: unknown) => void)[] }).checks[index]!(answer), [index, answer] as const),
+  };
+}
+
+test("machine details fold with one motion, turn around where they are and follow late checks", async ({ lab }) => {
+  const instance = await lab.open("runner-fold");
+  const { page } = instance;
+  const id = await page.evaluate(async () => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.addRunner("nuc-worker", "octave-worker");
+    return (await bridge.getWorkspace()).runners![0]!.id;
+  });
+  const verified = { action: "check", result: { state: "verified" }, ms: 0 } as const;
+  await instance.controlAgent({ type: "runner-script", id, steps: { codex: [verified], claude: [verified] },
+    storage: { now: { folder: "/data/octave", mount: "/data", free: 20 * 1024 ** 3, disks: [] }, answers: {} } });
+  const checks = await holdChecks(instance);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Runners" }).click();
+  const mac = dialog.getByRole("button", { name: /^This Mac/ });
+  const worker = dialog.getByRole("button", { name: /nuc-worker/ });
+  const fold = (row: Locator) => row.locator("xpath=following-sibling::*[1]");
+  const list = dialog.locator(".machines");
+  const settled = () => expect.poll(() => list.evaluate((element: any) => element.getAnimations({ subtree: true }).filter((one: any) => one.transitionProperty).length)).toBe(0);
+  const state = (row: Locator) => row.evaluate((row: any) => {
+    const { getComputedStyle, DOMMatrix } = globalThis as any;
+    const fold = row.nextElementSibling;
+    const { a, b } = new DOMMatrix(getComputedStyle(row.querySelector('[data-icon="disclosure"]')).transform);
+    const box = fold.getBoundingClientRect();
+    return { height: box.height, opacity: Number(getComputedStyle(fold).opacity), angle: Math.round(Math.atan2(b, a) * 180 / Math.PI),
+      gap: (fold.nextElementSibling ?? row).getBoundingClientRect().top - (fold.nextElementSibling ? box.bottom : row.getBoundingClientRect().top) };
+  });
+  /** Clicks and holds the transitions that it starts, so that a slow machine changes nothing. */
+  const clickAndHold = (row: Locator) => row.evaluate(async (row: any) => {
+    const frame = () => new Promise((resolve) => (globalThis as any).requestAnimationFrame(resolve));
+    row.click();
+    // Until then the transitions of the click before are still there.
+    await frame();
+    for (let each = 0; each < 10; each++) {
+      const running = row.parentElement.getAnimations({ subtree: true }).filter((one: any) => ["height", "opacity", "transform"].includes(one.transitionProperty) && !one.effect.target.closest(".opal"));
+      for (const one of running) one.pause();
+      if (running.some((one: any) => one.transitionProperty === "height")) {
+        for (const one of running) one.currentTime = 0;
+        return running.map((one: any) => `${one.transitionProperty} ${one.effect.getTiming().duration} ${one.effect.getTiming().easing}`).sort();
+      }
+      await frame();
+    }
+    throw new Error("Nothing moves.");
+  });
+  const at = (time: number) => list.evaluate((element: any, time) => {
+    for (const one of element.getAnimations({ subtree: true })) if (one.transitionProperty && one.playState === "paused") one.currentTime = time;
+  }, time);
+  const play = () => list.evaluate((element: any) => { for (const one of element.getAnimations({ subtree: true })) if (one.playState === "paused") one.play(); });
+
+  await settled();
+  await shoot(dialog, "runner-fold-collapsed");
+  const closed = { height: 0, opacity: 0, angle: 0, gap: 0 };
+  expect(await state(mac)).toEqual(closed);
+  const motion = ["height 190 cubic-bezier(0.23, 1, 0.32, 1)", "opacity 130 ease", "transform 190 cubic-bezier(0.23, 1, 0.32, 1)"];
+
+  await test.step("opens and closes without a jump at either end", async () => {
+    expect(await clickAndHold(mac)).toEqual(motion);
+    expect(await state(mac)).toEqual(closed);
+    await at(40);
+    const early = await state(mac);
+    await at(189.9);
+    const end = await state(mac);
+    await play();
+    await settled();
+    const open = await state(mac);
+    expect(open).toMatchObject({ opacity: 1, angle: 90, gap: 0 });
+    expect(early.height).toBeGreaterThan(0);
+    expect(early.height).toBeLessThan(open.height);
+    expect(early.opacity).toBeLessThan(1);
+    expect(early.gap).toBeCloseTo(0, 1);
+    expect(end.height).toBeCloseTo(open.height, 0);
+    await shoot(dialog, "runner-fold-mac");
+
+    expect(await clickAndHold(mac)).toEqual(motion);
+    expect((await state(mac)).height).toBeCloseTo(open.height, 1);
+    await expect(mac).toHaveAttribute("aria-expanded", "false");
+    await at(40);
+    const before = await state(mac);
+    await page.screenshot({ path: "test-reports/screenshots/runner-fold-moving.png", scale: "css" });
+    await clickAndHold(mac);
+    const after = await state(mac);
+    expect(after.height).toBeCloseTo(before.height, 0);
+    expect(after.opacity).toBeCloseTo(before.opacity, 1);
+    expect(after.angle).toBe(before.angle);
+    await play();
+    await settled();
+    expect(await state(mac)).toEqual(open);
+  });
+
+  await test.step("only the last of several quick choices stays open", async () => {
+    await list.evaluate(async (element: any) => {
+      for (const index of [1, 0, 1, 0, 1]) {
+        element.querySelectorAll(".machine")[index].click();
+        await new Promise((resolve) => (globalThis as any).requestAnimationFrame(resolve));
+      }
+    });
+    await settled();
+    await expect(mac).toHaveAttribute("aria-expanded", "false");
+    await expect(worker).toHaveAttribute("aria-expanded", "true");
+    expect(await state(mac)).toEqual(closed);
+    await expect(fold(mac).locator(".machine-detail")).toHaveCount(0);
+  });
+
+  await test.step("a late answer opens nothing and starts nothing", async () => {
+    const last = await checks.count() - 1;
+    await clickAndHold(worker);
+    await checks.answer(last, { codex: true, claude: true });
+    await expect(worker).toContainText("Connected");
+    await expect(fold(worker).getByText("Codex", { exact: true })).toHaveCount(0);
+    await play();
+    await settled();
+    await expect(worker).toHaveAttribute("aria-expanded", "false");
+    expect(await state(worker)).toEqual(closed);
+    await expect(fold(worker).locator(".machine-detail")).toHaveCount(0);
+  });
+
+  await test.step("failure, retry and success move the height", async () => {
+    await worker.focus();
+    await page.keyboard.press("Enter");
+    await expect(worker).toHaveAttribute("aria-expanded", "true");
+    await expect(worker).toBeFocused();
+    await settled();
+    const heights = () => fold(worker).evaluate((fold: any) => {
+      const shared = globalThis as any;
+      shared.heights = [];
+      const sample = () => { shared.heights.push(fold.getBoundingClientRect().height); shared.sampling = shared.requestAnimationFrame(sample); };
+      sample();
+    });
+    /** All heights between the two ends, which a jump would not have. */
+    const moved = async (grows: boolean) => {
+      await settled();
+      const all: number[] = await page.evaluate(() => { const shared = globalThis as any; shared.cancelAnimationFrame(shared.sampling); return shared.heights; });
+      const [from, to] = [all[0]!, all.at(-1)!];
+      expect(grows ? to - from : from - to).toBeGreaterThan(5);
+      expect(all.filter((height) => height > Math.min(from, to) + .5 && height < Math.max(from, to) - .5).length).toBeGreaterThan(0);
+      const { content, shown } = await fold(worker).evaluate((fold: any) => ({ content: fold.firstElementChild.getBoundingClientRect().height, shown: fold.getBoundingClientRect().height }));
+      expect(shown).toBeCloseTo(content, 1);
+    };
+    await heights();
+    await checks.answer(await checks.count() - 1, null);
+    await expect(fold(worker).getByText("Check the SSH host and connection.")).toBeVisible();
+    await moved(true);
+    await shoot(dialog, "runner-fold-offline");
+    await heights();
+    await fold(worker).getByRole("button", { name: "Check again" }).click();
+    await expect(fold(worker).getByText("Check the SSH host and connection.")).toHaveCount(0);
+    await moved(false);
+    await heights();
+    await checks.answer(await checks.count() - 1, { codex: true, claude: true });
+    await expect(fold(worker).getByText("/data/octave · 20 GB free")).toBeVisible();
+    await expect(fold(worker).getByText("Signed in · Subscription verified")).toHaveCount(2);
+    await moved(true);
+    await shoot(dialog, "runner-fold-connected");
+  });
+
+  await test.step("closed details take no focus, and reduced motion moves nothing", async () => {
+    await clickAndHold(worker);
+    await worker.focus();
+    await page.keyboard.press("Tab");
+    await expect(fold(worker).locator(":focus")).toHaveCount(0);
+    await play();
+    await settled();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mac.focus();
+    await page.keyboard.press("Space");
+    expect(await list.evaluate((element: any) => element.getAnimations({ subtree: true }).filter((one: any) => ["height", "transform"].includes(one.transitionProperty)).length)).toBe(0);
+    expect(await state(mac)).toMatchObject({ opacity: 1, angle: 90 });
+    await expect.poll(async () => (await state(mac)).height).toBeGreaterThan(50);
+    await page.keyboard.press("Space");
+    await expect(fold(mac).locator(".machine-detail")).toHaveCount(0);
+  });
+
+  await test.step("the form folds the same way, and sends nothing while it closes", async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await dialog.getByRole("button", { name: "Add runner" }).click();
+    await dialog.getByLabel("Display name").fill("Build VPS");
+    await dialog.getByLabel("SSH host").fill("build-box");
+    await shoot(dialog, "runner-fold-form");
+    await settled();
+    await dialog.evaluate(async (element: any) => {
+      const { KeyboardEvent, navigator, requestAnimationFrame } = globalThis as any;
+      const isMac = navigator.platform.startsWith("Mac");
+      const form = element.querySelector("form");
+      form.querySelector("button[type=button]").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const closing = form.closest(".fold").getAnimations();
+      for (const one of closing) one.pause();
+      if (!closing.length || !form.isConnected) throw new Error("The form does not fold.");
+      form.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true }));
+      for (const one of closing) one.play();
+    });
+    await expect(dialog.getByLabel("SSH host")).toHaveCount(0);
+    expect(await page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).runners!.map(({ name }) => name))).toEqual(["nuc-worker"]);
+  });
 });
 
 test("runner settings keep disabled hosts and show the add form", async ({ lab }) => {

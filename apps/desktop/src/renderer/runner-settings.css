@@ -21,7 +21,14 @@
 .runner-settings :is(.machines, form) { border: 1px solid var(--line); border-radius: 12px; margin-top: 10px; overflow: hidden; }
 .runner-settings .machine { width: 100%; text-align: left; border-radius: 0; padding: 16px; }
 .runner-settings .machine:hover { background: #f8f8fd; }
-.runner-settings .machines > * + * { border-top: 1px solid var(--line); }
+.runner-settings .machine:focus-visible { outline-offset: -3px; }
+.runner-settings :is(.machine:not(:first-child), .machine-detail) { border-top: 1px solid var(--line); }
+.runner-settings .machines > .fold { background: #fafafe; }
+.runner-settings .machine > [data-icon="disclosure"] { flex: none; }
+.runner-settings .machine[aria-expanded="true"] > [data-icon="disclosure"] { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .runner-settings .machine > [data-icon="disclosure"] { transition: transform 190ms var(--ease-out); }
+}
 .runner-settings .machine > span:not(.opal, .machine-state) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .runner-settings small { display: block; margin-top: 2px; }
 .runner-settings .machine i { background: #eff2f8; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #37455f; }
@@ -29,7 +36,6 @@
 .runner-settings .machine-state[data-connected=true] { color: #287453; }
 .runner-settings .machine-state:not(:empty)::before { content: ''; display: inline-block; background: currentColor; border-radius: 50%; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px; }
 .runner-settings :is(.machine-detail, form) { padding: 18px; }
-.runner-settings .machine-detail { background: #fafafe; }
 .runner-settings dl { display: grid; grid-template-columns: 110px 1fr; gap: 10px; margin: 12px 0 18px; }
 .runner-settings dd { margin: 0; overflow-wrap: anywhere; }
 .runner-settings .machine-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }

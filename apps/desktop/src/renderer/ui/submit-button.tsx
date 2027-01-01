@@ -24,7 +24,10 @@ export function SubmitButton({ ref, within, shortcut = true, anywhere = false, c
   // Looked up with every key, so it is always the place where the button is now.
   const [nearest] = useState(() => ({ get current() { return placeOf(button.current); } }));
   const place = within ?? nearest;
-  const submit = { ...send, disabled, run: () => button.current?.click() };
+  const submit = { ...send, disabled, run: () => {
+    // A click by code also reaches a form that is closing.
+    if (!button.current?.closest("[inert]")) button.current?.click();
+  } };
   useShortcuts(place, shortcut ? [{ ...submit, editing: true }] : []);
   useShortcuts("workspace", shortcut && anywhere ? [submit] : []);
   return (

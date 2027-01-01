@@ -1,8 +1,9 @@
 import { Opal } from "./ui/opal.tsx";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { RunnerMachine, RunnerProbe } from "@octave/contracts";
 import { Icon } from "./controls.tsx";
 import { Button } from "./ui/button.tsx";
+import { Fold } from "./ui/fold.tsx";
 import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { MachineSetupGuide, RunnerSetupGuide } from "./runner-setup.tsx";
@@ -13,6 +14,7 @@ import "./runner-settings.css";
 const local: RunnerMachine = { id: "local", name: "This Mac", host: "Local", enabled: true };
 
 export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine[]; disabled: boolean }) {
+  const details = useId();
   const [active, select] = useState("");
   const [adding, add] = useState(false);
   const [saving, save] = useState(false);
@@ -83,7 +85,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
         const state = !enabled ? "Disabled" : connected ? "Connected" : result === "checking" ? "" :
           result === null ? "Offline" : lost[id] ? "Reconnecting…" : "Not checked";
         return <Fragment key={id}>
-          <button className="machine opal-row" aria-expanded={open} disabled={saving} onClick={() => {
+          <button className="machine opal-row" aria-expanded={open} aria-controls={details + id} disabled={saving} onClick={() => {
             select(open ? "" : id);
             if (!open && machine !== local && enabled && !disabled) void check(id);
           }}>
@@ -91,9 +93,9 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
             <i><Icon name="runner" /></i>
             <span><b>{name}</b><small>{host}{connected && enabled && " · Connected"}</small></span>
             <span className="machine-state" data-connected={enabled && connected}>{state}</span>
-            <Icon name={open ? "down" : "disclosure"} small />
+            <Icon name="disclosure" small />
           </button>
-          {open && <div className="machine-detail">
+          <Fold id={details + id} open={open}><div className="machine-detail">
             <dl>
               <dt>Connection</dt><dd>{machine === local ? "Local" : "SSH · " + host}</dd>
               <dt>Runner</dt><dd>{requirements?.forClaude ? "Claude setup required" : requirements ? "Setup required" : connected ? "Up to date" : state}</dd>
@@ -119,11 +121,11 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
                 {!requirements?.missing.includes("python3") && <RunnerStorageSetting id={id} name={name} saved={machine.storage} />}
               </>}
             </>}
-          </div>}
+          </div></Fold>
         </Fragment>;
       })}
     </div>
-    {adding && <Form onSubmit={event => submit(event.currentTarget)}>
+    <Fold open={adding}><Form onSubmit={event => submit(event.currentTarget)}>
       <b>Add runner</b>
       <label>Display name<input name="name" required disabled={saving} placeholder="London VPS" /></label>
       <label>SSH host<input name="host" required disabled={saving} placeholder="london-dev" pattern="[a-zA-Z0-9_][a-zA-Z0-9_.@\-]*" /></label>
@@ -132,7 +134,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
         <button type="button" disabled={saving} onClick={() => { add(false); report(""); }}>Cancel</button>
         <SubmitButton type="submit" disabled={saving || disabled}>Connect</SubmitButton>
       </div>
-    </Form>}
+    </Form></Fold>
     <p role="status">{problem}</p>
   </div>;
 }

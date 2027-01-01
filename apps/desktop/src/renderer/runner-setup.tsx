@@ -2,6 +2,7 @@ import { Opal } from "./ui/opal.tsx";
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { Button } from "./ui/button.tsx";
+import { reveal } from "./ui/fold.tsx";
 import "@xterm/xterm/css/xterm.css";
 import { findLinks, type FoundLink } from "./terminal/links.ts";
 import type { RunnerAgent, RunnerRequirements, SetupReply, SetupRequest } from "@octave/contracts";
@@ -60,7 +61,7 @@ function LoginTerminal({ target, finished }: { target: Target; finished: () => v
   const [approval, setApproval] = useState<{ open: () => void }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (approval) box.current?.closest("section")?.scrollIntoView({ block: "nearest" });
+    if (approval) return reveal(box.current!.closest("section")!);
   }, [approval]);
   useEffect(() => {
     const terminal = new Terminal({ cols: 80, rows: 10, fontSize: 12, scrollback: 100,
@@ -68,7 +69,7 @@ function LoginTerminal({ target, finished }: { target: Target; finished: () => v
       theme: { background: "#202139", foreground: "#ffffff" } });
     terminal.open(box.current!);
     terminal.focus();
-    box.current!.closest("section")?.scrollIntoView({ block: "nearest" });
+    const stopRevealing = reveal(box.current!.closest("section")!);
     let closed = false;
     let timer: ReturnType<typeof setTimeout>;
     let link: FoundLink | undefined;
@@ -117,6 +118,7 @@ function LoginTerminal({ target, finished }: { target: Target; finished: () => v
     void read();
     return () => {
       closed = true;
+      stopRevealing();
       link = undefined;
       provider.dispose();
       clearTimeout(timer);
