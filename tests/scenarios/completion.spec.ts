@@ -1403,7 +1403,8 @@ test("a sidebar conflict can be sent to the original agent while drafting elsewh
   await expect(panel).toContainText("The branches have changed.");
   await shot(page, "sidebar-changed");
   await button(page, "Ask agent to resolve").click();
-  await expect(page.getByText("Agent asked to resolve conflicts")).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect(page.getByText("Agent asked to resolve conflicts")).toHaveCount(0);
   await shot(page, "sidebar-asked");
   await work(agents, "Do not push or switch branches.", checkout => {
     expect(checkout).toBe(folder);

@@ -74,10 +74,22 @@ test("a Codex command outside the sandbox warns, and only its exact repeat runs 
     const panel = octave.page.getByRole("dialog", { name: "Permission requested" });
     await expect(panel).toContainText(copy);
     await expect(panel).toContainText(warning);
+    await octave.page.emulateMedia({ reducedMotion: "no-preference" });
     await octave.screenshot("permission-outside-sidebar");
+    await panel.evaluate(element => {
+      element.addEventListener("transitionend", (event: { propertyName: string; elapsedTime: number }) => {
+        if (event.propertyName === "opacity" && !element.matches(":popover-open")) {
+          element.ownerDocument.body.dataset.permissionExit = JSON.stringify([event.elapsedTime, element.textContent]);
+        }
+      });
+    });
+    const content = await panel.textContent();
+    await panel.getByRole("button", { name: "Allow once" }).click();
+    await expect(octave.page.locator("body")).toHaveAttribute("data-permission-exit", JSON.stringify([0.12, content]));
+    await expect(panel).toBeHidden();
+    await octave.screenshot("sidebar-allowed");
     await octave.row("Octave", "Agent diagnostics").click();
   });
-  await answer(octave, "Allow once").click();
   expect(await once).toMatchObject({ decision: "accept" });
 
   await test.step("Allow for session is offered, and Allow once stays highlighted", async () => {
@@ -94,6 +106,23 @@ test("a Codex command outside the sandbox warns, and only its exact repeat runs 
     const other = codex.asks(turnId, "build", "/bin/zsh -lc 'pnpm build'");
     await answer(octave, "Deny").click();
     expect(await other).toMatchObject({ decision: "cancel" });
+  });
+
+  await test.step("deny a sidebar request with the keyboard", async () => {
+    await octave.openRow("OES", "Passenger types");
+    const other = codex.asks(turnId, "lint", "/bin/zsh -lc 'pnpm lint'");
+    const badge = octave.page.getByRole("button", { name: "Permission", exact: true });
+    await badge.focus();
+    await octave.page.keyboard.press("Enter");
+    const panel = octave.page.getByRole("dialog", { name: "Permission requested" });
+    await expect(panel.getByRole("button", { name: "Deny" })).toBeFocused();
+    await octave.screenshot("sidebar-deny");
+    await octave.page.keyboard.press("Enter");
+    await expect(panel).toBeHidden();
+    await expect(badge).toHaveCount(0);
+    await octave.screenshot("sidebar-denied");
+    expect(await other).toMatchObject({ decision: "cancel" });
+    await octave.row("Octave", "Agent diagnostics").click();
   });
   codex.says(turnId, "Copied.");
   codex.uses(turnId, 100);
