@@ -47,7 +47,7 @@ export function BriefRows({ parent, sessions, shown, onOpen, render }: Props) {
         onBlur={() => setFocused(undefined)}>
         {session ? render(session, badge, description) : (
           <button type="button" className="draft-brief" aria-description={description} aria-label={`Brief: ${title}, Not started`} aria-pressed={shown?.discussionId === discussionId && (id === undefined || shown.briefId === id)} title={`Open brief: ${title}${description ? " — " + description : ""}`} onClick={() => onOpen({ discussionId, briefId: id })}>
-            <Icon name="brief" small />
+            <Icon name={brief?.type === "experiment" ? "experiment" : "brief"} small />
             <span className="title">{title}</span>
             {badge}
             <small>Not started</small>

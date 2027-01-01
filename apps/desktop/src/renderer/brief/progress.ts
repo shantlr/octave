@@ -1,10 +1,11 @@
-import { documentText, emptyBrief, planRows, type BriefRevision, type Implementation } from "@octave/contracts";
+import { documentText, emptyBrief, planRows, type BriefRevision, type BriefType, type Implementation } from "@octave/contracts";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { inPaneOrder } from "./lanes.ts";
 
 export interface BriefProgress {
   /** Its place in the plan. A discussion with a single brief has no plan. */
   id?: string;
+  type?: BriefType | undefined;
   requires?: string[];
   sessionId?: string | undefined;
   title: string;
@@ -19,7 +20,9 @@ const stateOf = (run: Implementation | undefined) => !run ? "Draft" : run.comple
 /** Every brief of a discussion, in the order of the Briefs pane. */
 export function briefProgress({ discussions, briefs, briefWork, implementations }: Source, discussionId: string): BriefProgress[] {
   const saved = briefs[discussionId] ?? emptyBrief;
-  if (saved.plan) return inPaneOrder(planRows(saved.plan, discussionId, briefWork.revisions, implementations)).map(({ node, run }) => ({ id: node.id, requires: node.requires, sessionId: run?.discussionId, title: node.title, state: stateOf(run) }));
+  if (saved.plan) return inPaneOrder(planRows(saved.plan, discussionId, briefWork.revisions, implementations)).map(({ node, run }) => ({
+    id: node.id, type: node.type, requires: node.requires, sessionId: run?.discussionId, title: node.title, state: stateOf(run),
+  }));
 
   const revisions = briefWork.revisions.filter(revision => revision.discussionId === discussionId);
   const launched = revisions.flatMap(revision => {
