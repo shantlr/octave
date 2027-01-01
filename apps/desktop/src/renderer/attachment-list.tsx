@@ -3,7 +3,7 @@ import { Files } from "./file-preview.tsx";
 import { Download } from "./session-file.tsx";
 import { useContext, useEffect, useState } from "react";
 import { Icon } from "./controls.tsx";
-import { ImageDialog } from "./image-dialog.tsx";
+import { ImageDialog, type Strip } from "./image-dialog.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import "./attachment-list.css";
 
@@ -43,10 +43,20 @@ function thumbnailOf(file: Attachment) {
   return next;
 }
 
+/** Only one time each. Pasted lines can name a file twice. */
+const withoutRepeats = (files: Attachment[]) => files.filter(({ id }, index) => files.findIndex((file) => file.id === id) === index);
+
 /** Images as thumbnails, and other files as chips in a row below. Without `onRemove`, they were sent already. */
 export function AttachmentList({ files, disabled = false, onRemove }: { files: Attachment[]; disabled?: boolean; onRemove?: (index: number) => void }) {
-  // A name can promise an image that the file does not hold. Those move to the other files.
-  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  // A name can promise an image that the file does not hold. Those have `null` here, and move to the other files.
+  const [drawn, setDrawn] = useState<ReadonlyMap<string, string | null>>(new Map());
+  const thumbnailFor = (id: string) => drawn.get(id) ?? thumbnails.get(id);
+  // Their thumbnail is still there, and the file behind it is not.
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const [shownId, setShownId] = useState<string>();
+  const isImageFile = ({ id, name }: Attachment) => isImageName.test(name) && drawn.get(id) !== null;
+  const shown = files.find((file) => file.id === shownId && isImageFile(file));
+  useEffect(() => { if (!shown) setShownId(undefined); }, [shown]);
   if (files.length === 0) return null;
   const items = files.map((file, index) => ({
     file,
@@ -55,20 +65,38 @@ export function AttachmentList({ files, disabled = false, onRemove }: { files: A
     key: `${file.id}-${files.slice(0, index).filter(({ id }) => id === file.id).length}`,
     onRemove: onRemove && (() => onRemove(index)),
   }));
-  const isImage = ({ file }: { file: Attachment }) => isImageName.test(file.name) && !broken.has(file.id);
-  const images = items.filter(isImage);
-  const others = items.filter((item) => !isImage(item));
+  const images = items.filter(({ file }) => isImageFile(file));
+  const others = items.filter(({ file }) => !isImageFile(file));
+  const strip = shown && withoutRepeats(files).filter((file) => file === shown || (isImageFile(file) && thumbnailFor(file.id) !== undefined && !missing.has(file.id)));
   return (
     <div className="attachment-list">
       {images.length > 0 && (
         <div className="images" role="group" aria-label="Images">
-          {images.map(({ key, ...item }) => <AttachedImage key={key} {...item} onBroken={() => setBroken((current) => new Set(current).add(item.file.id))} />)}
+          {images.map(({ key, ...item }) => <AttachedImage key={key} {...item} thumbnail={thumbnailFor(item.file.id)} onDrawn={(thumbnail) => setDrawn((current) => new Map(current).set(item.file.id, thumbnail))} onOpen={() => setShownId(item.file.id)} />)}
         </div>
       )}
       {others.length > 0 && (
         <div className="files" role="group" aria-label="Files">
           {others.map(({ key, ...item }) => <AttachedFile key={key} {...item} />)}
         </div>
+      )}
+      {shown && strip && (
+        <AttachmentPreview
+          file={shown}
+          strip={{
+            label: "Images in this message",
+            images: strip.map(({ id, name }) => ({ name, thumbnail: thumbnailFor(id) })),
+            current: strip.indexOf(shown),
+            onShow: (index) => setShownId(strip[index]!.id),
+          }}
+          onMissing={(isMissing) => setMissing((current) => {
+            const next = new Set(current);
+            if (isMissing) next.add(shown.id);
+            else next.delete(shown.id);
+            return next;
+          })}
+          onClose={() => setShownId(undefined)}
+        />
       )}
     </div>
   );
@@ -88,16 +116,20 @@ function AttachedFile({ file: { id, name }, disabled, onRemove }: ItemProps) {
   return <button type="button" className="outline" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><span>{name}</span><Icon name="close" small /></button>;
 }
 
-function AttachedImage({ file, disabled, onRemove, onBroken }: ItemProps & { onBroken: () => void }) {
+interface ImageProps extends ItemProps {
+  thumbnail: string | undefined;
+  onDrawn: (thumbnail: string | null) => void;
+  onOpen: () => void;
+}
+
+function AttachedImage({ file, disabled, onRemove, thumbnail, onDrawn, onOpen }: ImageProps) {
   const { id, name } = file;
-  const [thumbnail, setThumbnail] = useState(() => thumbnails.get(id));
-  const [isOpen, setIsOpen] = useState(false);
   useEffect(() => {
     if (thumbnail !== undefined) return;
     let current = true;
     thumbnailOf(file).then(
-      (address) => { if (current) setThumbnail(address); },
-      () => { if (current) onBroken(); },
+      (address) => { if (current) onDrawn(address); },
+      () => { if (current) onDrawn(null); },
     );
     return () => { current = false; };
     // The same id always stands for the same stored file.
@@ -106,32 +138,44 @@ function AttachedImage({ file, disabled, onRemove, onBroken }: ItemProps & { onB
   const remove = `Remove ${name}`;
   return (
     <div className="attachment-image">
-      <button type="button" className="open" aria-label={`Preview ${name}`} title={name} aria-haspopup="dialog" onClick={() => setIsOpen(true)}>
+      <button type="button" className="open" aria-label={`Preview ${name}`} title={name} aria-haspopup="dialog" onClick={onOpen}>
         {thumbnail !== undefined && <img src={thumbnail} alt="" draggable={false} />}
       </button>
       {onRemove && <button type="button" className="remove" aria-label={remove} title={remove} disabled={disabled} onClick={onRemove}><Icon name="close" small /></button>}
-      {isOpen && <AttachmentPreview file={file} onClose={() => setIsOpen(false)} />}
     </div>
   );
 }
 
-function AttachmentPreview({ file, onClose }: { file: Attachment; onClose: () => void }) {
-  const [address, setAddress] = useState<string>();
-  const [status, setStatus] = useState("Loading image…");
+interface PreviewProps {
+  file: Attachment;
+  strip: Strip;
+  /** Whether the file could be read this time. */
+  onMissing: (isMissing: boolean) => void;
+  onClose: () => void;
+}
+
+function AttachmentPreview({ file, strip, onMissing, onClose }: PreviewProps) {
+  const [loaded, setLoaded] = useState<{ id: string; address: string | undefined }>();
+  // The last image is not this one.
+  const result = loaded?.id === file.id ? loaded : undefined;
   useEffect(() => {
     let current = true;
     load(file).then(
-      (loaded) => {
+      (address) => {
         if (!current) return;
-        setAddress(loaded);
-        setStatus("");
+        setLoaded({ id: file.id, address });
+        onMissing(false);
       },
-      () => { if (current) setStatus("This image could not be loaded."); },
+      () => {
+        if (!current) return;
+        setLoaded({ id: file.id, address: undefined });
+        onMissing(true);
+      },
     );
     return () => { current = false; };
   }, [file.id]);
   const files = useContext(Files);
-  return <ImageDialog name={file.name} address={address} status={status} onClose={onClose}>
+  return <ImageDialog name={file.name} address={result?.address} status={!result ? "Loading image…" : result.address === undefined ? "This image could not be loaded." : ""} strip={strip} onClose={onClose}>
     {files && <Download file={{ type: "attachment.load", attachmentId: file.id, name: file.name }} />}
   </ImageDialog>;
 }

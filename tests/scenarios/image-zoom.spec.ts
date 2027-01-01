@@ -73,6 +73,13 @@ test("the wheel, a pinch and a drag inspect a referenced image, and nothing else
     await octave.screenshot("image-zoom-1-fit");
   });
 
+  await test.step("a single image has nothing to move to", async () => {
+    await page.keyboard.press("ArrowRight");
+    await expect(preview(page).locator(".heading")).toHaveText("sheet.svg");
+    await expect(preview(page).getByRole("button")).toHaveCount(2);
+    await expect(preview(page).getByRole("img")).toHaveCount(1);
+  });
+
   await test.step("the wheel enlarges around the pointer", async () => {
     await page.mouse.move(at.x, at.y);
     const larger = (scale: number) => expect.poll(async () => (await sheetOn(page)).width / start.sheet.width).toBeCloseTo(scale, 1);

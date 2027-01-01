@@ -7,6 +7,7 @@ import { entryOf, useEntryOrder, useRequests } from "./selectors.ts";
 import { Check } from "./check.tsx";
 import type { useThreadScroll } from "./use-thread-scroll.ts";
 import { GeneratedImages, IsGrowing, useGeneratedImages } from "../file-preview.tsx";
+import { ImageGroup } from "../image-group.tsx";
 import { SandboxWarning } from "./sandbox-warning.tsx";
 import { isLive, type AgentDefault, type AgentSelection, type Decision, type PassageComment, type PermissionRequest, type Run, type RunOutage, type AgentStartError } from "@octave/contracts";
 import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
@@ -48,7 +49,7 @@ export function MessageThread({ discussionId: id, activity, thread, comments, ag
       {thread.older === null && afterRun(null)}
       {runs.map((run) => (
         <Fragment key={run.id}>
-          <article data-run={run.id}>
+          <ImageGroup><article data-run={run.id}>
             {entries.get(run.id)?.map((entry, _index, all) => (
               <Fragment key={entry.id}>
                 <EntryView entryId={entry.id} run={run} isLast={entry === all.findLast(({ role }) => role === "agent")} onHold={thread.hold} comments={commentsByEntry.get(entry.id)} agentName={describeAgent(catalog, run.effectiveAgent ?? run.agent)} backendName={backendName(run)} />
@@ -66,7 +67,7 @@ export function MessageThread({ discussionId: id, activity, thread, comments, ag
             {!isLive(run.status) && entries.get(run.id)?.some(({ role }) => role === "agent") && footer(run.id)}
             {run === runs.at(-1) && <PendingMessages steers={pending} isWaiting={live?.status === "waiting"} agentName={backendName(run)} />}
             <RunState run={run} hasWorked={!!entries.get(run.id)?.some(({ role }) => role === "agent") || !!run.activityCount} agentName={backendName(run)} isSettling={isSettling} text={run === runs.at(-1) ? entries.get(run.id)?.find(({ role }) => role === "user")?.prompt : undefined} agent={agent} coreStopped={coreStopped || blocked} />
-          </article>
+          </article></ImageGroup>
           {afterRun(run.id)}
         </Fragment>
       ))}

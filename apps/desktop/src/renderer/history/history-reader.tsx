@@ -4,6 +4,7 @@ import { explainFailure, explainPause } from "../agent-choice.tsx";
 import { Icon } from "../controls.tsx";
 import { FinishedThreads } from "../conversation/finished-threads.tsx";
 import { Files } from "../file-preview.tsx";
+import { ImageGroup } from "../image-group.tsx";
 import { scopeName } from "../implementation/words.ts";
 import { Markdown, OpenSession, Rendered } from "../markdown.tsx";
 import { paint, rangeBetween, readText } from "../passages.ts";
@@ -128,7 +129,7 @@ function Messages({ session, words, entryId }: Pick<ReaderProps, "session" | "wo
               <div className="markdown"><Rendered text={implementation.scope.markdown} /></div>
             </div>
           )}
-          {runs.map((run) => <Turn key={run.id} run={run} entries={byRun.get(run.id) ?? []} />)}
+          {runs.map((run) => <ImageGroup key={run.id}><Turn run={run} entries={byRun.get(run.id) ?? []} /></ImageGroup>)}
           {isLoaded && !runs.length && !problem && <p className="history-none">Nothing was written here.</p>}
         </div>
       </Files>

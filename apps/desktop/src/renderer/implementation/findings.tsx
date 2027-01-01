@@ -1,6 +1,7 @@
 import type { Entry, PassageComment } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useMemo, type RefObject } from "react";
 import { useCommenting } from "../comments.tsx";
+import { ImageGroup } from "../image-group.tsx";
 import { Markdown } from "../markdown.tsx";
 
 interface FindingsProps {
@@ -41,7 +42,7 @@ export function Findings({ entry, comments, page, message, coreStopped, wanted, 
   return (
     <div className="experiment-findings" onClick={commenting.onClick} onMouseMove={commenting.onMouseMove}>
       <small>Select text to comment</small>
-      <Markdown text={entry.text} entryId={entry.id} comments={own} />
+      <ImageGroup><Markdown text={entry.text} entryId={entry.id} comments={own} /></ImageGroup>
       {commenting.note}
     </div>
   );

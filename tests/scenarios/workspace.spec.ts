@@ -1026,6 +1026,31 @@ test("images in New Discussion open in a preview and leave one by one, and the d
     expect(await names()).toEqual(["wide.png", "tall.png", "shape.svg"]);
   }
 
+  await test.step("the preview moves between the images, in the order they were attached", async () => {
+    const name = preview.locator(".heading strong");
+    const count = preview.locator(".count");
+    await prompt.press("ArrowLeft");
+    const cursor = () => prompt.evaluate((field) => (field as unknown as { selectionStart: number }).selectionStart);
+    const before = await cursor();
+    await open("wide.png").click();
+    await expect(count).toHaveText("1 of 3");
+    expect(await preview.locator(".filmstrip button").evaluateAll((all) => all.map((one) => one.title))).toEqual(["wide.png", "tall.png", "shape.svg"]);
+    await page.keyboard.press("ArrowRight");
+    await expect(name).toHaveText("tall.png");
+    await expect(shown("tall.png")).toHaveJSProperty("naturalWidth", 150);
+    await shot("preview-strip");
+    await preview.getByRole("button", { name: "Show shape.svg" }).click();
+    await expect(shown("shape.svg")).toBeVisible();
+    await expect(count).toHaveText("3 of 3");
+    await page.keyboard.press("ArrowLeft");
+    await expect(name).toHaveText("tall.png");
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+    await expect(area).toBeVisible();
+    await expect(prompt).toHaveValue("Compare these layouts.");
+    expect(await cursor()).toBe(before);
+  });
+
   await test.step("with the keyboard, and nothing reaches the draft behind the preview", async () => {
     await prompt.focus();
     await open("wide.png").focus();
@@ -1078,6 +1103,10 @@ test("images in New Discussion open in a preview and leave one by one, and the d
   await shot("sent");
   await request.getByRole("button", { name: "Preview wide.png" }).click();
   await expect(shown("wide.png")).toHaveJSProperty("naturalWidth", 640);
+  await expect(preview.locator(".count")).toHaveText("1 of 2");
+  await page.keyboard.press("ArrowRight");
+  await expect(shown("shape.svg")).toBeVisible();
+  await expect(preview.getByRole("button", { name: "Download shape.svg" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(preview).toHaveCount(0);
 });
@@ -1097,6 +1126,9 @@ test("an image in the session composer opens in a preview, fits and is sent", as
   await expect(area.locator(".attachment-image img")).toHaveCount(2);
   await open("wide.png").click();
   await expect(preview.getByRole("img", { name: "wide.png" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(preview.getByRole("img", { name: "tall.png" })).toBeVisible();
+  await expect(preview.locator(".count")).toHaveText("2 of 2");
   await page.keyboard.press("ControlOrMeta+Enter");
   await page.keyboard.press("Escape");
   await expect(preview).toHaveCount(0);

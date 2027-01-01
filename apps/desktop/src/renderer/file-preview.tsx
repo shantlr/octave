@@ -5,8 +5,7 @@ import type { ImageTarget } from "./panes.ts";
 import { maxImageBytes, type ImageRequest, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PathTips, usePathTip } from "./files/path-tip.tsx";
-import { Download } from "./session-file.tsx";
-import { ImageDialog } from "./image-dialog.tsx";
+import { ImageGroup, ImageMembers, nameOf } from "./image-group.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
 
@@ -124,24 +123,37 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
   return content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback;
 }
 
-function Picture({ discussionId, entryId, path, image, fallback }: { discussionId: string; entryId: string | undefined; path: string; image: Image; fallback: ReactNode }) {
+interface PictureProps {
+  discussionId: string;
+  entryId: string | undefined;
+  path: string;
+  image: Image;
+  fallback: ReactNode;
+}
+
+/** Outside of a turn, such as in the file pane, the preview has only this picture. */
+function Picture(props: PictureProps) {
+  const isGrouped = useContext(ImageMembers) !== null;
+  return isGrouped ? <GroupedPicture {...props} /> : <ImageGroup><GroupedPicture {...props} /></ImageGroup>;
+}
+
+function GroupedPicture({ discussionId, entryId, path, image, fallback }: PictureProps) {
+  const members = useContext(ImageMembers)!;
+  const button = useRef<HTMLButtonElement>(null);
   const address = addressOf(image, path)!;
   const [broken, setBroken] = useState<Image>();
-  const [open, setOpen] = useState(false);
-  const name = path.split("/").at(-1)!;
+  const [drawn, setDrawn] = useState<Image>();
+  const name = nameOf(path);
   const tip = usePathTip(path);
+  const member = useMemo(() => ({ path, address, file: { type: "review.preview" as const, discussionId, path, ...(entryId && { entryId }) } }), [path, address, discussionId, entryId]);
+  // Only once it was drawn, because a damaged file also arrives as an image.
+  const isDrawn = drawn === image;
+  useEffect(() => (isDrawn ? members.join(button.current!, member) : undefined), [members, member, isDrawn]);
   if (broken === image) return fallback;
   return (
-    <>
-      <button className="file-thumbnail" {...tip} onClick={() => setOpen(true)} aria-label={`Enlarge ${name}`}>
-        <img src={address} alt={name} onError={() => setBroken(image)} />
-      </button>
-      {open && (
-        <ImageDialog name={name} address={address} status="" onClose={() => setOpen(false)}>
-          <Download file={{ type: "review.preview", discussionId, path, ...(entryId && { entryId }) }} />
-        </ImageDialog>
-      )}
-    </>
+    <button ref={button} className="file-thumbnail" {...tip} onClick={() => members.open(member)} aria-label={`Enlarge ${name}`}>
+      <img src={address} alt={name} onLoad={() => setDrawn(image)} onError={() => setBroken(image)} />
+    </button>
   );
 }
 

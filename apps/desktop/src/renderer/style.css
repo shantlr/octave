@@ -700,7 +700,26 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .file-picture > .picture { width: min(90vw, 1600px); height: min(80vh, calc(100vh - 112px)); overflow: hidden; background: var(--side); cursor: zoom-in; touch-action: none; user-select: none; }
 .file-picture > .picture[data-hand="open"] { cursor: grab; }
 .file-picture > .picture[data-hand="closed"] { cursor: grabbing; }
-.file-picture img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.file-picture > .picture img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.file-picture.with-strip { --thumb: 56px; overflow: hidden; }
+.file-picture.with-strip > .heading { gap: 12px; }
+/* A message about an image stands left of the buttons, so they stay under the pointer when it comes and goes. */
+.file-picture.with-strip > .heading > :is(button, .count) { order: 1; }
+.file-picture.with-strip > .heading > [role="status"]:not(.count, .download-status) { animation: late 300ms step-end backwards; }
+/* Reading the next image is mostly faster than a message about it. */
+@keyframes late { from { opacity: 0; } }
+.file-picture.with-strip > :is(.picture, .missing) { flex: 0 1 auto; width: min(90vw, 1600px); height: min(calc(88vh - var(--thumb) - 40px), calc(100vh - 152px - var(--thumb))); background: var(--side); }
+.file-picture .count { font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--sub); }
+.file-picture .step { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--sub); }
+.file-picture .step:hover:enabled { color: var(--accent); background: var(--selected); }
+.file-picture .step:disabled { opacity: 0.35; }
+/* As wide as the picture. A long row would widen the dialog. */
+.filmstrip { width: 0; min-width: 100%; display: flex; flex: none; gap: 10px; justify-content: safe center; padding: 12px 20px; overflow-x: auto; }
+.filmstrip button { flex: none; width: var(--thumb); height: var(--thumb); padding: 0; overflow: hidden; border-radius: 10px; background: var(--side); box-shadow: 0 0 0 1px var(--line); }
+.filmstrip button[aria-current="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.filmstrip button:focus-visible { outline-offset: 3px; }
+.filmstrip button[aria-current="true"]:focus-visible { outline-offset: 0; }
+.filmstrip img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .reference-pane { display: flex; flex-direction: column; background: var(--paper); }
 .reference-pane header { font-size: 13px; display: flex; align-items: center; gap: 8px; height: 60px; flex: none; padding: 0 14px; background: var(--side); border-bottom: 1px solid var(--line); }
 .reference-pane header .quiet { min-width: 22px; padding: 0 3px; width: 22px; color: inherit; }

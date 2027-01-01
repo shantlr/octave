@@ -61,6 +61,7 @@ const paths = {
   whole: "M6 2.25H4.25q-2 0-2 2V6M10 2.25h1.75q2 0 2 2V6M13.75 10v1.75q0 2-2 2H10M6 13.75H4.25q-2 0-2-2V10",
   arrow: "M2 8h12m-4-4 4 4-4 4",
   back: "M10 3 5 8l5 5",
+  next: "m6 3 5 5-5 5",
   /** `--chevron-down` and `--chevron-right` in style.css are these two, for arrows that only CSS draws. */
   down: "m4 6 4 4 4-4",
   disclosure: "M6 3.5 10.5 8 6 12.5",
