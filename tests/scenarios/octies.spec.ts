@@ -101,6 +101,57 @@ async function answer(app: Instance, send: () => Promise<void>, changes: Record<
   return lastDraftPrompt;
 }
 
+test("Octie templates retry a long discussion without duplicating a turn", async ({ lab }) => {
+  const seed = await lab.open("octies");
+  await seed.app.close();
+  const path = join(seed.launch.profile.root, "data", "octave.db");
+  const db = new DatabaseSync(path);
+  const source = "Only unresolved issues. " + "x".repeat(55000) + " Link reports. " + "y".repeat(55000);
+  try {
+    expect(db.prepare("UPDATE entries SET text=? WHERE discussion_id='discussion-oes-checkout' AND role='user'").run(source).changes).toBe(1);
+  } finally { db.close(); }
+  const app = await lab.open("octies");
+  const { page } = app;
+  await page.setViewportSize({ width: 1047, height: 600 });
+  const row = page.getByRole("region", { name: "Octave", exact: true }).locator(".session-row").filter({ hasText: "Passenger types" }).first();
+  await row.hover();
+  await row.locator(".session-more").click();
+  await page.getByRole("button", { name: "Create Octie template", exact: true }).click();
+  const input = page.getByLabel("Template message");
+  const request = "Review recent issues";
+  await input.fill(request);
+  const send = () => input.press("Meta+Enter");
+  // A draft response in place of notes must fail without applying changes.
+  await answer(app, send, { name: "Partial" });
+  await expect(page.getByRole("alert")).toContainText("try again");
+  await expect(input).toHaveValue(request);
+  await expect(page.getByLabel("Octie name", { exact: true })).toHaveValue("");
+  await page.screenshot({path:"test-reports/screenshots/octies-retry.png",animations:"disabled",scale:"css"});
+  let advance = send;
+  for (const notes of ["Only unresolved issues", "Link reports", "No more decisions"]) {
+    const prior = await app.controlAgent({ type: "set-next-draft", steps: [
+      { type: "text", text: JSON.stringify({ notes }) }, { type: "completed" },
+    ] });
+    await advance();
+    await expect.poll(async () => (await app.controlAgent({ type: "stats" })).lastDraftRun).not.toBe(prior.lastDraftRun);
+    const { lastDraftRun } = await app.controlAgent({ type: "stats" });
+    advance = async () => {
+      for (let i=0; i<2; i++) await app.controlAgent({ type:"deliver", runId:lastDraftRun! });
+    };
+  }
+  const prompt = await answer(app, advance, { name: "Scout", instructions: "Link unresolved issues." });
+  expect(prompt).toContain("Only unresolved issues");
+  expect(prompt).toContain("Link reports");
+  await expect(page.locator(".oct-user")).toHaveText([request]);
+  await page.getByRole("button", { name: "Save template" }).click();
+  await expect(page.locator(".oct-item")).toContainText("Unassigned");
+  await app.app.close();
+  const check = new DatabaseSync(path);
+  try {
+    expect(check.prepare("SELECT count(*) AS n FROM entries WHERE text=?").get(source)?.["n"]).toBe(1);
+  } finally { check.close(); }
+});
+
 test("Octie templates use isolated source context and independent project settings", async ({ lab }) => {
   const app = await lab.open("octies");
   const { page } = app;

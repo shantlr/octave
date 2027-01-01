@@ -72,15 +72,21 @@ export function decide(session: Session, item: Change, action: "accept" | "keep"
   return next;
 }
 
-export async function readSource(id: string, bridge: Pick<import("@octave/contracts").OctaveBridge, "getHistory">) {
+export async function readSource(id: string, bridge: Pick<import("@octave/contracts").OctaveBridge, "getHistory">,
+  cache = new Map<number | null, { text: string; older: number | null }>()) {
   let before: number | null = null;
   const pages:string[] = [];
   const seen = new Set<number>();
   do {
-    const response: import("@octave/contracts").HistoryResult = await bridge.getHistory(id, before);
-    if (response.status !== "loaded") throw new Error("Cannot read the source session");
-    pages.push(response.page.entries.map(e => e.role + ": " + e.text).join("\n"));
-    before = response.page.older;
+    let page = cache.get(before);
+    if (!page) {
+      const response: import("@octave/contracts").HistoryResult = await bridge.getHistory(id, before);
+      if (response.status !== "loaded") throw new Error("Cannot read the source session");
+      page = { text: response.page.entries.map(e => e.role + ": " + e.text).join("\n"), older: response.page.older };
+      cache.set(before, page);
+    }
+    pages.push(page.text);
+    before = page.older;
     if (before !== null) {
       if (seen.has(before)) throw new Error("Repeated history page");
       seen.add(before);

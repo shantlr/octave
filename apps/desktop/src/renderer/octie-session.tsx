@@ -2,7 +2,8 @@ import { OctiePicture } from "./octie-picture.tsx";
 import { Button } from "./ui/button.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { validSchedule, type Library, type OctieTemplate } from "@octave/contracts";
-import { applyReply, decide, fields, labels, readSource, start, type Field, type Session } from "./octie-draft.ts";
+import { applyReply, decide, fields, labels, start, type Field, type Session } from "./octie-draft.ts";
+import { ContextError, templateContext } from "./octie-context.ts";
 import { Model, ScheduleFields, Split } from "./octie-controls.tsx";
 import type { WorkspaceData } from "./workspace-state.ts";
 
@@ -33,12 +34,8 @@ function draftStore(key: string, initial: () => Session) {
     for (const listener of listeners) listener();
     if (!listeners.size && !snapshot.busy) stores.delete(key);
   }
-  let sourceSnapshot: { id:string; text:string } | undefined;
   const store = {
-    async source(id:string) {
-      if (sourceSnapshot?.id !== id) sourceSnapshot = {id,text:await readSource(id,window.octave)};
-      return sourceSnapshot.text;
-    },
+    ask: templateContext(snapshot.session.source),
     read: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -77,16 +74,13 @@ export function TemplateSession({ workspace, template, source, back, saved }: Pr
     setError("");
     const text = skip ? "Use the source session alone." : answer.trim();
     const question = { user: true, text: target ? labels[target] + " · " + text : text };
-    const previous = messages.map(m => [m.user ? "user" : "assistant", m.text]);
-    update({ input: "", target: "", messages: [...messages, question] });
     try {
-      const context = source ? await store.source(source) : "";
-      const prompt = JSON.stringify({ source: context, conversation: previous, draft, target, request: text });
-      const reply = await window.octave.askOctie(prompt, draft.model);
-      update(applyReply(store.read().session, session, reply));
-    } catch {
-      update({ messages, input: store.read().session.input || input, target });
-      setError("Couldn’t update the draft. Check the source and model, then try again.");
+      const reply = await store.ask(window.octave, session, draft.model, text);
+      const current = store.read().session;
+      update(applyReply({ ...current, input: "", target: "", messages: [...current.messages, question] }, session, reply));
+    } catch (error) {
+      if (!skip && answer !== input) update({ input: answer });
+      setError(error instanceof ContextError ? error.message : "The model couldn’t update the draft. Check the model and try again.");
     } finally { setBusy(null); }
   }
   async function save() {
@@ -104,7 +98,7 @@ export function TemplateSession({ workspace, template, source, back, saved }: Pr
     <div className="oct-heading"><h2>Octie template</h2><span>Draft</span><button aria-label="Hide draft" onClick={() => show(false)}>×</button></div>
     {fields.map(field => <div key={field}>
       <div className="oct-row"><label htmlFor={"oct-" + field}>{labels[field]}</label>
-        <button className="oct-link" onClick={() => { update({ target: field }); composer.current?.focus(); }}>Ask Octave</button>
+        <button className="oct-link" disabled={!!busy} onClick={() => { update({ target: field }); composer.current?.focus(); }}>Ask Octave</button>
       </div>
       {field === "name" || field === "role" ?
         <div className="oct-name">{field==="name" && <OctiePicture id={draft.id}/>}<input id={"oct-" + field} value={draft[field]} onChange={e => edit(field,e.target.value)}/></div> :
@@ -141,12 +135,12 @@ export function TemplateSession({ workspace, template, source, back, saved }: Pr
         </div>
         {error && <div role="alert">{error}</div>}
         <div className="oct-compose">
-          {target && <button onClick={() => update({ target: "" })}>{labels[target]} ×</button>}
+          {target && <button disabled={!!busy} onClick={() => update({ target: "" })}>{labels[target]} ×</button>}
           <textarea ref={composer} aria-label="Template message" value={input} placeholder={initial ? "What should this Octie focus on? (optional)" : "Describe a task…"}
             disabled={!!busy} onChange={e => update({ input: e.target.value })}
             onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void send(initial && !input.trim()); }}/>
           <div className="oct-row"><small>Template session</small>
-            {initial && <Button onClick={() => send(true)}>Skip</Button>}
+            {initial && <Button disabled={!!busy} onClick={() => send(true)}>Skip</Button>}
             <Button className="oct-primary" disabled={!!busy || !input.trim()} onClick={() => send()}>Send ⌘↵</Button>
           </div>
         </div>
