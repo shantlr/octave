@@ -27,6 +27,7 @@
   input { accent-color: #5945b6; }
   strong { font-size: clamp(18px, 3vw, 26px); letter-spacing: -1px; display: block; }
   b { font-weight: 600; }
+  em { font-style: normal; white-space: nowrap; }
   .stats { display: flex; gap: 4%; margin: 16px 0 24px; flex-wrap: wrap; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
   .stamp { margin: 18px 0 8px; gap: 4px; }
@@ -50,6 +51,7 @@
   .plot b { margin-bottom: 4px; color: #202139; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .detail { padding: 10px 12px; border-radius: 9px; background: #f6f7fc; font-size: 13px; margin-bottom: 8px; }
+  .detail b { display: inline-block; margin-right: 16px; }
   summary::-webkit-details-marker { display: none; }
   summary { display: block; cursor: pointer; padding: 12px 0; list-style: none; }
   summary b::before { content: '›'; margin-right: 8px; color: #63677f; }

@@ -87,6 +87,115 @@ test("usage dashboard keeps the selected interval while comparing and regrouping
   }
 });
 
+test("estimated costs are rounded the same way everywhere, and ranges stay in one piece", async ({ lab }) => {
+  const agents = await new StandInAgents().open();
+  try {
+    writeUsageProfile(lab.settings("amounts").profile, true, 3);
+    const octave = await lab.open("amounts", { agents: agents.access });
+    const { page } = octave;
+    // Exact prices on fixed days. The window keeps its own clock on Jan 1, 2027.
+    await octave.app.evaluate(({ ipcMain }) => {
+      const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+      const point = (discussionId: string, day: number | null, price: [number, number] | null, month = 11) => ({
+        discussionId, backendId: "codex", startedMs: day === null ? null : new Date(2026, month, day, 12).getTime(),
+        report: "complete", totalTokens: 1000, input: 900, output: 100, cacheRead: 0, cacheWrite: 0,
+        apiEquivalent: price ? { status: "complete", price: { lowUsd: price[0], highUsd: price[1] } } : { status: "unknown" },
+      });
+      const [work, talk, small] = ["discussion-ranked-3", "discussion-ranked-1", "discussion-ranked-2"] as const;
+      const points = [
+        point(work, 28, [322.98, 490.08]), point(talk, 28, [115.6487077, 175.4532595]),
+        point(work, 30, [1142.9866593, 1752.9680817]),
+        point(small, 27, [0.00123, 0.00234]), point(small, 26, [0, 0]), point(talk, 25, null),
+        point(talk, 28, [1000.126, 1400.5], 10), point(talk, null, [5, 5]),
+      ];
+      ipcMain.removeHandler("octave:command");
+      ipcMain.handle("octave:command", (event, input) => input.type === "usage.history" ? points : original(event, input));
+    });
+    await page.clock.setFixedTime(new Date(2027, 0, 1, 12));
+    const resize = (width: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setContentSize(size, 1000), width);
+    await resize(1340);
+    await page.getByRole("button", { name: "Usage", exact: true }).click();
+    await page.getByRole("button", { name: "Est. API cost" }).click();
+    await page.getByRole("combobox", { name: /Group by/ }).click();
+    await page.getByRole("option", { name: "Session type", exact: true }).click();
+
+    const view = page.locator(".usage-dashboard");
+    const chart = page.getByRole("region", { name: "Usage chart" });
+    const detail = view.locator(".detail");
+    const bar = (day: number) => view.locator(".plot button").nth(day - 3);
+    const shot = (name: string) => chart.screenshot({ path: `test-reports/screenshots/usage-amounts-${name}.png`, scale: "css", animations: "disabled" });
+    const day28 = "Dec 28, 2026 · $552.08$438.63 – $665.53 · Implementation $406.53 · Discussion $145.55 · Prior Nov 28, 2026 · $1,200.31 ($1,000.13 – $1,400.50) · Partial data";
+
+    await test.step("totals, period range and comparison", async () => {
+      await expect(view.locator(".coverage-note")).toContainText("$1,581.62 – $2,418.50 · 1 undated runs excluded.");
+      await expect(view.locator(".stats")).toContainText("$2,000.06");
+      await expect(view.locator(".stats")).toContainText("$66.67");
+      await expect(view.locator(".legend")).toContainText("$1,200.31 ($1,000.13 – $1,400.50)");
+    });
+    await test.step("a day with the mouse", async () => {
+      await bar(28).hover();
+      await expect(detail).toHaveText(day28);
+      await bar(28).click();
+      await page.mouse.move(5, 5);
+      await expect(bar(28)).toHaveAttribute("aria-pressed", "true");
+      await expect(detail).toHaveText(day28);
+      await shot("selected");
+    });
+    await test.step("small, zero and unavailable are three different things, with the arrow keys", async () => {
+      await bar(28).focus();
+      for (const text of ["Dec 27, 2026 · $0.0018$0.0012 – $0.0023 ·", "Dec 26, 2026 · $0$0 ·", "Dec 25, 2026 · —Price unavailable ·"]) {
+        await page.keyboard.press("ArrowLeft");
+        await expect(detail).toContainText(text);
+        await shot(`keyboard-${text.slice(4, 6)}`);
+      }
+      for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowRight");
+      await expect(bar(28)).toBeFocused();
+      await expect(detail).toHaveText(day28);
+    });
+    await test.step("session amounts", async () => {
+      const ranking = page.getByRole("region", { name: "Session ranking" });
+      await ranking.getByRole("button", { name: "Full range" }).click();
+      const first = ranking.locator("details").first();
+      await first.locator("summary").click();
+      await expect(first).toContainText("$1,854.51");
+      await expect(first).toContainText("$1,465.97 – $2,243.05 · Midpoint $1,854.51");
+      await expect(ranking).toContainText("$0.0018");
+      await ranking.screenshot({ path: "test-reports/screenshots/usage-amounts-sessions.png", scale: "css", animations: "disabled" });
+      await bar(28).click();
+    });
+    await test.step("narrow widths wrap between details", async () => {
+      await page.mouse.move(5, 5);
+      for (const width of [1340, 760, 360]) {
+        // The window stops at 760, so the page itself gets narrower than that.
+        await resize(Math.max(width, 760));
+        await view.evaluate((node, size) => { node.style.maxWidth = size < 760 ? `${size}px` : ""; }, width);
+        expect(await view.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+        const lines = await view.evaluate((node) => {
+          const document = node.ownerDocument;
+          const walker = document.createTreeWalker(node, 4);
+          const found: number[] = [];
+          for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+            for (const match of text.textContent!.matchAll(/\$[\d.,]+ – \$[\d.,]*\d/g)) {
+              const range = document.createRange();
+              range.setStart(text, match.index);
+              range.setEnd(text, match.index + match[0].length);
+              if (range.getClientRects().length) found.push(new Set([...range.getClientRects()].map(({ top }) => top)).size);
+            }
+          }
+          return found;
+        });
+        expect(lines.length).toBeGreaterThanOrEqual(4);
+        expect(new Set(lines)).toEqual(new Set([1]));
+        expect((await detail.locator("b").boundingBox())!.height).toBeLessThan(25);
+        await shot(`width-${width}`);
+      }
+    });
+    await octave.quit();
+  } finally {
+    await agents.close();
+  }
+});
+
 test("the usage row keeps equal space above and below in every state", async ({ lab }) => {
   const agents = await new StandInAgents().open();
   try {
