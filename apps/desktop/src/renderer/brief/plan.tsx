@@ -123,10 +123,13 @@ export function BriefPlan({ discussion, plan, control, disabled, onClose, onImpl
     </header>
     <div className="plan-body">
       <aside ref={rail} aria-label="Dependency lanes" style={{ width: width.current }}>
-        <h2>Briefs · {rows.length}</h2>
+        <div className="plan-rail-head">
+          <h2>Briefs · {rows.length}</h2>
+          {canPlan && <button type="button" className="plan-destination" disabled={busy || !!edit} aria-pressed={isPlanning} onClick={() => select(destinationPage)}><Icon name="branch"/><span>Plan destination</span></button>}
+        </div>
         {rows.map((item, index) => <div key={item.node.id}>
           {layout[index]!.independent && !layout[index-1]?.independent && <small>Independent</small>}
-          <button type="button" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { select(item.node.id); setProblem(undefined); }}>
+          <button type="button" className="plan-row" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { select(item.node.id); setProblem(undefined); }}>
             <svg aria-hidden="true">
               <svg viewBox="0 0 42 68" preserveAspectRatio="none">
                 {layout[index]!.paths.map((path, i) => <path key={i} d={path} />)}
@@ -172,10 +175,8 @@ export function BriefPlan({ discussion, plan, control, disabled, onClose, onImpl
       {feature && <FeatureMerge feature={feature} rows={rows} disabled={disabled}/>}
       {note && <small>{note}</small>}
       {!feature && <span className="push"/>}
-      {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} isWorking={destination.saving} workingText="Saving" onClick={() => destination.save()}>Save destination</SubmitButton> : <>
-        {canPlan && <button className="outline" disabled={busy} onClick={() => select(destinationPage)}>Plan destination</button>}
-        {!run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} isWorking={!!pending} onClick={approve}>Review handoff</SubmitButton>}
-      </>}
+      {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} isWorking={destination.saving} workingText="Saving" onClick={() => destination.save()}>Save destination</SubmitButton>
+        : !run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} isWorking={!!pending} onClick={approve}>Review handoff</SubmitButton>}
     </footer>}
   </div>;
 }

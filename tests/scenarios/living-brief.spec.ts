@@ -548,7 +548,8 @@ test("brief rows grow around their badges and keep dependency dots centered", as
   await toggle(octave).click();
   await paneSettled(octave.page);
   const rail = octave.page.getByRole("complementary", { name: "Dependency lanes" });
-  const rows = rail.getByRole("button");
+  const rows = rail.locator(".plan-row");
+  const destination = rail.getByRole("button", { name: "Plan destination", exact: true });
   const divider = octave.page.getByRole("separator", { name: "Resize dependency lanes" });
   // Guards against a fixed bug (507c05d2): the rows overflowed the lanes, and their marks lost their place and shape.
   const setWidth = async (width: number) => {
@@ -560,6 +561,13 @@ test("brief rows grow around their badges and keep dependency dots centered", as
     await octave.page.mouse.up();
     await expect.poll(async () => Math.abs((await rail.boundingBox())!.width - width)).toBeLessThanOrEqual(1);
     expect(await rail.evaluate(el => el.scrollWidth)).toBe(await rail.evaluate(el => el.clientWidth));
+    // The shortcut wraps below the count, and all of its label stays inside.
+    const [lanes, link, label] = [(await rail.boundingBox())!, (await destination.boundingBox())!, (await destination.locator("span").boundingBox())!];
+    expect(link.x).toBeGreaterThanOrEqual(lanes.x);
+    expect(link.x + link.width).toBeLessThanOrEqual(lanes.x + lanes.width);
+    expect(label.x + label.width).toBeLessThanOrEqual(link.x + link.width);
+    expect(await destination.locator("span").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await destination.click({ trial: true });
     for (const row of await rows.all()) {
       const bounds = (await row.boundingBox())!;
       const badge = (await row.locator("small").boundingBox())!;
@@ -569,6 +577,11 @@ test("brief rows grow around their badges and keep dependency dots centered", as
       expectNear(dot.y + dot.height / 2, bounds.y + bounds.height / 2);
     }
   };
+  // The lines between the briefs have their own color.
+  expect(await destination.evaluate(el => {
+    const style = (part: unknown) => (globalThis as any).getComputedStyle(part);
+    return style(el.querySelector("path")).stroke === style(el).color;
+  })).toBe(true);
   await setWidth(222);
   await expect(rows.first().locator("small")).toHaveText("Ready for Handoff");
   await rows.nth(1).hover();
@@ -583,6 +596,7 @@ test("brief rows grow around their badges and keep dependency dots centered", as
   await setWidth(270);
   await rows.first().click();
   await setWidth(120);
+  await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-narrowest.png" });
   await setWidth(270);
   await rail.screenshot({ scale: "css", path: "test-reports/screenshots/brief-wide.png" });
 });
@@ -624,6 +638,7 @@ test("dependency lanes keep the selected document beside the conversation and in
   await inPane(octave, "Edit").click();
   const local = await editor(octave).inputValue() + "\n- Restore the original suggestion.";
   await editor(octave).fill(local);
+  await expect(inPane(octave, "Plan destination")).toBeDisabled();
   expect(await remoteEdit(4)).toBe("accepted");
   await octave.screenshot("G1-editing");
   await editor(octave).press("ControlOrMeta+Enter");

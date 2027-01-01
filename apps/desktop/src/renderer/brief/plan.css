@@ -7,16 +7,23 @@
 .brief-plan > header :is(small, button) { flex: none; }
 .brief-plan > footer { min-height: 62px; flex-wrap: wrap; gap: 8px 10px; padding-block: 12px; border-top: 1px solid var(--line); }
 .brief-plan .push { margin-left: auto; }
-.brief-plan aside h2 { margin: 0 22px 12px; font-size: 10px; font-weight: 650; letter-spacing: 1px; line-height: 1.5; text-transform: uppercase; color: var(--sub); }
-.brief-plan aside button { position: relative; display: block; min-height: 68px; width: 100%; padding: 8px 13px 8px 50px; text-align: left; font: 550 12px/18px system-ui; overflow-wrap: anywhere; background: transparent; border: 0; border-radius: 0; color: var(--ink); }
-.brief-plan aside button[aria-pressed=false]:hover { background: #eaeef5; }
-.brief-plan aside button[aria-pressed=true] { background: #e5e4fb; color: #503ba9; }
+.brief-plan .plan-rail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; margin: 0 10px 12px; container-type: inline-size; }
+.brief-plan .plan-destination { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px 9px; font: 600 12px/16px system-ui; text-align: left; color: #5945ba; }
+.brief-plan .plan-destination > span { min-width: 0; }
+.brief-plan .plan-destination > svg { flex: none; }
+.brief-plan .plan-destination:is([aria-pressed=true], :hover:enabled) { background: #e8e6fa; }
+/* The longest word still fits in the narrowest sidebar. */
+@container (max-width: 110px) { .brief-plan .plan-destination { gap: 4px; padding-inline: 4px; } }
+.brief-plan aside h2 { margin: 0 0 0 12px; font-size: 10px; font-weight: 650; letter-spacing: 1px; line-height: 1.5; text-transform: uppercase; color: var(--sub); }
+.brief-plan .plan-row { position: relative; display: block; min-height: 68px; width: 100%; padding: 8px 13px 8px 50px; text-align: left; font: 550 12px/18px system-ui; overflow-wrap: anywhere; background: transparent; border: 0; border-radius: 0; color: var(--ink); }
+.brief-plan .plan-row[aria-pressed=false]:hover { background: #eaeef5; }
+.brief-plan .plan-row[aria-pressed=true] { background: #e5e4fb; color: #503ba9; }
 .brief-plan aside button:focus-visible { outline: 2px solid #5945ba; outline-offset: -2px; }
-.brief-plan aside button > svg { position: absolute; left: 9px; top: 0; height: 100%; width: 42px; }
+.brief-plan .plan-row > svg { position: absolute; left: 9px; top: 0; height: 100%; width: 42px; }
 .brief-plan aside svg { overflow: visible; }
-.brief-plan aside path { fill: none; stroke: #a29bc9; stroke-width: 1.8; stroke-linecap: square; vector-effect: non-scaling-stroke; }
+.brief-plan .plan-row path { fill: none; stroke: #a29bc9; stroke-width: 1.8; stroke-linecap: square; vector-effect: non-scaling-stroke; }
 .brief-plan small { font-size: 11px; color: var(--sub); font-weight: 500; }
-.brief-plan aside button small { display: block; width: fit-content; background: #e8eaf3; color: #636981; padding: 1px 8px; border-radius: 18px; margin-top: 3px; line-height: 1.5; }
+.brief-plan .plan-row small { display: block; width: fit-content; background: #e8eaf3; color: #636981; padding: 1px 8px; border-radius: 18px; margin-top: 3px; line-height: 1.5; }
 .brief-plan aside div > small { display: block; border-top: 1px solid var(--line); padding: 12px 16px 0; }
 .brief-plan .plan-divider { position: relative; inset: auto; width: 10px; margin: 0 -5px; flex: none; cursor: col-resize; }
 .brief-plan h1 { font-size: 23px; line-height: 1.35; letter-spacing: -.5px; margin: 6px 0 12px; }
