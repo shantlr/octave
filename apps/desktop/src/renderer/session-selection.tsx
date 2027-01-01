@@ -23,7 +23,7 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [confirmation, setConfirmation] = useState<{ key: number; selected: ReadonlySet<string>; isLeaving: boolean }>();
-  // A linked session can have several rows. Anchor the range to the actual row.
+  // A session can have several rows. Anchor the range to the actual row, in the list where it started.
   const anchor = useRef<HTMLButtonElement | null>(null);
   const picked = openSessions.filter(session => selected.has(session.id));
   if (picked.length !== selected.size) setSelected(new Set(picked.map(session => session.id)));
@@ -53,7 +53,7 @@ export function useSessionSelection(openSessions: Discussion[], parents: Parents
       setNotice("");
       const previous = toggle ? selected : new Set<string>();
       if (event.shiftKey) {
-        const rows = Array.from(row.closest("nav")!.querySelectorAll<HTMLButtonElement>(".discussion:not([inert] *)"));
+        const rows = Array.from(row.closest(".recent-list, .projects")!.querySelectorAll<HTMLButtonElement>(".discussion:not([inert] *)"));
         const start = anchor.current ? rows.indexOf(anchor.current) : -1;
         const end = rows.indexOf(row);
         if (start >= 0) {

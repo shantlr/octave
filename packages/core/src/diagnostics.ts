@@ -42,6 +42,7 @@ export type DiagnosticName =
   | "startup.failed"
   | "startup.background-failed"
   | "recovery.failed"
+  | "recent-sessions.failed"
   | "recovery.unattached"
   | "recovery.settled"
   | "core.ready"

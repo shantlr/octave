@@ -424,6 +424,9 @@ test("nothing moves when a reply ends or the pointer passes over it", async ({ l
   const { page } = octave;
   // Without room for all of it, the thread has to move once the request folds up.
   await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(1280, 900));
+  // A session that the person wrote to keeps its shortcut when its question goes.
+  await page.evaluate((id) => (globalThis as unknown as { octave: OctaveBridge }).octave.saveDraft(id, "Later"), fixtureIds.checkout);
+  await expect(page.locator(".recent-list .discussion")).toHaveCount(1);
   await octave.deliver(6);
   await expect(octave.permission).toBeVisible();
   await expect.poll(() => page.getByTestId("thread").evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
@@ -1543,9 +1546,9 @@ test("a session on a runner shows it in the sidebar", async ({ lab }) => {
   await test.step("working, idle and merged sessions on a runner have it, and nothing on this Mac does", async () => {
     for (const [title, runner] of Object.entries(own)) await expect(sign(title)).toHaveAccessibleName(`Runs on ${runner}`);
     for (const title of ["Faster startup", "Review pane flicker", "Measure the first paint", "Keyboard shortcuts"]) await expect(sign(title)).toHaveCount(0);
-    await expect(page.locator(".runner-sign")).toHaveCount(Object.keys(own).length);
+    await expect(page.locator(".projects .runner-sign")).toHaveCount(Object.keys(own).length);
     await expect(row("Choose a disk for new sessions").locator('[data-status="Merged"]')).toBeVisible();
-    await expect(page.locator(".runner-name:visible")).toHaveCount(0);
+    await expect(page.locator(".projects .runner-name:visible")).toHaveCount(0);
     await row("Keyboard shortcuts").click();
     await away();
     await shot("open");
@@ -1559,7 +1562,7 @@ test("a session on a runner shows it in the sidebar", async ({ lab }) => {
     await sign("Image pipeline").hover();
     await expectBelow("Image pipeline");
     await expect(name("Image pipeline")).toHaveText("Runs on hetzner-falkenstein-02");
-    await expect(page.locator(".runner-name:visible")).toHaveCount(1);
+    await expect(page.locator(".projects .runner-name:visible")).toHaveCount(1);
     await shot("hover");
   });
 

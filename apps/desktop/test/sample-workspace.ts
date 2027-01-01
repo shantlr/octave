@@ -22,6 +22,7 @@ export const workspace: WorkspaceSnapshot = {
   briefWork: { updates: [], drafts: [], revisions: [] },
   ideas: { notes: [], links: [], suggestions: [], paneWidth: 360 },
   designs: { directions: [], revisions: [], approvals: [], paneWidth: 620 },
+  recentSessions: [],
   sidebarWidth: 246,
   commitDetailsWidth: null,
   filePaneWidths: { pane: null, tree: 200 },

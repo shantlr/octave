@@ -259,6 +259,9 @@ export interface RunnerProbe {
   claude: boolean;
 }
 
+/** The sidebar repeats at most this many sessions above the projects. */
+export const recentSessionLimit = 8;
+
 export interface WorkspaceSnapshot {
   runners?: RunnerMachine[];
   runnerPreferences?: RunnerPreference[];
@@ -301,6 +304,8 @@ export interface WorkspaceSnapshot {
   /** Without a chosen width, the pane depends on the window. */
   filePaneWidths: { pane: number | null; tree: number };
   sidebarOrders?: Record<string, string[]>;
+  /** The open sessions that the person wrote to last, in the order of their rows. A thread counts for its discussion. */
+  recentSessions: string[];
   catalog: AgentCatalog;
   defaultAgent: AgentDefault;
   /** Kept at the top of every model picker, oldest first. Also those that no agent offers at the moment. */
@@ -325,6 +330,7 @@ export type WorkspaceChange =
   | { type: "project.changed"; project: Project }
   /** Every project, in the order that was saved. */
   | { type: "projects.ordered"; projectIds: string[] }
+  | { type: "recent-sessions.changed"; discussionIds: string[] }
   | { type: "discussion.changed"; discussion: Discussion; placement?: "first" | "last" }
   | { type: "decision.changed"; decision: DecisionRecord }
   | { type: "comment.changed"; comment: PassageComment }

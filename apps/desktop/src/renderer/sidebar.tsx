@@ -1,15 +1,14 @@
 import { ClosedRows, useClosedRows } from "./closed-rows.tsx";
-import { TerminalSign } from "./terminal/terminal-sign.tsx";
-import { RunnerSign } from "./runner-sign.tsx";
 import { QuickAction } from "./quick-action.tsx";
-import { isReplying, sessionStatus } from "./session-status.ts";
+import { RecentSessions } from "./recent-sessions.tsx";
+import { SessionLabel } from "./session-label.tsx";
+import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import { useShallow } from "zustand/react/shallow";
 import { useSessionSelection } from "./session-selection.tsx";
-import { Elapsed } from "./conversation/check.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import { sidebarWidths, type Discussion, type InstanceSummary, type UpdateState } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { UpdateNotice } from "./updates/update-notice.tsx";
 import { SubscriptionRow } from "./subscription-row.tsx";
 import { useSessionClose } from "./session-close.tsx";
@@ -23,7 +22,6 @@ import { DiscussionList } from "./discussion-list.tsx";
 import { ariaKeys, isMac, label, newDiscussion, openIdeasKey, settingsKey } from "./shortcuts.ts";
 import { OctaveLogo } from "./logo/octave-logo.tsx";
 import { Icon, Menu, Tile } from "./controls.tsx";
-import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { ResizeHandle } from "./resize-handle.tsx";
 import type { SettingsPage } from "./settings.tsx";
 
@@ -154,81 +152,86 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={ariaKeys(newDiscussion)} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <span><Icon name="plus" /> New discussion</span> <small aria-hidden="true">{shortcut}</small>
         </button>
-        <div className="projects-heading">
-          Projects
-          <button className="quiet" aria-label="New project" title="New project" aria-current={page === "new-project" ? "page" : undefined} disabled={coreStopped} onClick={onNewProject}>
-            <Icon name="plus" />
-          </button>
-        </div>
-        <div className="project-list" {...closed.events}>
-          <ClosedRows.Provider value={closed.row}>
-          <ProjectList onOrder={ids => void saveProjectOrder(ids)} onContextMenu={notes.openFromRow} onScroll={event => {
-            event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
-            notes.hide();
-          }} sections={projects.map((project) => ({ id: project.id, name: project.name, content: (
-              <>
-                <div className="project-heading">
-                  <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
-                    <Icon name="disclosure" small />
-                  </button>
-                  <button className="project-link" title={projects.length > 1 ? `Drag or press ${isMac ? "Option" : "Alt"} + ↑ / ↓ to move` : undefined} aria-keyshortcuts={projects.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined} aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
-                    <Tile {...project} />
-                    <span>{project.name}</span>
-                  </button>
-                  <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={page === "ideas" && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
-                    <Icon name="idea" />
-                  </button>
-                  <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />} onOpen={() => void lookForEditors()}>
-                    <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
-                      New discussion
-                    </button>
-                    <button disabled={coreStopped} onClick={() => onQuickFix(project.id)}>
-                      Quick fix…
-                    </button>
-                    <button onClick={() => onIdeas(project.id)}>Ideas</button>
-                    <button onClick={() => onProject(project.id, "History")}>History</button>
-                    <button onClick={() => onProject(project.id)}>
-                      Project settings
-                    </button>
-                    <OpenRepositoryItems repositories={workspace?.repositories.filter(({ projectId }) => projectId === project.id) ?? []} stopped={coreStopped} onOpen={folders.open} />
-                  </Menu>
-                </div>
-                {folders.problem?.target.type === "repository" && folders.problem.target.projectId === project.id && (
-                  <FolderProblem problem={folders.problem} opener={folders} onEditor={() => onSettings({ section: "projects" })} onProject={() => onProject(project.id)} />
-                )}
-                <div className="project-fold" inert={!!collapsedProjects[project.id]}>
-                  <DiscussionList
-                    actions={discussion => (
-                      <>
-                        <QuickAction session={discussion} stopped={coreStopped} />
-                        {close.actions(discussion, project.id, notes.menuItem(discussion))}
-                        {notes.preview(discussion)}
-                      </>
+        <div className="session-lists">
+          <RecentSessions open={discussions} parents={parents} projects={projects} selectedId={selectedId} sessionButton={selection.button} onSelect={onSelect} />
+          <div className="project-area">
+            <div className="projects-heading">
+              Projects
+              <button className="quiet" aria-label="New project" title="New project" aria-current={page === "new-project" ? "page" : undefined} disabled={coreStopped} onClick={onNewProject}>
+                <Icon name="plus" />
+              </button>
+            </div>
+            <div className="project-list" {...closed.events}>
+              <ClosedRows.Provider value={closed.row}>
+              <ProjectList onOrder={ids => void saveProjectOrder(ids)} onContextMenu={notes.openFromRow} onScroll={event => {
+                event.currentTarget.querySelector<HTMLElement>(".session-row :popover-open")?.hidePopover();
+                notes.hide();
+              }} sections={projects.map((project) => ({ id: project.id, name: project.name, content: (
+                  <>
+                    <div className="project-heading">
+                      <button className="project-toggle" aria-label={`Toggle ${project.name}`} aria-expanded={!collapsedProjects[project.id]} onClick={() => setCollapsedProjects(previous => ({ ...previous, [project.id]: !previous[project.id] }))}>
+                        <Icon name="disclosure" small />
+                      </button>
+                      <button className="project-link" title={projects.length > 1 ? `Drag or press ${isMac ? "Option" : "Alt"} + ↑ / ↓ to move` : undefined} aria-keyshortcuts={projects.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined} aria-current={page === "project" && projectId === project.id ? "page" : undefined} onClick={() => onProject(project.id)}>
+                        <Tile {...project} />
+                        <span>{project.name}</span>
+                      </button>
+                      <button className="quiet project-ideas" aria-label={`${project.name} ideas`} title={`${project.name} ideas`} aria-current={page === "ideas" && projectId === project.id ? "page" : undefined} onClick={() => onIdeas(project.id)}>
+                        <Icon name="idea" />
+                      </button>
+                      <Menu label={`${project.name} menu`} className="quiet" icon={<Icon name="more" />} onOpen={() => void lookForEditors()}>
+                        <button disabled={coreStopped} onClick={() => onNewDiscussion(project.id)}>
+                          New discussion
+                        </button>
+                        <button disabled={coreStopped} onClick={() => onQuickFix(project.id)}>
+                          Quick fix…
+                        </button>
+                        <button onClick={() => onIdeas(project.id)}>Ideas</button>
+                        <button onClick={() => onProject(project.id, "History")}>History</button>
+                        <button onClick={() => onProject(project.id)}>
+                          Project settings
+                        </button>
+                        <OpenRepositoryItems repositories={workspace?.repositories.filter(({ projectId }) => projectId === project.id) ?? []} stopped={coreStopped} onOpen={folders.open} />
+                      </Menu>
+                    </div>
+                    {folders.problem?.target.type === "repository" && folders.problem.target.projectId === project.id && (
+                      <FolderProblem problem={folders.problem} opener={folders} onEditor={() => onSettings({ section: "projects" })} onProject={() => onProject(project.id)} />
                     )}
-                    briefs={{ shown: shownBrief, onOpen: onBrief }}
-                    below={discussion => close.warning(discussion, project.id)}
-                    sessionButton={selection.button}
-                    isSelected={selection.has}
-                    parents={parents}
-                    order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
-                    onOrder={(ids) => saveOrder(project.id, ids)}
-                    selectedId={selectedId}
-                    onSelect={onSelect}
-                    discussions={[
-                      ...closed.visible.filter(({ homeProjectId }) => homeProjectId === project.id),
-                      ...closed.visible.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
-                    ]}
-                  >
-                    {(discussion, collapsed) => row(discussion, project.id, collapsed)}
-                  </DiscussionList>
-                </div>
-              </>
-            ) }))} />
-          </ClosedRows.Provider>
-          {selection.actions}
-          {orderFailed
-            ? <div role="alert" className="close-notice"><span>Could not save the order of the projects. The last saved order is back.</span><button aria-label="Dismiss" onClick={() => setOrderFailed(false)}><Icon name="close" /></button></div>
-            : selection.notice}
+                    <div className="project-fold" inert={!!collapsedProjects[project.id]}>
+                      <DiscussionList
+                        actions={discussion => (
+                          <>
+                            <QuickAction session={discussion} stopped={coreStopped} />
+                            {close.actions(discussion, project.id, notes.menuItem(discussion))}
+                            {notes.preview(discussion)}
+                          </>
+                        )}
+                        briefs={{ shown: shownBrief, onOpen: onBrief }}
+                        below={discussion => close.warning(discussion, project.id)}
+                        sessionButton={selection.button}
+                        isSelected={selection.has}
+                        parents={parents}
+                        order={orders[project.id] ?? workspace?.sidebarOrders?.[project.id]}
+                        onOrder={(ids) => saveOrder(project.id, ids)}
+                        selectedId={selectedId}
+                        onSelect={onSelect}
+                        discussions={[
+                          ...closed.visible.filter(({ homeProjectId }) => homeProjectId === project.id),
+                          ...closed.visible.filter(({ linkedProjectIds }) => linkedProjectIds.includes(project.id)),
+                        ]}
+                      >
+                        {(discussion, collapsed) => row(discussion, project.id, collapsed)}
+                      </DiscussionList>
+                    </div>
+                  </>
+                ) }))} />
+              </ClosedRows.Provider>
+              {selection.actions}
+              {orderFailed
+                ? <div role="alert" className="close-notice"><span>Could not save the order of the projects. The last saved order is back.</span><button aria-label="Dismiss" onClick={() => setOrderFailed(false)}><Icon name="close" /></button></div>
+                : selection.notice}
+            </div>
+          </div>
         </div>
         {instance.profileKind !== "personal" && (
           <footer className="instance">
@@ -251,74 +254,4 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
       <ResizeHandle className="divider" label="Resize sidebar" width={width} pane={nav} limits={sidebarWidths} side="left" save={(next) => window.octave.saveSidebarWidth(next)} />
     </>
   );
-}
-
-function ActivityRing({ status, selected }: { status: string | undefined; selected: boolean }) {
-  const previous = useRef(status);
-  const ring = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const changed = previous.current !== status;
-    previous.current = status;
-    if (!changed || selected || !ring.current || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const element = ring.current;
-    element.classList.add("ring");
-    return () => element.classList.remove("ring");
-  }, [status, selected]);
-
-  if (status !== "New" && status !== "Question" && status !== "Failed") return null;
-  return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
-}
-
-function SessionLabel({ discussion, home, linked, ring, selected, implementation, grouped, collapsed, below }: {
-  discussion: Discussion;
-  home: string | undefined;
-  linked: boolean;
-  ring: boolean;
-  selected: boolean;
-  implementation: boolean;
-  grouped: boolean;
-  collapsed: boolean | undefined;
-  /** The open implementations that a folded row speaks for. */
-  below: readonly Discussion[];
-}) {
-  const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
-  const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
-  const check = useWorkspaceStore(state => status === "Working" && sessionStatus(state).checks.get(discussion.id));
-  const ownAttention = status === "Question" || status === "New" || status === "Failed";
-  // Unfolded, each session shows its own reply. Folded, the summary includes it.
-  const showSummary = !!summary && !(collapsed === false && isReplying(status)) && (!ownAttention || (collapsed === true && summary === "Question"));
-  const label = showSummary && !check ? summary : status;
-  const count = useWorkspaceStore(useShallow(state => label === "Unfinished" ? sessionStatus(state).briefCounts.get(discussion.id) : undefined));
-  const merged = count && `${count.merged} of ${count.total} ${count.total === 1 ? "brief" : "briefs"} merged`;
-  const agentId = useWorkspaceStore(state => {
-    if (label !== "Working") return undefined;
-    const { agents, groupAgents } = sessionStatus(state);
-    return (showSummary && !check ? groupAgents : agents).get(discussion.id);
-  });
-  // The sessions below say the rest, but only the count tells how much is left.
-  const foldedStatus = collapsed === false && showSummary && !check && !count;
-  return (
-    <>
-      {ring && <ActivityRing status={status} selected={selected} />}
-      {implementation && <Icon name="implementation" small />}
-      {!implementation && collapsed === undefined && <span className="discussion-marker"><Icon name="discussion" small /></span>}
-      <span className="title" title={discussion.title}>{discussion.title}</span>
-      <TerminalSign discussionIds={[discussion.id, ...below.map(({ id }) => id)]} />
-      <RunnerSign discussion={discussion} below={below} />
-      {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
-        <small data-status={label} aria-hidden={foldedStatus} {...(merged && { role: "img", "aria-label": merged, title: merged })}>
-          {label === "Working" && <><Icon name="working" small /><span className="working-text">Working</span></>}
-          {agentId && <WorkingAgent id={agentId} />}
-          {label === "Merged" && <Icon name="check" small />}
-          {check ? <Elapsed check={check} /> : count ? `${count.merged}/${count.total}` : label !== "Working" && label}
-        </small>
-      )}
-    </>
-  );
-}
-
-function WorkingAgent({ id }: { id: string }) {
-  const name = useWorkspaceStore(state => state.workspace?.catalog.backends.find(backend => backend.id === id)?.name);
-  // The logo already gives assistive technology the name.
-  return name && hasLogo(id) && <><AgentLogo id={id} name={name} size={13} /><span className="agent-name" aria-hidden="true">{name}</span></>;
 }

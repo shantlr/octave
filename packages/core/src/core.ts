@@ -532,13 +532,13 @@ export class Core {
       case "draft.save":
         return this.#saveDraft(command.discussionId, command.text);
       case "message.submit":
-        return this.#submitInOrder(command);
+        return this.#noteInteraction(command.discussionId, this.#submitInOrder(command));
       case "message.steer":
-        return this.#steer(command);
+        return this.#noteInteraction(command.discussionId, this.#steer(command));
       case "steer.resolve":
         return this.#resolveSteer(command.steerId, command.choice);
       case "steer.resend":
-        return this.#resend(command.steerId, command.selection);
+        return this.#noteInteraction(this.#store.findSteer(command.steerId)?.discussionId, this.#resend(command.steerId, command.selection));
       case "run.cancel":
         return this.#links.cancel(command.runId);
       case "runner.prefer": {
@@ -579,7 +579,7 @@ export class Core {
         void this.refreshCatalog(command.force);
         return null;
       case "request.answer":
-        return this.#answer(command.runId, command.requestId, command.decision);
+        return this.#noteInteraction(this.#store.findRequest(command.requestId)?.discussionId, this.#answer(command.runId, command.requestId, command.decision));
       case "sidebar.order":
         this.#store.saveSidebarOrder(command.projectId, command.discussionIds);
         return null;
@@ -1121,8 +1121,28 @@ export class Core {
 
   #saveDraft(discussionId: string, text: string): SaveDraftResult {
     if (!this.#store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+    const isEdit = text.trim() !== "" && text !== this.#store.draft(discussionId);
     this.#store.saveDraft(discussionId, text);
-    return { status: "saved" };
+    return isEdit ? this.#noteInteraction(discussionId, { status: "saved" }) : { status: "saved" };
+  }
+
+  /** Only for what the person did by hand, so the messages of agents and of Octave do not count. Nothing that was already accepted fails because of it. */
+  #noteInteraction<Result extends { status: string }>(discussionId: string | undefined, result: Result) {
+    if (discussionId === undefined || result.status === "rejected") return result;
+    try {
+      this.#change(() => {
+        const id = this.#store.findDiscussion(discussionId)?.focus?.mainId ?? discussionId;
+        return this.#store.recent.interacted(id) ? this.#settleRecent() : [];
+      });
+    } catch {
+      this.#options.record("recent-sessions.failed", { discussionId });
+    }
+    return result;
+  }
+
+  #settleRecent(): WorkspaceChange[] {
+    const discussionIds = this.#store.recent.settle();
+    return discussionIds ? [{ type: "recent-sessions.changed", discussionIds }] : [];
   }
 
   #handlePrompt(command: PromptCommand): PromptResults[PromptCommand["type"]] {
@@ -1139,6 +1159,7 @@ export class Core {
       store.saveDraft(command.discussionId, command.text);
       store.clearSubmittedPrompt(command);
     });
+    if (command.type === "prompt.move" && command.text.trim() !== "") this.#noteInteraction(command.discussionId, { status: "saved" });
     return { status: "saved" };
   }
 
@@ -2038,6 +2059,8 @@ export class Core {
       this.#memory.observe(changes);
       const more = this.#lifecycle.observe(changes);
       more.push(...this.#turns.observe(changes));
+      // Closing and reopening change who is among the recent ones, whoever did it.
+      if (changes.some(({ type }) => type === "discussion.changed")) more.push(...this.#settleRecent());
       return [...changes, ...more, ...this.#ideas.observe(changes), ...this.#store.memory.takeChanges()];
     };
     for (const change of this.#store.transaction(save)) this.#options.onEvent({ ...change, sequence: ++this.#sequence });

@@ -1,0 +1,85 @@
+import type { Discussion } from "@octave/contracts";
+import { useLayoutEffect, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { AgentLogo, hasLogo } from "./agent-logo.tsx";
+import { Icon } from "./controls.tsx";
+import { Elapsed } from "./conversation/check.tsx";
+import { RunnerSign } from "./runner-sign.tsx";
+import { isReplying, sessionStatus } from "./session-status.ts";
+import { TerminalSign } from "./terminal/terminal-sign.tsx";
+import { useWorkspaceStore } from "./workspace.ts";
+
+function ActivityRing({ status, selected }: { status: string | undefined; selected: boolean }) {
+  const previous = useRef(status);
+  const ring = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const changed = previous.current !== status;
+    previous.current = status;
+    if (!changed || selected || !ring.current || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const element = ring.current;
+    element.classList.add("ring");
+    return () => element.classList.remove("ring");
+  }, [status, selected]);
+
+  if (status !== "New" && status !== "Question" && status !== "Failed") return null;
+  return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
+}
+
+export function SessionLabel({ discussion, project, home, linked = false, ring = false, selected, implementation, grouped, collapsed, below = [] }: {
+  discussion: Discussion;
+  /** Below the title, in a list that several projects share. */
+  project?: string | undefined;
+  home?: string | undefined;
+  linked?: boolean;
+  ring?: boolean;
+  selected: boolean;
+  implementation: boolean;
+  grouped: boolean;
+  collapsed?: boolean | undefined;
+  /** The open implementations that a folded row speaks for. */
+  below?: readonly Discussion[];
+}) {
+  const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
+  const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
+  const check = useWorkspaceStore(state => status === "Working" && sessionStatus(state).checks.get(discussion.id));
+  const ownAttention = status === "Question" || status === "New" || status === "Failed";
+  // Unfolded, each session shows its own reply. Folded, the summary includes it.
+  const showSummary = !!summary && !(collapsed === false && isReplying(status)) && (!ownAttention || (collapsed === true && summary === "Question"));
+  const label = showSummary && !check ? summary : status;
+  const count = useWorkspaceStore(useShallow(state => label === "Unfinished" ? sessionStatus(state).briefCounts.get(discussion.id) : undefined));
+  const merged = count && `${count.merged} of ${count.total} ${count.total === 1 ? "brief" : "briefs"} merged`;
+  const agentId = useWorkspaceStore(state => {
+    if (label !== "Working") return undefined;
+    const { agents, groupAgents } = sessionStatus(state);
+    return (showSummary && !check ? groupAgents : agents).get(discussion.id);
+  });
+  // The sessions below say the rest, but only the count tells how much is left.
+  const foldedStatus = collapsed === false && showSummary && !check && !count;
+  return (
+    <>
+      {ring && <ActivityRing status={status} selected={selected} />}
+      {implementation && <Icon name="implementation" small />}
+      {/* In a project, an arrow takes its place. */}
+      {!implementation && (collapsed === undefined || project !== undefined) && <span className="discussion-marker"><Icon name="discussion" small /></span>}
+      {project === undefined
+        ? <span className="title" title={discussion.title}>{discussion.title}</span>
+        : <span className="title" title={`${discussion.title} — ${project}`}><span>{discussion.title}</span><span className="project-name">{project}</span></span>}
+      <TerminalSign discussionIds={[discussion.id, ...below.map(({ id }) => id)]} />
+      <RunnerSign discussion={discussion} below={below} />
+      {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
+        <small data-status={label} aria-hidden={foldedStatus} {...(merged && { role: "img", "aria-label": merged, title: merged })}>
+          {label === "Working" && <><Icon name="working" small /><span className="working-text">Working</span></>}
+          {agentId && <WorkingAgent id={agentId} />}
+          {label === "Merged" && <Icon name="check" small />}
+          {check ? <Elapsed check={check} /> : count ? `${count.merged}/${count.total}` : label !== "Working" && label}
+        </small>
+      )}
+    </>
+  );
+}
+
+function WorkingAgent({ id }: { id: string }) {
+  const name = useWorkspaceStore(state => state.workspace?.catalog.backends.find(backend => backend.id === id)?.name);
+  // The logo already gives assistive technology the name.
+  return name && hasLogo(id) && <><AgentLogo id={id} name={name} size={13} /><span className="agent-name" aria-hidden="true">{name}</span></>;
+}

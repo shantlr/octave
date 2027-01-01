@@ -882,7 +882,7 @@ test("background check stays visible through idle, interruption and retry", asyn
   const row = page.locator(".check").first();
   await expect(row.locator("summary")).toContainText("pnpm test");
   await expect(row.locator("pre")).toBeHidden();
-  const working = page.locator('.discussion[aria-current="true"] [data-status="Working"]');
+  const working = page.locator('.projects .discussion[aria-current="true"] [data-status="Working"]');
   await expect(working).toContainText("0:01");
   await expect(working.locator("svg")).toBeVisible();
   await expect(working.getByRole("img", { name: "Claude Code" })).toBeVisible();

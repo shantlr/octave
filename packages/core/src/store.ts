@@ -9,6 +9,7 @@ import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
 import { isStorageFailure, StartupError } from "./errors.ts";
+import { RecentSessionStore } from "./recent-sessions.ts";
 import { readCatalog, readQuota, readSidebarOrder } from "./stored.ts";
 import { IdeaStore } from "./ideas/store.ts";
 import { CleanupStore } from "./cleanup/store.ts";
@@ -96,6 +97,7 @@ export class Store {
   readonly #database: DatabaseSync;
   readonly images: TranscriptImages;
   readonly launches: DiscussionLaunches;
+  readonly recent: RecentSessionStore;
   readonly briefs: BriefStore;
   readonly ideas: IdeaStore;
   readonly designs: DesignStore;
@@ -137,6 +139,7 @@ export class Store {
     }
     this.images = new TranscriptImages(this.#database, path);
     this.launches = new DiscussionLaunches(this.#database);
+    this.recent = new RecentSessionStore(this.#database);
     this.briefs = new BriefStore(this.#database);
     this.ideas = new IdeaStore(this.#database);
     this.designs = new DesignStore(this.#database);
@@ -974,6 +977,7 @@ export class Store {
       designs: this.designs.snapshot(),
       // Without a usable one, a project shows its discussions as if nobody had moved them.
       ...(orders.length && { sidebarOrders: Object.fromEntries(orders.flatMap(({ id, sidebar_order }) => { const order = readSidebarOrder(sidebar_order); return order ? [[id, order]] : []; })) }),
+      recentSessions: this.recent.list(),
       sidebarWidth: settings?.sidebarWidth ?? sidebarWidths.initial,
       commitDetailsWidth: commits?.width ?? null,
       filePaneWidths: this.#filePaneWidths(),

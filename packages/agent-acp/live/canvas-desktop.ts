@@ -354,7 +354,7 @@ async function run(who: string, selection: AgentSelection) {
   await app!.close();
   await open();
   check("after a restart, all of it is the same", JSON.stringify(await designs()) === JSON.stringify({ directions, revisions, approvals }));
-  await page.locator(".sidebar").getByRole("button", { name: title }).click();
+  await page.locator(".sidebar").getByRole("button", { name: title }).first().click();
   await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
   check("and the map shows it", JSON.stringify(await pictures()) === JSON.stringify(last));
 }
