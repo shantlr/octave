@@ -201,16 +201,18 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
    The lines of the rows join, and the last one ends in its branch. */
 .sessions li { position: relative; }
 .sessions > ul:has([data-tree]) { container-type: inline-size; }
+.sessions [data-tree] > .draft-brief small { font-size: 11px; }
 @container (width < 255px) {
-  .sessions [data-tree] > .draft-brief { padding-bottom: 13px; }
-  .sessions [data-tree] > .draft-brief small { position: absolute; left: calc(var(--indent) + 20px); bottom: 2px; font-size: 10px; }
-  .sessions [data-tree] > .draft-brief > svg { translate: 0 6.5px; }
+  .sessions [data-tree]:is([data-deep], :has(.more-required)) > .draft-brief { padding-bottom: 13px; }
+  .sessions [data-tree]:is([data-deep], :has(.more-required)) > .draft-brief small { position: absolute; left: calc(var(--indent) + 20px); bottom: 2px; font-size: 10px; }
+  .sessions [data-tree]:is([data-deep], :has(.more-required)) > .draft-brief > svg { translate: 0 6.5px; }
 }
 .sessions [data-tree]:not(:hover, :focus-within, :has(:popover-open)) > .discussion { padding-right: 8px; }
 .sessions [data-tree] > .draft-brief:focus-visible { outline: 2px solid #7163ca; outline-offset: 0; }
 .sessions [data-tree] small[data-status="Working"] { color: #5954bb; }
 .sessions [data-tree] > :is(.discussion, .draft-brief) { padding-left: var(--indent); gap: 6px; font-weight: 500; }
 .sessions [data-tree] > :is(.discussion, .draft-brief)::before { left: var(--rail); top: 0; width: max(2px, var(--indent) - var(--rail) - 2px); height: 18px; border-width: 0 0 1.5px 1.5px; border-color: #aaaed0; border-bottom-left-radius: 10px; }
+.sessions [data-straight] > :is(.discussion, .draft-brief)::before { left: calc(var(--indent) + 6.25px); height: 10.5px; border: 0; border-radius: 0; background: #aaaed0; width: 1.5px; }
 .sessions [data-detached] > :is(.discussion, .draft-brief)::before { display: none; }
 .tree-return { position: absolute; left: calc(var(--indent) - 15px); top: 8px; color: var(--sub); pointer-events: none; }
 .tree-line { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #aaaed0; pointer-events: none; }

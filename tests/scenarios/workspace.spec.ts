@@ -1862,6 +1862,33 @@ test("sidebar shows a dependency chain before the first launch", async ({ lab })
   expect(offsets[2]).toBeGreaterThan(offsets[1]!);
 });
 
+for (const shape of ["chain", "fork"]) {
+  test(`sidebar dependencies align the ${shape} at both widths`, async ({ lab }) => {
+    const { page, row } = await openFamilies(lab, [{ title: "Report templates", children: [
+      { title: "Prepare templates", merged: true, briefId: "base" },
+      { title: "Choose a template", running: true, briefId: "choose" },
+    ] }]);
+    const item = (id: string, title: string, ...requires: string[]) => ({ id, title, document: title, requires, mockups: [] });
+    const outcomes = [item("base", "Prepare templates"), item("choose", "Choose a template", "base"), item("save", "Save the selection", "choose")];
+    if (shape === "fork") outcomes.push(item("default", "Use the default", "base"));
+    const saved = await page.evaluate(async brief => (globalThis as unknown as { octave: OctaveBridge }).octave.saveBrief("parent-0", brief), { ...emptyBrief, plan: { branch: "main", outcomes } });
+    expect(saved.status).toBe("accepted");
+    const rows = page.locator(".sessions [data-tree]");
+    for (const width of [315, sidebarWidths.min]) {
+      await page.evaluate(width => (globalThis as unknown as { octave: OctaveBridge }).octave.saveSidebarWidth(width), width);
+      await page.reload();
+      await expect(rows.locator(".title")).toHaveText(outcomes.map(item => item.title));
+      await row("Choose a template").click();
+      await page.mouse.move(0, 0);
+      const positions = await rows.locator(".title").evaluateAll(items => items.map(item => item.getBoundingClientRect().left));
+      expect(positions.map(x => x - positions[0]!)).toEqual(shape === "fork" ? [0, 19, 19, 19] : [0, 0, 0]);
+      await expect(page.locator(".sessions [data-straight]")).toHaveCount(shape === "fork" ? 1 : 2);
+      await expect(rows.nth(2).locator(".tree-line")).toHaveCount(shape === "fork" ? 1 : 0);
+      await page.locator(".sessions:has([data-tree])").screenshot({ path: `test-reports/screenshots/${shape}-${width}.png`, animations: "disabled" });
+    }
+  });
+}
+
 test("sidebar dependencies follow pane order and trace only on keyboard focus", async ({ lab }) => {
   const titles = ["Create reusable templates", "Set up and run a report", "Include previous results", "Review the results", "Customize icons"];
   const { page, row } = await openFamilies(lab, [

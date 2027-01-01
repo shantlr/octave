@@ -8,7 +8,7 @@ const draft = (id: string, ...requires: string[]): BriefProgress => ({ id, title
 test("starting a chain keeps its pane order, sibling rails and independent work", () => {
   const plan = [draft("base"), draft("left", "base"), draft("right", "base"), draft("both", "right", "left"), draft("end", "both"), draft("other")];
   const before = sidebarTree([], plan, plan);
-  expect(before.map(row => row.depth)).toEqual([0, 1, 1, 2, 3, 0]);
+  expect(before.map(row => row.depth)).toEqual([0, 1, 1, 1, 1, 0]);
   expect(before.map(row => row.last)).toEqual([false, false, true, true, true, true]);
   expect(before.map(row => row.rails)).toEqual([[], [0], [0], [0], [0], []]);
 
@@ -16,6 +16,14 @@ test("starting a chain keeps its pane order, sibling rails and independent work"
   const after = sidebarTree(["2", "extra", "1", "0"].map(id => discussion(id)), started, started.slice(3));
   expect(after.map(row => row.session?.id ?? row.brief?.id)).toEqual(["0", "1", "2", "both", "end", "other", "extra"]);
   expect(after.slice(0, 6).map(row => row.depth)).toEqual(before.map(row => row.depth));
+});
+
+test("a straight run inside a fork keeps the sibling rail in the parent column", () => {
+  const plan = [draft("a"), draft("b", "a"), draft("d", "b"), draft("e", "d"), draft("c", "a")];
+  const rows = sidebarTree([], plan, plan);
+  expect(rows.map(row => row.depth)).toEqual([0, 1, 1, 1, 1]);
+  expect(rows.map(row => row.straight)).toEqual([false, false, true, true, false]);
+  expect(rows.map(row => row.rails)).toEqual([[], [], [1], [1], []]);
 });
 
 test("hidden sessions are not replaced with guessed parents, and missing plans retain navigation", () => {
