@@ -557,6 +557,8 @@ test("Handoff starts on the runner shown and changes no default", async ({ lab }
   const start = handoff.getByRole("button", { name: "Approve & start" });
   const note = handoff.getByText("The runner receives the selected commit and its history. Setup, edits and tests run there.");
   await expect(start).toBeEnabled();
+  await expect(start.locator(".button-label > span")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(start.locator("kbd")).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(picker.locator("span")).toHaveText("This Mac");
   await expect(picker).toHaveAttribute("title", /^Runner: This Mac \(/);
   await expect(note).toHaveCount(0);
@@ -584,6 +586,9 @@ test("Handoff starts on the runner shown and changes no default", async ({ lab }
   await expect(picker).toHaveAttribute("aria-expanded", "false");
   await expect(picker.locator("span")).toHaveText("data-box");
   await shoot(handoff, "handoff-runner-starting");
+  await expect(handoff.getByRole("button", { name: "Starting" })).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  expect(await launches.sent()).toEqual([dataBox]);
   await launches.answer({ status: "rejected", reason: "runner-unavailable" });
   await expect(handoff.getByText("This runner is unavailable. Check Settings or choose another runner.")).toBeVisible();
   await expect(picker.locator("span")).toHaveText("data-box");
