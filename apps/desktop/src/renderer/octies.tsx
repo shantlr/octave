@@ -28,7 +28,7 @@ export function Octies({ workspace, source, projectId, initialTab,templateId,onR
   const [error, fail] = useState("");
   const [project, choose] = useState(projectId ?? workspace.projects[0]?.id ?? "");
   useEffect(() => {
-    void window.octave.octies().then(setLibrary, () => fail("Couldn’t load templates."));
+    void assignmentWrites.then(()=>window.octave.octies()).then(setLibrary, () => fail("Couldn’t load templates."));
   }, []);
   useEffect(()=>{
     if (tab!=="Settings" && !global) return;
@@ -95,6 +95,9 @@ export function Octies({ workspace, source, projectId, initialTab,templateId,onR
 }
 
 
+// Keep writes ordered even if the editor is closed and reopened mid-save.
+let assignmentWrites = Promise.resolve();
+
 function Assignment({ template, workspace, project, initial, saved, global, config }: {
   template: OctieTemplate; workspace: WorkspaceData; project: string; initial: Overrides | undefined;
   saved: (library: Library) => void; global: boolean; config: GlobalOctie | undefined;
@@ -102,7 +105,12 @@ function Assignment({ template, workspace, project, initial, saved, global, conf
   const key = "octie.setup." + JSON.stringify([global ? null : project,template.id]);
   const [draft, update] = useState<GlobalOctie>(() => {
     const cached = sessionStorage.getItem(key);
-    return cached ? JSON.parse(cached) : global && config ? config : {
+    if (cached) {
+      const data = JSON.parse(cached) as GlobalOctie;
+      if (initial) data.overrides.paused = !!initial.paused;
+      return data;
+    }
+    return global && config ? config : {
       templateId: template.id, overrides: initial ?? {}, combined: false, runner: "local", projects: []
     };
   });
@@ -117,25 +125,56 @@ function Assignment({ template, workspace, project, initial, saved, global, conf
       && [t.inputLimit, t.outputLimit].every(n => n === undefined || (Number.isSafeInteger(n) && n > 0))
       && (t.cap === undefined || (Number.isSafeInteger(t.cap) && t.cap > 0));
   };
-  async function persist(next: GlobalOctie) {
+  const [pauseRetry,retryPause] = useState(false);
+  function persist(next: GlobalOctie, toggle = false) {
+    if (toggle) wait(true);
+    assignmentWrites = assignmentWrites.then(() => write(next,toggle));
+    return assignmentWrites;
+  }
+  async function write(next: GlobalOctie, toggle:boolean) {
     const snapshot = JSON.stringify(next);
     if (!initial) wait(true);
     try {
-      const library = await (global ? window.octave.configureGlobal(next) :
-        window.octave.assignOctie(project, template.id, next.overrides));
-      if (sessionStorage.getItem(key) === snapshot) sessionStorage.removeItem(key);
+      let data = next;
+      if (initial) {
+        const latest = await window.octave.octies();
+        const previous = global ? latest.globals?.find(g=>g.templateId===template.id) :
+          latest.assignments.find(a=>a.templateId===template.id && a.projectId===project);
+        if (!previous) throw new Error("Missing assignment");
+        data = toggle
+          ? { ...next, ...(global ? previous : {}), overrides:{...previous.overrides,paused:!!next.overrides.paused} }
+          : { ...next, overrides:{...next.overrides,paused:!!previous.overrides.paused} };
+      }
+      const library = await (global ? window.octave.configureGlobal(data) :
+        window.octave.assignOctie(project, template.id, data.overrides));
+      if (toggle) {
+        update(next);
+        sessionStorage.setItem(key,snapshot);
+        retryPause(false);
+        fail("");
+      }
+      if (!toggle && sessionStorage.getItem(key) === snapshot) sessionStorage.removeItem(key);
       saved(library);
     } catch {
-      if (sessionStorage.getItem(key) === snapshot) fail("Couldn’t save changes. Your edits are still here.");
-    } finally { wait(false); }
+      if (toggle) {
+        retryPause(true);
+        fail("Couldn’t change the saved schedule state.");
+      } else if (sessionStorage.getItem(key) === snapshot) fail("Couldn’t save changes. Your edits are still here.");
+    } finally { if (toggle || !initial) wait(false); }
   }
   function change(next: GlobalOctie) {
+    retryPause(false);
     update(next);
     sessionStorage.setItem(key,JSON.stringify(next));
     fail("");
     if (initial && valid(next)) void persist(next);
   }
   const set = (overrides: Overrides) => change({ ...draft, overrides });
+  const togglePause = () => {
+    const overrides = { ...values, paused: !values.paused };
+    if (initial) void persist({ ...draft, overrides },true);
+    else set(overrides);
+  };
   const inherit = (field: keyof Overrides) => <button type="button" className="oct-link" disabled={values[field] === undefined}
     onClick={() => { const next = { ...values }; delete next[field]; set(next); if (field === "schedule") resetDays(n => n+1); }}>
     {values[field] === undefined ? "Template default" : "Use template"}</button>;
@@ -144,7 +183,7 @@ function Assignment({ template, workspace, project, initial, saved, global, conf
   const runnerName = runner === "local" ? "This Mac" : machines.find(m => m.id === runner)?.name ?? "Unavailable runner";
   return <fieldset className="oct-card" disabled={busy}>
     <div className="oct-heading"><b>{template.role}</b><button aria-pressed={!values.paused}
-      onClick={() => set({ ...values, paused: !values.paused })}>{values.paused ? "Paused" : "Enabled"}</button></div>
+      onClick={togglePause}>{values.paused ? "Paused" : "Enabled"}</button></div>
     {global ? <>
       <strong>Projects</strong>
       <div className="oct-row">{workspace.projects.map(p => {
@@ -190,7 +229,7 @@ function Assignment({ template, workspace, project, initial, saved, global, conf
     {inherit("instructions")}
     <p><strong>What to return</strong><br/>{template.result}</p>
     {!valid(draft) && <small>Choose a project, valid schedule and instructions. Leave the cap empty or enter a positive whole number.</small>}
-    {error && <div role="alert">{error} <Button type="button" onClick={() => persist(draft)} disabled={!valid(draft)}>Retry</Button></div>}
+    {error && <div role="alert">{error} <Button type="button" onClick={() => pauseRetry ? togglePause() : persist(draft)} disabled={!pauseRetry && !valid(draft)}>Retry</Button></div>}
     {!initial && <Button type="button" className="oct-primary oct-save" disabled={!valid(draft)} onClick={() => persist(draft)}>
       {global ? "Set up global Octie" : "Assign to project"}</Button>}
   </fieldset>;

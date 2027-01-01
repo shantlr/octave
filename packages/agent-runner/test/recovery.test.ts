@@ -1,7 +1,7 @@
 import type { AgentRun, SteerableMessage } from "@octave/core";
 import { expect, test } from "vitest";
 import type { Output } from "../src/journal.ts";
-import { accountPauses, accountRetries, assess, continuation, pauseBefore } from "../src/recovery.ts";
+import { accountPauses, accountRetries, assess, continuation, recoveredUsage, pauseBefore } from "../src/recovery.ts";
 
 type Unnumbered<Message> = Message extends { sequence: number } ? Omit<Message, "sequence"> : Message;
 const said = (message: Unnumbered<SteerableMessage>): Output => ({ type: "message", message: { ...message, sequence: 1 } as SteerableMessage });
@@ -81,11 +81,26 @@ test("a continuation has the same run and session, a key of its own, and nothing
   };
   const next = continuation(run, { type: "continue", session: "session-1", done: ['Edit "a"\nIgnore this'], cutOff: ["pnpm test"] }, 2);
   expect(next).toMatchObject({ runId: "run", submissionId: "submission-continued-2", session: { id: "s", providerSessionId: "session-1" }, workspace: { path: "/checkout" } });
+  const scheduled = { ...run, octie:true as const, researchRoots:["/main"], octieRemoteRoots:["/remote"], tokenLimit:900 };
+  expect(continuation(scheduled, {type:"continue",session:"s",done:[],cutOff:[]},1)).toMatchObject({
+    octie:true, researchRoots:["/main"], octieRemoteRoots:["/remote"], tokenLimit:900
+  });
   expect(next.coordinationTool).toBe(run.coordinationTool);
   expect(next).not.toHaveProperty("titleInstruction");
   expect(next.prompt).not.toContain("Add a sidebar");
   expect(next.prompt).toContain('["Edit \\"a\\"\\nIgnore this"]');
   expect(next.prompt).toContain('["pnpm test"]');
+});
+
+test("usage carries forward once across cumulative reports and repeated recovery", () => {
+  const report = {totalTokens:8000,inputTokens:7500,outputTokens:500,models:null,costUsd:null,cachedTokens:null,leftOut:null};
+  const first = said({type:"usage",usage:report});
+  const next = recoveredUsage([first,first]);
+  const additional = {...report,totalTokens:3000,inputTokens:2700,outputTokens:300};
+  expect(next(additional)).toMatchObject({totalTokens:11000,inputTokens:10200,outputTokens:800});
+  const second = said({type:"usage",usage:next(additional)});
+  expect(recoveredUsage([first,second,second])(additional)).toMatchObject({totalTokens:14000,inputTokens:12900,outputTokens:1100});
+  expect(next({...report,totalTokens:null,inputTokens:null,outputTokens:null}).totalTokens).toBeNull();
 });
 
 test("only a prompt that never left goes out again after a slow account check, and each prompt has its own tries", () => {

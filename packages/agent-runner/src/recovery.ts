@@ -1,4 +1,4 @@
-import type { RunPause } from "@octave/contracts";
+import type { RunPause, RunUsage } from "@octave/contracts";
 import type { AgentRun, SteerableMessage } from "@octave/core";
 import type { Output } from "./journal.ts";
 
@@ -112,6 +112,8 @@ export function continuation(run: AgentRun, { session, done, cutOff }: Extract<V
     "If nothing is left to do, say so in one short sentence and stop.",
   ];
   return {
+    ...(run.octie && { octie:true, ...(run.octieRemoteRoots && { octieRemoteRoots:run.octieRemoteRoots }),
+      ...(run.tokenLimit !== undefined && { tokenLimit:run.tokenLimit }) }),
     ...(connectionId !== undefined && { connectionId }), runId, discussionId, origin, selection,
     ...(brainstormFolder !== undefined && { brainstormFolder }), ...(researchRoots && { researchRoots }), ...(homeRootCount !== undefined && { homeRootCount }),
     ...(workspace && { workspace }), ...(tool && { tool }), ...(historyTools && { historyTools }), ...(coordinationTool && { coordinationTool }), ...(studioTool && { studioTool }),
@@ -121,6 +123,25 @@ export function continuation(run: AgentRun, { session, done, cutOff }: Extract<V
     handoff: null,
     prompt: prompt.filter(Boolean).join("\n"),
   };
+}
+
+// The journal already includes all earlier rounds. Each fresh connector
+// starts at zero and can emit the same cumulative report several times.
+export function recoveredUsage(outputs:Output[]) {
+  let total = 0, input = 0, output = 0;
+  for (const item of outputs) {
+    if (item.type !== "message" || item.message.type !== "usage") continue;
+    const {totalTokens,inputTokens,outputTokens} = item.message.usage;
+    total = Math.max(total,totalTokens ?? (inputTokens??0)+(outputTokens??0));
+    input = Math.max(input,inputTokens??0);
+    output = Math.max(output,outputTokens??0);
+  }
+  return (usage:RunUsage):RunUsage => ({
+    ...usage,
+    totalTokens: usage.totalTokens === null ? null : total + usage.totalTokens,
+    inputTokens: usage.inputTokens === null ? null : input + usage.inputTokens,
+    outputTokens: usage.outputTokens === null ? null : output + usage.outputTokens,
+  });
 }
 
 /** Before each new agent, after one that did not confirm its account in time. There is no other try after these. */

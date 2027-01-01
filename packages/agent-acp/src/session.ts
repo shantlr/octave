@@ -316,6 +316,7 @@ export class Session {
       const codex = this.#options.provider.backendId === "codex";
       // Both agents can forget at the end of a turn what only their session told them.
       const offersSquash = this.#options.tools?.some(({ name }) => name === squashTool);
+      if (this.#options.octie && !await this.#allowRequest()) return;
       const answer = agent.request(methods.agent.session.prompt, { sessionId, prompt: promptBlocks(text, codex && providerSessionId !== undefined ? this.#options.role : undefined, codex && this.#options.role === "brainstorm", offersSquash), idempotencyKey: submissionId });
       this.#options.onSent?.();
       await answer;
@@ -578,17 +579,21 @@ export class Session {
     void this.#nextRequest(()=>connection.agent.request(methods.agent.session.prompt, { sessionId, prompt }));
   }
 
+  async #allowRequest() {
+    clearTimeout(this.#progressTimer);
+    const allowed = await this.#options.allowOctieRequest?.().catch(() => false);
+    if (this.#isOver || this.#stopRequest) return false;
+    if (!allowed) {
+      this.#finish({type:"failed",reason:"token-limit"});
+      return false;
+    }
+    this.#sawProgress();
+    return true;
+  }
+
   async #nextRequest(send:()=>Promise<unknown>) {
     try {
-      if (this.#options.octie) {
-        clearTimeout(this.#progressTimer);
-        if (!await this.#options.allowOctieRequest?.()) {
-          this.#finish({type:"failed",reason:"token-limit"});
-          return;
-        }
-        if (this.#isOver || this.#stopRequest) return;
-        this.#sawProgress();
-      }
+      if (this.#options.octie && !await this.#allowRequest()) return;
       await send();
     } catch {this.#abort("backend-error");}
   }

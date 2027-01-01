@@ -96,7 +96,14 @@
 .project-content .oct-item > small { color:var(--oct-accent); font-size:13px; white-space:nowrap; }
 .project-content .oct-pane { background:white; }
 .project-content .oct-pane .oct-heading { min-height:40px; }
-.project-content .oct-card { padding:12px 0; }
+.project-content .oct-card { padding:12px 0; border:0; }
+.project-content .oct-card > .oct-heading { padding:0 0 12px; }
+.project-content .oct-card > label { display:grid; gap:6px; margin-block:14px; }
+.project-content .oct-card > label:has(textarea) textarea { min-height:86px; }
+.oct-pane > fieldset.oct-card > .oct-heading { padding:0 0 12px; min-height:48px; }
+.oct-pane > fieldset.oct-card > .oct-heading b { overflow-wrap:anywhere; }
+.oct-pane > fieldset.oct-card > .oct-heading button { flex:none; }
+.oct-pane > fieldset.oct-card > .oct-row label { min-width:0; flex:1; }
 @container (max-width:640px) {
   .project-content .octies > .oct-split { overflow:auto; }
 }
@@ -124,7 +131,19 @@
 .oct-budget .field { display:flex; flex-direction:column; align-items:stretch; gap:5px; }
 .oct-budget .field label { margin:0; }
 .oct-budget .oct-row { align-items:end; }
-.oct-budget .oct-row label { margin-bottom:0; }
+.oct-budget .oct-row label { margin:0; }
+.oct-budget fieldset > label:first-child { margin:0; }
+.oct-budget fieldset { row-gap:14px; }
+.oct-budget fieldset p { margin:0; font-size:13px; }
+.oct-budget fieldset .oct-next { margin-block:2px 6px; }
+.oct-budget .oct-limit { margin:0; }
+.oct-budget :is(input,.select button) { min-height:38px; }
+.oct-run-title { display:grid; min-width:0; gap:3px; }
+.oct-run-title > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.oct-run-title small { font-size:12px; color:#575e7c; }
+.oct-run-open > span:nth-child(2) { font-weight:600; }
+.oct-run-row .oct-run-open > span[aria-label="Paused"] { flex:none; margin-left:auto; }
+.oct-status[data-blocked] strong { color:#a13c0d; }
 .oct-budget .select { width:100%; min-width:0; }
 .oct-budget .oct-next { grid-column:1/-1; margin:14px 0; color:var(--oct-accent); }
 .oct-picture { flex:none; object-fit:contain; }

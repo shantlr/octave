@@ -190,7 +190,9 @@ export class Ideas {
       for (const source of sources) {
         const index = result.findIndex(s => s.entryId === source.entryId &&
           (s.quote === source.quote || s.quote.includes(source.quote) || source.quote.includes(s.quote)) &&
-          s.raisedBy === source.raisedBy && s.via === source.via);
+          s.raisedBy === source.raisedBy && s.discussionId === source.discussionId &&
+          (s.start === null || source.start === null ||
+            (s.start + s.quote.length > source.start && source.start + source.quote.length > s.start)));
         if (index < 0) result.push(source);
         else if (!result[index]!.benefit && source.benefit) result[index] = { ...source, ...result[index]! };
       }

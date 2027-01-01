@@ -1,3 +1,4 @@
+import { OctiePicture } from "../octie-picture.tsx";
 import type { WorkspaceState } from "../workspace-state.ts";
 import { useWorkspaceFields, useWorkspaceStore } from "../workspace.ts";
 import { maxTitleLength, type Discussion, type Implementation } from "@octave/contracts";
@@ -68,11 +69,19 @@ export function Header({ message, discussion, implementation, studio, panes, isW
   return (
     <header className={implementation ? "implementation-header" : "discussion-header"}>
       <div className="title-line">
-        <span className="home">{projectName(discussion.homeProjectId)}</span>
-        <span aria-hidden>/</span>
+        {discussion.octie && title === undefined ? (
+          <>
+            <OctiePicture id={discussion.octie.templateId} size={28}/>
+            <div className="oct-run-title">
+              <strong title={discussion.title}>{discussion.title} · {discussion.octie.role}</strong>
+              <small>{discussion.octie.combined ? discussion.octie.projects.length+" projects" : projectName(discussion.homeProjectId)}
+                {" · "}{new Date(discussion.octie.started).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})}</small>
+            </div>
+          </>
+        ) : <><span className="home">{projectName(discussion.homeProjectId)}</span><span aria-hidden>/</span></>}
         {title === undefined ? (
           <>
-            <strong title={discussion.title}>{discussion.title}</strong>
+            {!discussion.octie && <strong title={discussion.title}>{discussion.title}</strong>}
             <Menu label="Discussion menu" className="quiet" icon={<Icon name="down" />}>
               <button disabled={coreStopped} onClick={() => setTitle(discussion.title)}>
                 Rename

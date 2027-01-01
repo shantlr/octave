@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { nextOctieTime, type AgentSelection, type Discussion, type OctieRun, type WorkspaceChange } from "@octave/contracts";
-import type { Store } from "./store.ts";
+import { nextOctieTime, type AgentSelection, type RunUsage, type Discussion, type OctieRun, type WorkspaceChange } from "@octave/contracts";
+import { Store } from "./store.ts";
 import type { DiscussionRunners } from "./runners/discussions.ts";
 import { runIdFor } from "./ids.ts";
 
@@ -10,6 +10,25 @@ type Session = Discussion & { octie: OctieRun };
 export const finishedOctie = (run: OctieRun) => ["completed","failed","ended"].includes(run.status);
 export const capped = (run: OctieRun) => (run.cap !== undefined && run.tokens >= run.cap) ||
   !!(run.reflection && (run.reflection.input >= run.reflection.inputLimit || run.reflection.output >= run.reflection.outputLimit));
+
+// Desktop holds an exclusive lock for its lifetime. Only local workers can
+// acquire this short transaction in its absence. Replay uses the same ledger.
+export function offlineOctieCheck(path:string, request:{discussionId:string;runId:string;submissionId:string}, usage?:RunUsage) {
+  let store:Store | undefined;
+  try {
+    const db = store = new Store(path,undefined,false,undefined,true);
+    return db.transaction(()=>{
+      const {discussionId,runId,submissionId} = request;
+      const session = db.findDiscussion(discussionId);
+      if (!session?.octie || session.octie.submission !== submissionId || db.findRun(runId)?.submissionId !== submissionId) return false;
+      if (usage) db.chargeOctie(discussionId,runId,usage.totalTokens ?? (usage.inputTokens??0)+(usage.outputTokens??0),usage.inputTokens,usage.outputTokens);
+      const run = db.octieRun(discussionId)!;
+      return !session.closedAt && run.status==="running" && !capped(run) && db.octieBalance().remaining>0;
+    });
+  } catch {
+    return undefined;
+  } finally { store?.close(); }
+}
 
 export class OctieRuns {
   readonly problems = new Map<string,string>();
@@ -74,7 +93,7 @@ export class OctieRuns {
         const template = library.templates.find(t=>t.id===run.templateId);
         const schedule = config?.overrides.schedule ?? template?.schedule;
         let changed = false;
-        if (schedule && !config?.overrides.paused) {
+        if (schedule && config && !config.overrides.paused) {
           let cursor = run.checked ?? run.started;
           for (let at=nextOctieTime(schedule,cursor);at<=Date.now();at=nextOctieTime(schedule,cursor)) {
             run.skipped++;
@@ -94,10 +113,11 @@ export class OctieRuns {
         if (!finishedOctie(run) && config && config.overrides.cap !== run.cap) {
           if (config.overrides.cap === undefined) delete run.cap;
           else run.cap = config.overrides.cap;
-          if (capped(run) && (run.status==="paused" || run.status==="pending")) {
-            run.status="pending";
-            delete run.continued;
-          }
+          changed = true;
+        }
+        if (capped(run) && (run.status==="paused" || (run.status==="pending" && run.continued))) {
+          run.status="pending";
+          delete run.continued;
           changed = true;
         }
         if (changed) this.change(()=>[this.store.saveOctieRun(id,run)]);
@@ -186,7 +206,7 @@ export class OctieRuns {
     const {key,runner,projects,template}=scope;
     const session=sessions.get(projects[0]!);
     const current = this.due().find(candidate=>candidate.key===key);
-    if (!current || current.runner!==runner || JSON.stringify(current.prepare)!==JSON.stringify(scope.prepare) ||
+    if (!current || current.due!==scope.due || current.runner!==runner || JSON.stringify(current.prepare)!==JSON.stringify(scope.prepare) ||
         JSON.stringify(current.template)!==JSON.stringify(template)) return;
     const id = randomUUID();
     const prompt = [template.read,template.instructions,template.result].join("\n\n");

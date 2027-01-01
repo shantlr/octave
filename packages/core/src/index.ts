@@ -1,4 +1,5 @@
 export { verifyRepository } from "./review/git.ts";
+export { offlineOctieCheck } from "./octie-runs.ts";
 export { draftOctie } from "./octie.ts";
 export { Core, type CoreOptions } from "./core.ts";
 export type { StartupStage } from "./startup-stages.ts";

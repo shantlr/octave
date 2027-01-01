@@ -8,7 +8,7 @@ import { ScriptedAgent } from "../src/agent.ts";
 import { Ideas } from "../src/ideas/ideas.ts";
 import { ideaTool } from "../src/ideas/tool.ts";
 import { Ledger } from "../src/memory/capture/ledger.ts";
-import { capped } from "../src/octie-runs.ts";
+import { capped, offlineOctieCheck } from "../src/octie-runs.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { migrations } from "../src/migrations.ts";
@@ -257,6 +257,29 @@ test("a captured idea empties the draft of its project only, once, and never new
   core.close();
 });
 
+test("evidence never falls through to a later agent echo or another discussion", () => {
+  const app = start();
+  const quote = "Review the garden";
+  app.submit(diagnostics,"original",quote+" then "+quote);
+  app.finish("original");
+  app.core.close();
+  const store = new Store(databasePath(folder));
+  try {
+    const entryId = runIdFor("original")+"-request";
+    const original = store.findEntry(entryId)!;
+    store.addEntry({...original,id:"echo",role:"agent",text:quote});
+    expect(store.ideas.evidence(projectId,diagnostics,quote)).toBeUndefined();
+    expect(store.ideas.evidence(projectId,diagnostics,quote,entryId)?.role).toBe("user");
+    expect(store.ideas.evidence(projectId,checkout,quote,entryId)).toBeUndefined();
+    const ideas = new Ideas({store,accept(work){store.transaction(work);return {status:"accepted"};},addDiscussion(){throw new Error();}});
+    const reflect = ideaTool(store,ideas,[projectId],null,()=>true);
+    const proposal = {project:projectId,discussionId:diagnostics,entryId,quote,raisedBy:"You",goal:"Review the garden",benefit:"Check the plans"};
+    expect(reflect.call(proposal).isError).toBe(true);
+    expect(reflect.call({...proposal,entryId:"echo",start:0}).isError).toBe(true);
+    expect(reflect.call({...proposal,start:original.text.lastIndexOf(quote)}).isError).toBe(false);
+  } finally {store.close();}
+});
+
 test("live and past discussions share outcomes, preserve authors and enrich saved notes only once", () => {
   const app = start();
   const quote = "I want tasks to run on my VPS";
@@ -270,6 +293,9 @@ test("live and past discussions share outcomes, preserve authors and enrich save
     const live = ideaTool(store, ideas, [projectId], diagnostics, () => true);
     const reflect = ideaTool(store, ideas, [projectId], null, () => true);
     const proposal = { project: projectId, quote, raisedBy: "You", goal: "Run jobs on a VPS", benefit: "Keep jobs going offline." };
+    expect(live.call({...proposal, discussionId:"wrong"}).isError).toBe(true);
+    expect(reflect.call({...proposal, entryId:"missing"}).isError).toBe(true);
+    expect(reflect.call({...proposal, start:1}).isError).toBe(true);
     expect(live.call(proposal).isError).toBe(false);
     const [item] = store.ideas.snapshot().suggestions;
     const repeat = { ...proposal, goal: "Use a remote worker", match: item!.id };
@@ -280,14 +306,38 @@ test("live and past discussions share outcomes, preserve authors and enrich save
     const check = { ...proposal, goal: "Check remote capacity", raisedBy: "Octave", benefit: "Warn before jobs stall." };
     expect(reflect.call(check).isError).toBe(false);
     expect(store.ideas.snapshot().suggestions).toMatchObject([
-      { sources: [{ via: "Live", raisedBy: "You" }, { via: "Reflection", raisedBy: "You" }] },
+      { sources: [{ via: "Live", raisedBy: "You" }] },
       { sources: [{ via: "Reflection", raisedBy: "Octave" }] },
     ]);
     ideas.handle({ type: "suggestion.save", projectId, items: [{ suggestionId: item!.id, ideaId: "saved" }] });
     for (let i = 0; i < 2; i++) reflect.call({ ...repeat, match: "saved", quote: "tasks to run on my VPS", raisedBy: "Octave" });
-    expect(store.ideas.find("saved")!.sources).toHaveLength(3);
+    expect(store.ideas.find("saved")!.sources).toHaveLength(2);
     expect(store.ideas.snapshot().suggestions).toHaveLength(1);
   } finally { store.close(); }
+});
+
+test("local workers meter cumulative usage with the desktop closed and replay safely", () => {
+  const app = start();
+  app.submit(diagnostics,"offline","Review notes");
+  app.finish("offline");
+  app.core.close();
+  const path = databasePath(folder);
+  const store = new Store(path);
+  const request = {discussionId:diagnostics,submissionId:"offline",runId:runIdFor("offline")};
+  try {
+    store.saveOctieRun(diagnostics,{scope:"offline",templateId:"offline",projects:[projectId],global:false,
+      combined:false,due:1,started:1,catchUp:false,role:"Review",tokens:0,cap:11000,skipped:0,status:"running",submission:"offline"});
+  } finally {store.close();}
+  const report = (totalTokens:number) => offlineOctieCheck(path,request,{totalTokens,inputTokens:null,outputTokens:null,models:null,costUsd:null,cachedTokens:null,leftOut:null});
+  expect(report(8000)).toBe(true);
+  expect(report(11000)).toBe(false);
+  expect(report(8000)).toBe(false);
+  const reopened = new Store(path);
+  try {
+    reopened.chargeOctie(diagnostics,request.runId,11000);
+    expect(reopened.octieBalance().used).toBe(11000);
+    expect(reopened.octieRun(diagnostics)?.tokens).toBe(11000);
+  } finally {reopened.close();}
 });
 
 test("reflection counts cumulative research reports once and independently of memory jobs", () => {

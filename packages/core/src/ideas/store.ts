@@ -23,10 +23,12 @@ export class IdeaStore {
     return this.#ideas(`WHERE id = ?`, id)[0];
   }
 
-  evidence(project: string, discussion: string | null, quote: string) {
-    return this.#all(`SELECT ${entryColumns} FROM entries JOIN discussions d ON d.id = entries.discussion_id
+  evidence(project: string, discussion: string | null, quote: string, entryId:string|null = null) {
+    const matches = this.#all(`SELECT ${entryColumns} FROM entries JOIN discussions d ON d.id = entries.discussion_id
       WHERE d.home_project_id = ? AND d.octie IS NULL AND (? IS NULL OR d.id = ?)
-        AND instr(entries.text, ?) > 0 ORDER BY entries.position DESC LIMIT 1`, project, discussion, discussion, quote)[0] as Entry | undefined;
+        AND (? IS NULL OR entries.id = ?) AND instr(entries.text, ?) > 0 LIMIT 2`,
+      project, discussion, discussion, entryId, entryId, quote) as Entry[];
+    return matches.length === 1 ? matches[0] : undefined;
   }
 
   suggestionsOf(project: string) {

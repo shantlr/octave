@@ -57,9 +57,9 @@ const followed = (connect: (receive: (message: SteerableMessage) => void) => Ste
   return { said, connection };
 };
 
-export async function thisMac(): Promise<Place> {
+export async function thisMac(isLive = false): Promise<Place> {
   const { folder, agents } = await prepare();
-  const settings: RunSettings = { profileId: "test", launchId: "test", scenario: "empty", databasePath: join(folder, "octave.db"), logPath: join(folder, "log"), agentFolder: join(folder, "agents"), agents: agents.access };
+  const settings: RunSettings = { profileId: "test", launchId: "test", scenario: "empty", databasePath: join(folder, "octave.db"), logPath: join(folder, "log"), agentFolder: join(folder, "agents"), agents: isLive ? {mode:'live'} : agents.access };
   const open = () => {
     const created = createAgents(new ScriptedAgent({ script: scenarios.empty.script }), settings, () => {}, { onQuota() {} });
     supervise(created.connector, settings, created, program);

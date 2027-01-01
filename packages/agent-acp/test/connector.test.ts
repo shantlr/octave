@@ -48,6 +48,18 @@ const ask = ({ client }: Pick<FakeTurn, "client">, withdrawn?: AbortSignal) =>
     withdrawn ? { cancellationSignal: withdrawn } : {},
   );
 
+test("an Octie checks the private budget before sending a recovered prompt", async () => {
+  const call = vi.fn(() => ({text:"stop",isError:true}));
+  const prompt = vi.fn(async () => {});
+  const {ended} = connect({...subscription,onPrompt:prompt}, {
+    octie:true, submissionId:"submission-continued-1",
+    historyTools:[{name:"octie_allow_request",title:"Private",description:"",inputSchema:{},onOffered(){},call}]
+  });
+  expect(await ended()).toMatchObject({type:"failed",code:"token-limit"});
+  expect(call).toHaveBeenCalledOnce();
+  expect(prompt).not.toHaveBeenCalled();
+});
+
 test("a reply arrives as numbered messages, with text collected and in order", async () => {
   const { messages, ended, calls } = connect({
     ...subscription,

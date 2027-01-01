@@ -1,9 +1,23 @@
 import { expect, test } from "vitest";
 import { nextOctieTime, octieScopes, cronExpressions, runSnapshot, validSchedule, type Library } from "@octave/contracts";
-import { applyReply, decide, start } from "../src/renderer/octie-draft.ts";
+import { applyReply, decide, readSource, start } from "../src/renderer/octie-draft.ts";
 
 const model = { backendId: "sample", modelId: "brief", thinkingId: null };
 const schedule = { days: [1,3], start: "08:45", end: "10:15", interval: 30 as const };
+
+test("source retrieval keeps early constraints and rejects a failed older page", async () => {
+  let fail = true;
+  const bridge = {
+    async getHistory(id:string,before:number|null) {
+      expect(id).toBe("source");
+      if (before && fail) return {status:"unavailable"};
+      return {status:"loaded",page:{entries:[{role:"user",text:before ? "Only garden notes" : "x".repeat(51000)}],older:before ? null : 1}};
+    }
+  } as unknown as Parameters<typeof readSource>[1];
+  await expect(readSource("source",bridge)).rejects.toThrow();
+  fail = false;
+  expect(await readSource("source",bridge)).toMatch(/^user: Only garden notes/);
+});
 
 test("cron windows preserve half hours, selected days and inclusive boundaries", () => {
   expect(cronExpressions(schedule)).toEqual(["45 8,9 * * 1,3", "15 9,10 * * 1,3"]);

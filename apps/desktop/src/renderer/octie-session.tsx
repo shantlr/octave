@@ -33,7 +33,12 @@ function draftStore(key: string, initial: () => Session) {
     for (const listener of listeners) listener();
     if (!listeners.size && !snapshot.busy) stores.delete(key);
   }
+  let sourceSnapshot: { id:string; text:string } | undefined;
   const store = {
+    async source(id:string) {
+      if (sourceSnapshot?.id !== id) sourceSnapshot = {id,text:await readSource(id,window.octave)};
+      return sourceSnapshot.text;
+    },
     read: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -75,8 +80,8 @@ export function TemplateSession({ workspace, template, source, back, saved }: Pr
     const previous = messages.map(m => [m.user ? "user" : "assistant", m.text]);
     update({ input: "", target: "", messages: [...messages, question] });
     try {
-      const context = source ? await readSource(source, window.octave) : "";
-      const prompt = JSON.stringify({ source: context, conversation: JSON.stringify(previous).slice(-18000), draft, target, request: text });
+      const context = source ? await store.source(source) : "";
+      const prompt = JSON.stringify({ source: context, conversation: previous, draft, target, request: text });
       const reply = await window.octave.askOctie(prompt, draft.model);
       update(applyReply(store.read().session, session, reply));
     } catch {

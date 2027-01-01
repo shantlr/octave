@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { OwnedProcesses, ScriptedAgent, scenarios, toolsOf, type AgentRun, type AgentTool, type SteerableMessage } from "@octave/core";
+import { offlineOctieCheck, OwnedProcesses, ScriptedAgent, scenarios, toolsOf, type AgentRun, type AgentTool, type SteerableMessage } from "@octave/core";
 import { createDiagnostics } from "@octave/core/diagnostics";
 import type { BackendId } from "@octave/agent-acp";
 import { createAgents, reachOf, recordAccountFailure } from "./agents.ts";
@@ -9,7 +9,7 @@ import { OctieFiles } from "./octie-files.ts";
 import { Decisions } from "./decisions.ts";
 import { acquireLease, alive, Journal, leaseHeld, returned, type Output } from "./journal.ts";
 import { JournalWatch } from "./journal-watch.ts";
-import { accountPauses, accountRetries, assess, continuation, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
+import { accountPauses, accountRetries, assess, continuation, recoveredUsage, maxExits, pauseBefore, steadyTime, type Verdict } from "./recovery.ts";
 
 const [, script, role, file] = process.argv;
 if (!file || !script || !existsSync(file)) process.exit(1);
@@ -215,19 +215,35 @@ const answerWithin = settings.runner || run.octie ? Number.POSITIVE_INFINITY : 3
 function bind(tool: AgentTool) {
   tool.onOffered = () => { journal.send("output", { type: "offered", name: tool.name }); };
   const call = async (input: unknown) => {
+    const budget = tool.name === "octie_allow_request";
+    const local = budget && run.octie && !settings.runner && existsSync(settings.databasePath);
+    const check = () => {
+      const last = journal.outputs().findLast(o=>o.type==="message" && o.message.type==="usage");
+      const usage = last?.type==="message" && last.message.type==="usage" ? last.message.usage : undefined;
+      return offlineOctieCheck(settings.databasePath,run,usage);
+    };
     const id = journal.send("output", { type: "call", name: tool.name, input });
     const result = db.prepare("SELECT result FROM output WHERE id=?");
     const started = Date.now();
     const watch = settings.runner && new JournalWatch(file!);
     try {
-      while (Date.now() - started < answerWithin && !journal.state().cancelled) {
+      const timeout = budget ? 15000 : answerWithin;
+      let retry = started + 300;
+      while (Date.now() - started < timeout && !journal.state().cancelled) {
         const answer = result.get(id)?.["result"];
         if (answer) {
           const reply = JSON.parse(String(answer)) as ReturnType<AgentTool["call"]>;
           if (reply.image) db.prepare("UPDATE output SET result=? WHERE id=?").run(JSON.stringify({ text: reply.text, isError: reply.isError }), id);
           return reply;
         }
-        await (watch ? watch.changed() : wait(25));
+        if (local && Date.now() >= retry) {
+          const allowed = check();
+          retry = Date.now()+1000;
+          if (allowed !== undefined && db.prepare("UPDATE output SET result='expired' WHERE id=? AND result IS NULL").run(id).changes) {
+            return {text:allowed?"allow":"stop",isError:!allowed};
+          }
+        }
+        await (watch && timeout === Infinity ? watch.changed() : wait(25));
       }
     } finally {
       watch?.close();
@@ -257,7 +273,7 @@ async function execute() {
       else confirmed();
     },
   });
-  if (approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
+  if (!run.octie && approvals) acp?.restoreApprovals(run.discussionId, approvals.scope, approvals.commands);
   toolsOf(run).forEach(bind);
   const decisions = run.octie ? new OctieFiles(settings.runner ? run.octieRemoteRoots ?? [settings.runner.project] : run.researchRoots ?? [],message=>forward(message)) : settings.runner && new Decisions(run.runId, (message) => forward(message));
   if (decisions) run.historyTools = [...run.historyTools ?? [], decisions.tool];
@@ -265,6 +281,7 @@ async function execute() {
   if (!db.prepare("UPDATE state SET dispatched=1, runner=? WHERE attempts=? AND dispatched=0 AND cancelled=0 AND closed=0 AND done=0").run(process.pid, attempt).changes) return;
   const recovery = journal.recovery();
   const round = recovery?.round ?? 0;
+  const addPrior = run.octie && round ? recoveredUsage(journal.outputs()) : undefined;
   let work: AgentRun = run;
   if (round > 0) {
     const plan = journal.outputs().findLast(output => output.type === "continues") as Extract<Output, { type: "continues" }>;
@@ -335,14 +352,20 @@ async function execute() {
     if (isLost && !original.type.startsWith("steer-") && original.type !== "request-expired") return;
     const message = ("sequence" in original ? { ...original, sequence: ++sequence } : original) as SteerableMessage;
     if (message.type === "permission" || message.type === "request-expired" || message.type === "blocked") message.requestId += suffix;
-    if (message.type === "usage" && round > 0) message.usage = { ...message.usage, leftOut: "earlier-answers" };
+    if (message.type === "usage" && round > 0) {
+      message.usage = { ...message.usage, leftOut: "earlier-answers" };
+      if (addPrior) message.usage = addPrior(message.usage);
+    }
     if (message.type === "connection" && recovery) journal.setRecovery({ offline: message.state === "lost" ? 1 : 0 });
     if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {
       terminal = true;
-      const saved = acp?.approvals(run.discussionId);
+      const saved = !run.octie && acp?.approvals(run.discussionId);
       if (saved) journal.send("output", { type: "approvals", approvals: saved });
     }
     journal.send("output", { type: "message", message });
+    if (run.octie && !settings.runner && message.type==="usage" && existsSync(settings.databasePath)) {
+      offlineOctieCheck(settings.databasePath,run,message.usage);
+    }
     if (message.type === "steer-read" && message.startsRun) terminal = false;
   };
   let cursor = recovery?.taken ?? 0;

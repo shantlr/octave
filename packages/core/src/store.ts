@@ -111,11 +111,12 @@ export class Store {
   readonly cleanup: CleanupStore;
 
   /** `onStep` hears of each part of a long opening. */
-  constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false, onStep: () => void = () => {}) {
-    this.#database = open(path);
+  constructor(path: string, migrations: readonly string[] = schema, backupBeforeMigration = false, onStep: () => void = () => {}, worker = false) {
+    this.#database = open(path,worker);
     try {
       onStep();
       const version = this.#pragma("user_version");
+      if (worker && (version !== schema.length || this.#pragma("application_id") !== 0)) throw new Error("Profile unavailable");
       const isUpgrade = version > 0 && version < migrations.length;
       // Building on damage would spread it, so it is looked for before anything changes.
       if (isUpgrade || this.#pragma("application_id") === unfinishedStart) {
@@ -131,7 +132,7 @@ export class Store {
         }
         onStep();
       }
-      migrate(this.#database, migrations, onStep);
+      if (!worker) migrate(this.#database, migrations, onStep);
     } catch (error) {
       this.#database.close();
       throw error;
@@ -824,9 +825,27 @@ export class Store {
   octies(command: Extract<import("@octave/contracts").CoreCommand, { type: "octies.global" | "octies.budget" | "octies.get" | "octies.save" | "octies.assign" }>): import("@octave/contracts").Library {
     if (command.type === "octies.get") return this.#octieLibrary();
     return this.transaction(() => {
+      const now = Date.now();
+      // Settle elapsed occurrences under the old schedule before replacing
+      // it. Advancing while disabled prevents a replay on re-enable.
+      if (command.type !== "octies.budget") {
+        const scopes = octieScopes(this.#octieLibrary(), () => "local");
+        for (const {id,octie} of this.openOcties()) {
+          const schedule = scopes.find(s=>s.key===octie.scope)?.template.schedule;
+          if (schedule) {
+            let at = nextOctieTime(schedule,octie.checked ?? octie.started);
+            while (at <= now) {
+              octie.skipped++;
+              at = nextOctieTime(schedule,at);
+            }
+          }
+          octie.checked = now;
+          this.saveOctieRun(id,octie);
+        }
+      }
       this.#configureOctie(command);
       const library = this.#octieLibrary();
-      this.#syncOctieSchedules(library, Date.now());
+      this.#syncOctieSchedules(library, now);
       return library;
     });
   }
@@ -936,9 +955,10 @@ export class Store {
     const delta = total - (previous?.tokens ?? 0);
     // Provider reports are cumulative within a submission, including earlier research steps.
     const meter = octie.reflection;
-    if (meter) {
-      meter.input = Math.max(meter.input, meter.baseInput + (input ?? total - (output ?? 0)));
-      meter.output = Math.max(meter.output, meter.baseOutput + (output ?? total - (input ?? 0)));
+    if (meter && (input != null || output != null)) {
+      // A total alone cannot identify either reflection dimension.
+      meter.input = Math.max(meter.input, meter.baseInput + (input ?? total - output!));
+      meter.output = Math.max(meter.output, meter.baseOutput + (output ?? total - input!));
     }
     if (!Number.isSafeInteger(delta) || delta <= 0) return meter ? [this.saveOctieRun(id, octie)] : [];
     this.octieBalance();
@@ -1211,11 +1231,11 @@ function toJson(value: unknown) {
   return value === null ? null : JSON.stringify(value);
 }
 
-function open(path: string) {
+function open(path: string, worker:boolean) {
   let database: DatabaseSync | undefined;
   try {
     // The wait covers a previous owner that was killed and has not released its lock yet.
-    database = new DatabaseSync(path, { timeout: 2000 });
+    database = new DatabaseSync(path, { timeout: worker ? 50 : 2000 });
     // The exclusive lock is held until close, so a second writer fails here even if it got past the window lock.
     database.exec("PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; BEGIN EXCLUSIVE; COMMIT");
     return database;

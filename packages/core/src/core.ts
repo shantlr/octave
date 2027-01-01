@@ -1999,7 +1999,7 @@ export class Core {
           const status = run.status === "stopping" ? "expired" : "pending";
           splitReply(this.#store, link);
           const afterEntryId = this.#store.lastEntryId(runId);
-          const request: PermissionRequest = { id: message.requestId, afterEntryId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession && !this.#store.findDiscussion(discussionId)?.octie ? "available" : null, status, ...(message.outsideSandbox && { outsideSandbox: true }) };
+          const request: PermissionRequest = { id: message.requestId, afterEntryId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession && this.#store.octieRun(discussionId)?.submission !== run.submissionId ? "available" : null, status, ...(message.outsideSandbox && { outsideSandbox: true }) };
           this.#store.addRequest(request, message.activityId);
           return [{ type: "request.changed", request }, ...(status === "pending" ? [this.#setRunStatus(runId, "waiting")] : [])];
         }
@@ -2190,8 +2190,7 @@ export class Core {
           octie.status="running";
           delete octie.answer;
         } else if (!isLive(run.status)) {
-          octie.status = run.failure!=="token-limit" ? "failed" : capped(octie) ? "pending" :
-            this.#store.octieBalance().remaining<=0 ? "paused" : "failed";
+          octie.status = run.failure!=="token-limit" ? "failed" : capped(octie) ? "pending" : "paused";
         }
         if (before!==octie.status) changes.push(this.#store.saveOctieRun(run.discussionId,octie));
       }

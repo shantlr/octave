@@ -19,15 +19,19 @@ const typesIn = ({ said }: Followed) => said.map(({ type }) => type);
 const sequenceOf = ({ said }: Followed) => Math.max(0, ...said.map((message) => (typeof message.sequence === "number" ? message.sequence : 0)));
 const leaves = "cp report.txt /srv/reports";
 
-test.concurrent("an Octie waiting on one file survives detachment and asks again for another read", async () => {
-  const place = await thisMac();
+test.each(["local","runner"])("an Octie on %s survives detachment and asks again for another read", async kind => {
+  const place = kind==="local" ? await thisMac() : await aRunner();
   try {
     place.agents.onAgent = agent => { if ("loadsTools" in agent) agent.loadsTools = true; };
-    const run = sampleRun({ octie: true, connectionId: randomUUID(), selection: { backendId: "codex", modelId: null, thinkingId: null } });
+    const check = vi.fn(()=>({text:"allow",isError:false}));
+    const run = sampleRun({ octie: true,
+      historyTools:[{name:"octie_allow_request",title:"Private",description:"",inputSchema:{type:"object"},onOffered(){},call:check}],
+      connectionId: randomUUID(), selection: { backendId: "codex", modelId: null, thinkingId: null } });
     const first = place.start(run);
     const agent = await place.agents.codex("Hello");
     const start = await agent.started(1);
     agent.records(start);
+    expect(check).toHaveBeenCalledOnce();
     const read = () => agent.callTool("octave", "read_octie_file", { path: fileURLToPath(import.meta.url), required: true });
     const result = read();
     await soon(() => expect(requestsIn(first)).toHaveLength(1));
