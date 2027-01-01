@@ -634,7 +634,8 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .dialog .close { position: absolute; top: 16px; right: 16px; }
 .dialog .lead { margin: 2px 40px 18px 0; font-size: 13px; color: var(--sub); }
 .dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
-.dialog footer span { flex: 1; font-size: 13px; color: var(--sub); }
+/* Only the message beside the buttons. The words in a button can lie in elements of their own and keep its color. */
+.dialog footer > span { flex: 1; font-size: 13px; color: var(--sub); }
 .dialog footer .quiet { height: 34px; padding: 0 12px; font-size: 13px; font-weight: 550; color: var(--ink); }
 .dialog [role="alert"] { color: var(--warning); font-size: 13px; }
 .none { font-size: 13px; color: var(--sub); }

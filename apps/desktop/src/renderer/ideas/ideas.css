@@ -93,7 +93,7 @@
 .dialog.quick-idea .quick-idea-text:focus-visible { outline: none; }
 .quick-idea-text::placeholder { color: var(--sub); }
 .dialog.quick-idea footer { gap: 10px; margin: 0; padding: 10px 14px 14px 20px; border: 0; }
-.dialog.quick-idea footer span { font-size: 12px; }
+.dialog.quick-idea footer > span { font-size: 12px; }
 .quick-idea .primary { padding: 0 12px; }
 
 .linked-notes { display: flex; flex-direction: column; background: var(--side); }

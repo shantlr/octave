@@ -17,6 +17,8 @@ import { drawn } from "../support/studio.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 import { checkCopy, copyReply } from "../support/copy-block.ts";
+import { expectPrimary, expectWaiting } from "../support/button-colors.ts";
+import { holdLaunches } from "../support/held-launches.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -1144,6 +1146,98 @@ test("refocusing Quick fix prevents launch until the current branch list arrives
   await expect(button(octave, "Start")).toBeDisabled();
   expect((await workspace(octave)).implementations).toHaveLength(0);
   await octave.quit();
+});
+
+/** The message, Cancel and the main button share one line, and the two buttons stay at its end. */
+async function expectFooterAligned(launch: Locator) {
+  const footer = (await launch.locator("footer").boundingBox())!;
+  const cancel = (await launch.getByRole("button", { name: "Cancel", exact: true }).boundingBox())!;
+  const main = (await launch.locator("footer .primary").boundingBox())!;
+  const message = (await launch.locator("footer > [role=alert]").boundingBox())!;
+  expectNear(main.x + main.width, footer.x + footer.width);
+  expectNear(cancel.x + cancel.width + 8, main.x);
+  expectNear(cancel.y + cancel.height / 2, main.y + main.height / 2);
+  expect(message.x).toBeGreaterThanOrEqual(footer.x - 1);
+  expect(message.x + message.width).toBeLessThanOrEqual(cancel.x);
+  return { cancel, main };
+}
+
+test("the main button of a launch stays readable while it waits, after a failure and beside a long message", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const long = "release-of-the-orchard-with-a-name-that-needs-several-lines";
+  git(root, "branch", long);
+  const octave = await open(lab, agents, "launch-button", root);
+  const { page } = octave;
+  const capture = (name: string) => page.screenshot({ path: `test-reports/screenshots/launch-${name}.png`, animations: "disabled", scale: "css" });
+  const startIn = (launch: Locator) => launch.locator("footer .primary");
+
+  await test.step("an approved brief: each key and click starts once", async () => {
+    await button(octave, "Discussion menu").click();
+    await button(octave, "Decisions & brief history").click();
+    await button(octave, "Edit brief").click();
+    await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
+    await button(octave, "Approve & implement").click();
+    const launch = dialog(octave, "Implement now");
+    await expect(field(page, "Start from")).toContainText("main · ");
+    await expectPrimary(startIn(launch), (state) => capture(`brief-${state}`));
+    const idle = await expectFooterAligned(launch);
+
+    const launches = await holdLaunches(octave);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expectWaiting(startIn(launch));
+    await expect(startIn(launch)).toHaveText(/Starting$/);
+    await capture("brief-waiting");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await startIn(launch).click({ force: true });
+    expect(await launches.asked()).toBe(1);
+    await launches.fail();
+    await expect(launch.locator("footer > [role=alert]")).toHaveText("Nothing was started. Try again.");
+    await expect(launch.locator("footer > [role=alert]")).toHaveCSS("color", await warning(page));
+    expect(await expectFooterAligned(launch)).toEqual(idle);
+    await expectPrimary(startIn(launch));
+    await page.mouse.move(0, 0);
+    await capture("brief-failed");
+
+    await startIn(launch).click();
+    await expectWaiting(startIn(launch));
+    expect(await launches.asked()).toBe(2);
+    await launches.fail();
+    await expect(startIn(launch)).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(launch).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("a quick fix: a long message keeps the buttons where they are", async () => {
+    await openQuickFix(octave, "Check the label");
+    const launch = dialog(octave, "Quick fix");
+    await expectPrimary(startIn(launch), (state) => state === "ready" ? capture("quick-fix-ready") : Promise.resolve());
+    const idle = await expectFooterAligned(launch);
+    await choose(page, "Start from", { value: `refs/heads/${long}` });
+    git(root, "branch", "-m", long, "renamed");
+    await page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+    await expect(launch.locator("footer > [role=alert]")).toContainText(long);
+    await expect(launch.locator("footer > [role=alert]")).toHaveCSS("color", await warning(page));
+    await expect(startIn(launch)).toBeDisabled();
+    await expect(startIn(launch)).toHaveCSS("opacity", "0.45");
+    const blocked = await expectFooterAligned(launch);
+    expect([blocked.cancel.x, blocked.main.x, blocked.main.width]).toEqual([idle.cancel.x, idle.main.x, idle.main.width]);
+    await launch.locator("footer > [role=alert]").scrollIntoViewIfNeeded();
+    await capture("quick-fix-long-message");
+    await choose(page, "Start from", { value: "refs/heads/renamed" });
+    await expectPrimary(startIn(launch));
+  });
+  await octave.quit();
+});
+
+/** As the browser computes it. */
+const warning = (page: Page) => page.evaluate(() => {
+  const { document, getComputedStyle } = globalThis as any;
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = "var(--warning)";
+  const { color } = getComputedStyle(probe);
+  probe.remove();
+  return color as string;
 });
 
 test("returning to a repository waits for its new branch list", async ({ lab, agents }) => {

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { designReference, emptyBrief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Page } from "@playwright/test";
+import { colorsOf } from "../support/button-colors.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { approvedState, startPaste } from "../support/studio.ts";
 
@@ -177,6 +178,13 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     await openHandoff(again);
     await expect(text(again)).toContainText("- B1 (design");
     await button(again, "Ready").click();
+    await test.step("the buttons of the preview have one color, whether their words change while they wait or not", async () => {
+      const ink = "rgb(32, 33, 57)";
+      expect((await colorsOf(button(again, "Save as…"))).words).toEqual({ "Save as…": ink });
+      expect((await colorsOf(button(again, "Export folder…"))).words).toEqual({ "Export folder…": ink });
+      expect((await colorsOf(button(again, "Copy Markdown"))).words).toEqual({ "Copy Markdown": ink });
+      await again.page.screenshot({ path: "test-reports/screenshots/handoff-ready-buttons.png", animations: "disabled", scale: "css" });
+    });
     expect(await again.page.getByLabel("Approved Markdown").textContent()).toBe(frozen);
     await expect(approved(again)).toContainText("A1 · Quiet log");
     await expect(approved(again).frameLocator("iframe").locator("h1")).toHaveText("Quiet log");
