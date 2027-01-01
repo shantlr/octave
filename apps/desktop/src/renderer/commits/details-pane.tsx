@@ -25,11 +25,12 @@ export function DetailsPane({ actions, box, detailsWidth, onDetailsWidth, commit
   });
   const width = useRef(detailsWidth ?? standard.width);
   const height = useRef(standard.height);
-  // The divider changes them from here on, without a render.
+  // The divider changes them from here on, without a render. When a hidden tab comes back, `box` is not set yet, but the element is there.
   useLayoutEffect(() => {
-    box.current!.style.setProperty("--details-width", `${width.current}px`);
-    box.current!.style.setProperty("--details-height", `${height.current}px`);
-  }, [box]);
+    const { style } = pane.current!.parentElement!;
+    style.setProperty("--details-width", `${width.current}px`);
+    style.setProperty("--details-height", `${height.current}px`);
+  }, []);
   useLayoutEffect(() => {
     pane.current!.scrollTo(0, 0);
   }, [commit.hash]);

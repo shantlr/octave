@@ -3,6 +3,7 @@ import { isLive, type ImplementationResults, type RepositoryChanges, type Worksp
 import type { Record as RecordDiagnostic } from "../../diagnostics.ts";
 import { toView, type StoredImplementation } from "../../implementations/store.ts";
 import type { Store } from "../../store.ts";
+import { BranchMonitor, type WatchFolder } from "./branch-monitor.ts";
 import { standingOf, unmergedIn, type LifecycleEvent, type Merge } from "./events.ts";
 import { contains, countCommits, findEffect, isShallow, readBranches, wasAt } from "./git-evidence.ts";
 import { briefsOf } from "./progress.ts";
@@ -16,6 +17,8 @@ interface Host {
   isBusy: (discussionId: string) => boolean;
   /** The changed files with the marks of the person. */
   readFiles: (discussionId: string, repositoryId: string) => Promise<RepositoryChanges | undefined>;
+  /** Only for tests. */
+  watchFolder?: WatchFolder | undefined;
 }
 
 /** Who merges says what was approved. Git decides whether it happened. */
@@ -28,11 +31,9 @@ export interface MergeClaim {
   target: string;
 }
 
-/** A person can also merge or revert outside of Octave, and nothing tells about that. */
-const lookPause = 60_000;
 /** Files are often marked one right after the other. */
 const viewPause = 500;
-/** Somebody who reads the knowledge asks for it again with each key. */
+/** Somebody who reads the knowledge asks for it again with each key. By repository. */
 const interestPause = 2000;
 
 /**
@@ -45,14 +46,24 @@ export class Lifecycle {
   /** By implementation: what the last look was about. The same refs give the same answer. */
   readonly #looked = new Map<string, string>();
   readonly #views = new Map<string, NodeJS.Timeout>();
+  /** A person can also merge or revert outside of Octave. */
+  readonly #monitor: BranchMonitor;
   #queue: Promise<void> = Promise.resolve();
-  #isWaiting = false;
-  #lastInterest = 0;
-  #timer: NodeJS.Timeout | undefined;
+  /** The checkouts that the next look is about. */
+  #wanted: Set<string> | "all" | undefined;
+  /** Work whose repository is among the watched ones. */
+  readonly #followed = new Set<string>();
+  /** By checkout. */
+  readonly #lastInterest = new Map<string, number>();
   #isClosed = false;
 
   constructor(host: Host) {
     this.#host = host;
+    this.#monitor = new BranchMonitor({
+      paths: () => host.store.implementations.repositoryPaths(),
+      changed: (paths) => this.#lookSoon(paths),
+      watchFolder: host.watchFolder,
+    });
   }
 
   /** Also covers what happened before this version, and what a crash cut off. */
@@ -66,13 +77,12 @@ export class Lifecycle {
       }
       return [];
     });
-    this.#timer = setInterval(() => this.#lookSoon(), lookPause).unref();
-    this.#lookSoon();
+    this.#monitor.start();
   }
 
   close() {
     this.#isClosed = true;
-    clearInterval(this.#timer);
+    this.#monitor.close();
     for (const timer of this.#views.values()) clearTimeout(timer);
   }
 
@@ -94,10 +104,15 @@ export class Lifecycle {
         case "implementation.changed":
           touched.add(change.implementation.discussionId);
           this.#followCompletion(change.implementation);
+          this.#followRepository(change.implementation);
           break;
         case "run.changed":
           touched.add(change.run.discussionId);
-          if (!isLive(change.run.status) && store.implementations.findByDiscussion(change.run.discussionId)) this.#lookSoon();
+          if (!isLive(change.run.status)) this.#lookSoon(this.#sharing(store.implementations.findByDiscussion(change.run.discussionId)?.repositoryPath));
+          break;
+        case "feature.changed":
+          // The shared branch of a plan went into main.
+          if (change.feature.merge?.status === "merged") this.#lookSoon(this.#sharing(store.review.findRepository(change.feature.repositoryId)?.path));
           break;
         case "entry.added": {
           touched.add(change.entry.discussionId);
@@ -126,10 +141,14 @@ export class Lifecycle {
   }
 
   /** Somebody is reading what is known, so it should be of now. What is new arrives as a change. */
-  noteInterest() {
-    if (Date.now() - this.#lastInterest < interestPause) return;
-    this.#lastInterest = Date.now();
-    this.#lookSoon();
+  noteInterest(discussionId: string) {
+    const { store } = this.#host;
+    const discussion = store.findDiscussion(discussionId);
+    if (!discussion) return;
+    const now = Date.now();
+    const paths = store.implementations.repositoryPaths([discussion.homeProjectId, ...discussion.linkedProjectIds]).filter((path) => now - (this.#lastInterest.get(path) ?? 0) >= interestPause);
+    for (const path of paths) this.#lastInterest.set(path, now);
+    this.#lookSoon(new Set(paths));
   }
 
   /** The person marked a file. Whether that was the last one takes a look at the checkout. */
@@ -164,36 +183,68 @@ export class Lifecycle {
     });
   }
 
-  /** Asks Git about every implementation. Only reads. */
-  look() {
+  /** Asks Git about the implementations of these checkouts, or about every one. Only reads. */
+  look(paths?: ReadonlySet<string>) {
     return this.#enqueue(async () => {
       const { store, isBusy, record } = this.#host;
-      const works = store.implementations.all().filter(({ branch, discussionId }) => branch !== null && !isBusy(discussionId));
-      for (const [path, group] of Map.groupBy(works, ({ repositoryPath }) => repositoryPath)) {
-        try {
-          const branches = await readBranches(path);
-          // One answer for all of them, because each question starts a process.
-          const isWhole = !(await isShallow(path));
-          for (const implementation of group) await this.#lookAt(implementation, branches, isWhole);
-        } catch {
-          // The repository was moved or cannot be read. That says nothing about the work, so everything stays as it was.
-          if (!this.#isClosed) record("lifecycle.look-failed");
+      const works = (paths ? store.implementations.inRepositories([...paths]) : store.implementations.all()).filter(({ branch, discussionId }) => branch !== null && !isBusy(discussionId));
+      // Worktrees of one repository have the same branches, whichever of them a project names.
+      for (const group of Map.groupBy(works, ({ repositoryPath }) => this.#monitor.repositoryOf(repositoryPath)).values()) {
+        const state = await this.#readRefs(new Set(group.map(({ repositoryPath }) => repositoryPath)));
+        let hasFailed = state === undefined;
+        for (const implementation of state ? group : []) {
+          try {
+            await this.#lookAt(implementation, state!.branches, state!.isWhole);
+          } catch {
+            hasFailed = true;
+          }
         }
+        // The repository was moved or cannot be read. That says nothing about the work, so everything stays as it was.
+        if (hasFailed && !this.#isClosed) record("lifecycle.look-failed");
       }
     });
   }
 
-  #lookSoon() {
-    if (this.#isWaiting || this.#isClosed) return;
-    this.#isWaiting = true;
+  /** One answer for all work in a repository, because each question starts a process. Any of its checkouts can give it. */
+  async #readRefs(paths: ReadonlySet<string>) {
+    for (const path of paths) {
+      try {
+        return { branches: await readBranches(path), isWhole: !(await isShallow(path)) };
+      } catch {
+        // Another worktree may still be there.
+      }
+    }
+    return undefined;
+  }
+
+  /** What waits already is looked at together. */
+  #lookSoon(paths?: ReadonlySet<string>) {
+    if (this.#isClosed || paths?.size === 0) return;
+    const isWaiting = this.#wanted !== undefined;
+    if (!paths || this.#wanted === "all") this.#wanted = "all";
+    else this.#wanted = new Set([...(this.#wanted ?? []), ...paths]);
+    if (isWaiting) return;
     // Never in the middle of a change.
     queueMicrotask(() => {
-      const start = this.#queue;
-      void start.then(() => {
-        this.#isWaiting = false;
-        return this.look();
+      void this.#queue.then(() => {
+        const wanted = this.#wanted;
+        this.#wanted = undefined;
+        return this.look(wanted === "all" ? undefined : wanted);
       });
     });
+  }
+
+  /** Every checkout that shares its branches with this one. */
+  #sharing(path: string | undefined) {
+    return path === undefined ? new Set<string>() : this.#monitor.sharing(path);
+  }
+
+  /** The first work in a repository makes its branches matter. */
+  #followRepository({ id, branch }: Pick<StoredImplementation, "id" | "branch">) {
+    if (branch === null || this.#followed.has(id)) return;
+    this.#followed.add(id);
+    // The change is not saved yet.
+    queueMicrotask(() => !this.#isClosed && void this.#monitor.follow());
   }
 
   /** One at a time, so no two looks write down the same thing. */

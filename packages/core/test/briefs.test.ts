@@ -272,7 +272,7 @@ test("the agent splits a brief with questions, a parked question stays in its ow
   const parked = split.plan!.outcomes.map((outcome) => outcome.id === "retry" ? { ...outcome, document: parkInDocument(outcome.document, "How many retries?") } : outcome);
   expect(save({ ...split, plan: { ...split.plan!, outcomes: parked } })).toEqual({ status: "accepted" });
   // The windows get the new text with the event, so their count follows.
-  expect(first.events.at(-1)).toMatchObject({ type: "brief.changed", brief: { plan: { outcomes: [{ document: "Retry.\n\n## Acceptance checks\n- [ ] Retries once\n\n## Parked for later\n- How many retries?" }, { document: outcomes[1]!.document }] } } });
+  expect(first.events.findLast(({ type }) => type === "brief.changed")).toMatchObject({ brief: { plan: { outcomes: [{ document: "Retry.\n\n## Acceptance checks\n- [ ] Retries once\n\n## Parked for later\n- How many retries?" }, { document: outcomes[1]!.document }] } } });
   expect(save({ ...split, plan: split.plan! })).toEqual({ status: "rejected", reason: "out-of-date" });
   first.core.close();
   expect(start().workspace().briefs[diagnostics]!.plan!.outcomes.map(({ document }) => document)).toEqual([parked[0]!.document, outcomes[1]!.document]);

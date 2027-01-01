@@ -1,7 +1,7 @@
 import type { BriefChange, BriefWork } from "@octave/contracts";
 import { upsert } from "../upsert.ts";
 
-export function applyBriefChange(work: BriefWork, change: BriefChange): BriefWork {
+export function applyBriefChange(work: BriefWork, change: Exclude<BriefChange, { type: "brief.outlined" }>): BriefWork {
   switch (change.type) {
     case "brief.approved":
       return { ...work, revisions: [...work.revisions, change.revision] };

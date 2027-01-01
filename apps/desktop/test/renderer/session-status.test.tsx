@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { workspace, discussion } from "../sample-workspace.ts";
-import { emptyBrief, type Implementation, type PermissionRequest, type Run, type RunStatus } from "@octave/contracts";
+import { emptyBrief, outlineOf, type Implementation, type PermissionRequest, type Run, type RunStatus } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { sessionStatus } from "../../src/renderer/session-status.ts";
 import { initialState, reduce } from "../../src/renderer/workspace-state.ts";
@@ -86,4 +86,19 @@ test("merged work beside a brief that nobody started is unfinished, and activity
   expect(dropped.summaries.get("plan")).toBe("Dropped");
   expect(dropped.briefDrafts.has("plan")).toBe(true);
   expect(status([], []).briefDrafts.size).toBe(0);
+});
+
+test("the plan of a discussion that nobody opened has the same tree in the sidebar", () => {
+  const plan = { branch: "main", outcomes: [["base"], ["next", "base"]].map(([id, ...requires]) => ({ id: id!, title: `Brief ${id}`, document: "", requires, mockups: [], ...(id === "next" && { type: "experiment" as const }) })) };
+  const snapshot = { ...workspace, discussions: [discussion("plan"), discussion("one")] };
+  for (const implementations of [[], [work("one", { scope: { type: "brief", revisionId: "ready" } as Implementation["scope"] })]]) {
+    const revision = { id: "ready", discussionId: "plan", number: 1, title: "Base", markdown: "", evidence: [], decisions: [], artifacts: [{ id: "base", kind: "outcome" as const, label: "", revision: null }], approvedAt: "" };
+    const briefs = { plan: { ...emptyBrief, plan } };
+    const whole = reduce(initialState, { type: "loaded", workspace: { ...snapshot, implementations, briefs, briefWork: { updates: [], drafts: [], revisions: [revision] } } });
+    const outlined = reduce(initialState, { type: "loaded", workspace: { ...snapshot, implementations, details: [], outlines: { plan: outlineOf(briefs.plan, [revision]) } } });
+    const { briefTrees, briefDrafts } = sessionStatus(outlined);
+    expect(briefTrees.get("plan")?.map(({ id, type, sessionId }) => [id, type, sessionId])).toEqual([["base", undefined, implementations[0]?.discussionId], ["next", "experiment", undefined]]);
+    const expected = sessionStatus(whole);
+    expect([briefTrees, briefDrafts]).toEqual([expected.briefTrees, expected.briefDrafts]);
+  }
 });

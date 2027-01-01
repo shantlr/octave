@@ -1,7 +1,7 @@
 import { useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
 import { mainOf, receiverOf, receiversOf } from "../conversation/threads.ts";
-import { isLive, renderMessage, resolveAgent, maxMessageLength, renderTweak, withSelectedDesign, type DesignComment, type DesignPlace, type DesignRevision, type DesignsSnapshot, type QuestionPaneSide, type SelectedDesign, type SubmittedDraft, type TweakAction, type TweakPart, type TweakSettings, type WorkspaceSnapshot } from "@octave/contracts";
+import { isLive, renderMessage, resolveAgent, maxMessageLength, renderTweak, withSelectedDesign, type DesignComment, type DesignPlace, type DesignRevision, type DesignsSnapshot, type QuestionPaneSide, type SelectedDesign, type SubmittedDraft, type TweakAction, type TweakPart, type TweakSettings, type WorkspaceSnapshot, type WorkspaceView } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { askInDraft, type Ask } from "./ask.ts";
 import type { CameraMemory } from "./map/map-camera.ts";
@@ -61,6 +61,9 @@ export interface StudioView extends Look, ReplyParts {
   /** What just happened, or did not. */
   notice?: { text: string; isProblem: boolean } | undefined;
 }
+
+/** Who gets a message does not depend on what was said before. */
+const agentsOnly: WorkspaceView = { opened: [], ideas: [], drafts: [] };
 
 /** The revision that goes along with a message. */
 export interface Selected {
@@ -220,7 +223,7 @@ export function useStudio({ panes, active }: StudioOptions) {
   };
   // Read the saved target and receiver together, even if the pane has since switched discussions.
   const sendComment = async (discussionId: string, id: string) => {
-    const snapshot = await window.octave.getWorkspace();
+    const snapshot = await window.octave.getWorkspace({ ...agentsOnly, opened: [discussionId] });
     const comment = snapshot.designComments.find((item) => item.id === id && item.discussionId === discussionId);
     const receiver = receiverIn(snapshot, discussionId);
     if (!comment || !receiver) return false;
@@ -233,7 +236,7 @@ export function useStudio({ panes, active }: StudioOptions) {
   const sendTweak = async (revision: DesignRevision, label: string, action: TweakAction, part: TweakPart, settings: TweakSettings) => {
     // The conversation beside the Studio, which can be a thread.
     const discussionId = viewId(revision.discussionId);
-    const receiver = receiverIn(await window.octave.getWorkspace(), discussionId);
+    const receiver = receiverIn(await window.octave.getWorkspace(agentsOnly), discussionId);
     if (!receiver) return "Choose a model to send.";
     const text = withSelectedDesign({ label, title: revision.title, path: revision.studio?.path ?? null }, renderTweak(action, part, settings));
     const commit = action === "commit" && { commit: { revisionId: revision.id, part: part.id, settings } };
@@ -329,7 +332,7 @@ export function useStudio({ panes, active }: StudioOptions) {
       if (typeof extra === "string") return problem(discussionId, extra);
       if (extra.text === "" && extra.comments.length === 0) return;
       const threadId = viewId(discussionId);
-      const receiver = receiverIn(await window.octave.getWorkspace(), threadId);
+      const receiver = receiverIn(await window.octave.getWorkspace(agentsOnly), threadId);
       if (!receiver) return problem(discussionId, "Nothing was sent. Choose a model in the conversation first.");
       const message = renderMessage(extra.text, [], [], extra.comments);
       const about = selectedIn(designsOf(useWorkspaceStore.getState().workspace!.designs, discussionId), discussionId);
@@ -420,7 +423,7 @@ export function useStudio({ panes, active }: StudioOptions) {
           if (!comment || !await sendComment(thread, comment.id)) return problem(discussionId, failed);
         } else {
           if (!words?.trim()) return;
-          const receiver = receiverIn(await window.octave.getWorkspace(), thread);
+          const receiver = receiverIn(await window.octave.getWorkspace(agentsOnly), thread);
           if (!receiver) return problem(discussionId, "Choose a model in the conversation first.");
           const failure = await receiver.deliver(`general ${thread}`, words.trim(), { text: "", returned: words, commentIds: [] });
           if (failure) return problem(discussionId, failure);

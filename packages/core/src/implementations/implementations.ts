@@ -334,7 +334,7 @@ export class Implementations {
         // Another repository has another branch of this name.
         if (feature && destination === feature.ref && feature.repositoryId !== repository.id) return { status: "rejected", reason: "unknown-repository" };
         if (feature?.merge?.status === "merging") return { status: "rejected", reason: "feature-merging" };
-        const row = planRows(plan, revision.discussionId, store.briefs.snapshot().revisions, store.implementations.snapshot()).find(item => item.node.id === outcomeId(revision));
+        const row = planRows(plan, revision.discussionId, store.briefs.revisions(revision.discussionId), store.implementations.snapshot()).find(item => item.node.id === outcomeId(revision));
         if (!row || revision.artifacts.find(ref => ref.kind === "outcome")?.revision !== "version-" + (plan.history?.[row.node.id]?.version ?? saved.agentVersion) || row.run || row.blocked || row.parents.some(parent => !parent?.scope.experiment && parent?.repositoryId !== repository.id) ||
             request.baseRef !== destination || request.targetRef !== request.baseRef) return { status: "rejected", reason: "unknown-brief" };
       }
@@ -629,7 +629,7 @@ export class Implementations {
     const source = implementation.planningDiscussionId;
     const plan = source && this.#host.store.briefs.find(source)?.plan;
     if (plan && implementation.status !== "started") {
-      const row = planRows(plan, source!, this.#host.store.briefs.snapshot().revisions, this.#host.store.implementations.snapshot()).find(r => r.run?.id === id);
+      const row = planRows(plan, source!, this.#host.store.briefs.revisions(source!), this.#host.store.implementations.snapshot()).find(r => r.run?.id === id);
       for (const parent of row?.parents ?? []) {
         if (parent?.scope.experiment?.shares.length) continue;
         if (!parent?.completion || !(await isAncestor(location, parent.completion.result, base))) {

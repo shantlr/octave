@@ -1,7 +1,7 @@
 import { Opal } from "../ui/opal.tsx";
 import { useShortcuts } from "../ui/keys.ts";
 import { branchNameOf, maxExcerptLength, reviewTreeWidths, reviewViews, type ReviewFile, type ReviewState } from "@octave/contracts";
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Activity, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CompletionBar } from "../completion/completion-bar.tsx";
 import { Icon } from "../controls.tsx";
 import { TreePanel, useIsNarrow } from "../file-tree/tree-panel.tsx";
@@ -98,7 +98,12 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
   const runnerId = useWorkspaceStore(state => state.workspace?.discussions.find(d => d.id === discussionId)?.runnerId);
   const runner = useWorkspaceStore(state => state.workspace?.runners?.find(r => r.id === runnerId));
   const implementation = useWorkspaceStore(state => state.workspace?.implementations.find(i => i.discussionId === discussionId));
-  const commits = useImplementationCommits(discussionId, completion, implementation?.completion?.status === "merged");
+  const isMerged = implementation?.completion?.status === "merged";
+  const commits = useImplementationCommits(discussionId, completion, { isMerged, isVisible: !isChanges });
+  // The look at the merge counts them, so the list can wait until somebody wants to see it.
+  const commitCount = isMerged ? undefined : preview ? preview.commits ?? undefined : commits.status === "loaded" ? commits.commits.length : undefined;
+  const [hadCommits, setHadCommits] = useState(false);
+  if (!isChanges && !hadCommits) setHadCommits(true);
   const changes = look?.changes;
   const head = isTurn ? undefined : changes && (changes.head?.slice(0, 7) ?? "no commit yet") +
     (changes.base ? ` · ${isStarted ? "compared with" : isResult ? "into" : "since"} ${nameBase(changes.base)}` : "");
@@ -115,7 +120,7 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
         {review.discussion.isClosed && <small>Closed</small>}
         <strong title={review.discussion.title}>{review.discussion.title}</strong>
       </div>
-      {review.isImplementation && <ReviewTabs id={tabsId} shown={tab} count={commits.status === "loaded" ? commits.commits.length : undefined} onShow={onTab} />}
+      {review.isImplementation && <ReviewTabs id={tabsId} shown={tab} count={commitCount} onShow={onTab} />}
       {review.repositories.length > 0 && (
         <Select
           label="Repository"
@@ -132,8 +137,13 @@ function Review({ discussionId, review, reload, isStopped, turnId, onTurn, tab: 
   const commitsPanel = review.isImplementation && (
     <div className="review-page commits-tab" {...panel("commits")}>
       <Opal waiting={commits.status === "loading" && !isChanges} label="Loading commits" />
-      <CommitsTab state={commits} projectId={review.repositories[0]?.projectId ?? ""} repositoryId={implementation?.repositoryId ?? ""} isRemote={runnerId !== undefined}
-        startName={implementation ? branchNameOf(implementation.baseRef) : ""} targetName={branchNameOf(preview?.target.ref ?? implementation?.targetRef ?? implementation?.baseRef ?? "")} />
+      {/* Out of sight, it keeps the chosen commit but no timer. Nothing is drawn before the first visit. */}
+      {hadCommits && (
+        <Activity mode={isChanges ? "hidden" : "visible"}>
+          <CommitsTab state={commits} projectId={review.repositories[0]?.projectId ?? ""} repositoryId={implementation?.repositoryId ?? ""} isRemote={runnerId !== undefined}
+            startName={implementation ? branchNameOf(implementation.baseRef) : ""} targetName={branchNameOf(preview?.target.ref ?? implementation?.targetRef ?? implementation?.baseRef ?? "")} />
+        </Activity>
+      )}
     </div>
   );
 

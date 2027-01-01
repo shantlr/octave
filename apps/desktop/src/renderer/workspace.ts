@@ -1,9 +1,9 @@
-import type { WorkspaceEvent } from "@octave/contracts";
 import { useEffect, useEffectEvent, useLayoutEffect } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { createDrafts, draftId, type DraftActions, type DraftPlace } from "./drafts.ts";
-import { initialState, reduce, visibleThread, type Action, type WorkspaceState } from "./workspace-state.ts";
+import { createLoader, type Loader } from "./loader.ts";
+import { hasContent, hasIdeas, ideasKey, initialState, reduce, visibleThread, type Action, type WorkspaceState } from "./workspace-state.ts";
 
 interface WorkspaceActions extends DraftActions {
   dispatch: (action: Action) => void;
@@ -43,6 +43,41 @@ useWorkspaceStore.subscribe((state, previous) => {
   }
 });
 
+let current: Loader | undefined;
+/** One for the window. Made when it is first used, because tests read this file without a bridge. */
+function loader() {
+  const { dispatch } = useWorkspaceStore.getState();
+  return (current ??= createLoader({ bridge: window.octave, get: useWorkspaceStore.getState, dispatch, savedSelection }));
+}
+
+export type Loading = "loading" | "failed" | undefined;
+
+/** Loads whatever is missing for as long as somebody shows it, also again after a reload dropped it. */
+function useLoad(key: string | undefined, isMissing: (state: WorkspaceState) => boolean, load: () => void): Loading {
+  const status = useWorkspaceStore((state): Loading => (key === undefined || !isMissing(state) ? undefined : state.failedLoads.has(key) ? "failed" : "loading"));
+  const generation = useWorkspaceStore(state => state.loadedCount);
+  const start = useEffectEvent(load);
+  useEffect(() => {
+    if (status === "loading") start();
+  }, [key, status, generation]);
+  return status;
+}
+
+/** Messages, brief, mockups and everything else that belongs to a discussion. Undefined once it is here. */
+export const useContent = (discussionId: string | undefined) =>
+  useLoad(discussionId, ({ workspace }) => !hasContent(workspace, discussionId!), () => loader().discussion(discussionId!));
+
+/** For a part of the screen that needs the messages of another discussion. */
+export function LoadContent({ discussionId }: { discussionId: string }) {
+  useContent(discussionId);
+  return null;
+}
+
+export function useProjectIdeas(projectId: string) {
+  useEffect(() => loader().showIdeas(projectId), [projectId]);
+  return useLoad(ideasKey(projectId), ({ workspace }) => !hasIdeas(workspace, projectId), () => loader().ideas(projectId));
+}
+
 /** The text of an editor, which stays in the window for as long as the editor is there. */
 export function useDraft(place: DraftPlace) {
   const id = draftId(place);
@@ -71,35 +106,7 @@ export function useWorkspace() {
   const dispatch = useWorkspaceStore(state => state.dispatch);
 
   useEffect(() => window.octave.onCoreStopped(() => dispatch({ type: "core-stopped" })), [dispatch]);
-  useEffect(() => {
-    let current = true;
-    let queue: WorkspaceEvent[] | undefined;
-    // Keep listening across repairs. A snapshot can already include some buffered events.
-    async function load() {
-      queue = [];
-      try {
-        const workspace = await window.octave.getWorkspace();
-        if (!current) return;
-        dispatch({ type: "loaded", workspace, saved: useWorkspaceStore.getState().workspace ? undefined : savedSelection() });
-        const pending = queue;
-        queue = undefined;
-        for (const event of pending) receive(event);
-      } catch {
-        if (current) dispatch({ type: "core-stopped" });
-      }
-    }
-    function receive(event: WorkspaceEvent) {
-      if (queue) return void queue.push(event);
-      dispatch({ type: "event", event });
-      if (useWorkspaceStore.getState().isStale) void load();
-    }
-    const stop = window.octave.onWorkspaceEvent(receive);
-    void load();
-    return () => {
-      current = false;
-      stop();
-    };
-  }, [dispatch]);
+  useEffect(() => loader().start(), []);
 
   return [{ ...state, workspace }, dispatch] as const;
 }

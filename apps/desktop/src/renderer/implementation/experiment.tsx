@@ -1,7 +1,7 @@
 import { createContext, useContext, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { experimentOf, experimentPaneWidths, isLive, type AgentDefault, type ExperimentRequest, type Implementation, type PassageComment } from "@octave/contracts";
 import { Icon } from "../controls.tsx";
-import { useWorkspaceStore } from "../workspace.ts";
+import { useContent, useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
 import { Button } from "../ui/button.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
@@ -98,6 +98,7 @@ export function ExperimentWorkspace({ children, work, open, agent, comments, mes
   const target = selected ?? work;
   const experiment = experimentOf(target);
   const latest = useWorkspaceStore(state => target && experiment && !experiment.started ? entriesOf(target.discussionId)(state).findLast(entry => entry.role === "agent") : undefined);
+  useContent(experiment && !experiment.started ? target?.discussionId : undefined);
   const isWriting = useWorkspaceStore(state => !!latest && state.runs.some(run => run.id === latest.runId && isLive(run.status)));
   /** Comments go to the agent of the conversation beside the pane, so only its own findings take them. */
   const findings = view?.mode === "results" && target === work ? latest : undefined;

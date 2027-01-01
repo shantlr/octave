@@ -1,8 +1,8 @@
 import type { Implementation } from "@octave/contracts";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { Popover } from "../ui/popover.tsx";
-import { noEditor, openLabel, useEditors } from "./editors.ts";
+import { lookForEditors, noEditor, openLabel, useEditors } from "./editors.ts";
 import { ProblemMessage, useFolderOpener } from "./open-folder.tsx";
 import "./editors.css";
 
@@ -29,6 +29,7 @@ export function OpenWorktree({ implementation, stopped, onEditor }: { implementa
     if (!problem) popover.current?.hidePopover();
     else if (!popover.current?.matches(":popover-open")) popover.current?.showPopover({ source: button.current! });
   }, [problem]);
+  useEffect(() => void lookForEditors(), []);
   if (!settings) return null;
 
   const { current, installed } = settings;
@@ -48,7 +49,9 @@ export function OpenWorktree({ implementation, stopped, onEditor }: { implementa
         aria-disabled={obstacle !== undefined || undefined}
         data-tip={obstacle ?? name}
         data-always-tip
+        onPointerEnter={() => void lookForEditors()}
         onClick={() => {
+          if (obstacle === noEditor) void lookForEditors();
           if (!obstacle && current) opener.open({ type: "worktree", discussionId, repositoryId }, current);
         }}
       >

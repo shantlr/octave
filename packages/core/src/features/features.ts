@@ -77,7 +77,7 @@ export class FeatureBranches {
   recover() {
     const { store } = this.#host;
     // From before shared branches had records of their own.
-    for (const id of Object.keys(store.briefs.briefs())) adoptFeature(store, id);
+    for (const { discussionId } of store.briefs.plannedBranches()) adoptFeature(store, discussionId);
     this.#recoveries = store.features.unfinished().map((feature) => ({ repositoryId: feature.repositoryId, work: this.#track(this.#recoverOne(feature)) }));
     this.#begun.resolve();
   }
@@ -291,7 +291,7 @@ export class FeatureBranches {
 
   #progress(id: string) {
     const { briefs, implementations } = this.#host.store;
-    const { merged, drafts, canMerge } = planProgress(planRows(briefs.find(id)!.plan!, id, briefs.snapshot().revisions, implementations.snapshot()));
+    const { merged, drafts, canMerge } = planProgress(planRows(briefs.find(id)!.plan!, id, briefs.revisions(id), implementations.snapshot()));
     return { merged: merged.map(({ run }) => run!.id), drafts: drafts.map(({ node }) => node.id), canMerge };
   }
 
@@ -356,7 +356,7 @@ export function adoptFeature(store: Store, id: string): WorkspaceChange[] {
   const plan = store.briefs.find(id)?.plan;
   const ref = plan && `refs/heads/${plan.branch}`;
   if (!ref || ref === mainRef || store.features.find(id)) return [];
-  const run = planRows(plan, id, store.briefs.snapshot().revisions, store.implementations.snapshot()).find((row) => row.run?.targetRef === ref)?.run;
+  const run = planRows(plan, id, store.briefs.revisions(id), store.implementations.snapshot()).find((row) => row.run?.targetRef === ref)?.run;
   if (!run) return [];
   store.features.add({ id, repositoryId: run.repositoryId, ref }, true);
   return [{ type: "feature.changed", feature: store.features.find(id)! }];

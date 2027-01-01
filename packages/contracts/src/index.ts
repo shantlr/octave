@@ -5,6 +5,7 @@ export * from "./attachments.ts";
 export * from "./agents.ts";
 export * from "./brief.ts";
 export * from "./brief-document.ts";
+export * from "./brief-outline.ts";
 export * from "./cleanup.ts";
 export * from "./limits.ts";
 export * from "./comments.ts";
@@ -26,11 +27,12 @@ export * from "./prompts.ts";
 export * from "./quota.ts";
 export * from "./review.ts";
 export * from "./selected-design.ts";
+export * from "./plain-line.ts";
 export * from "./steering.ts";
 export * from "./updates.ts";
 export * from "./usage.ts";
 import type { AgentCatalog, AgentDefault, AgentSelection, ModelRef, ProjectAgentOverride, Run, SelectionProblem } from "./agents.ts";
-import { parseBriefCommand, parseMarkdown, type Brief, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
+import { parseBriefCommand, parseMarkdown, type Brief, type BriefOutline, type BriefBridge, type BriefChange, type BriefCommand, type BriefExportCommand, type BriefResults, type BriefWork } from "./brief.ts";
 import { parseCleanupCommand, parseCleanupOverride, type CleanupChange, type CleanupCommand, type CleanupKind, type CleanupOverride, type CleanupTiming, type CleanupWait } from "./cleanup.ts";
 import type { PassageComment, SubmittedDraft } from "./comments.ts";
 import { parseCommitsCommand, type CommitsBridge, type CommitsCommand, type CommitsResults } from "./commits.ts";
@@ -38,7 +40,7 @@ import type { DesignComment } from "./design-comments.ts";
 import { parseCompletionCommand, type CompletionBridge, type CompletionCommand, type CompletionResults } from "./completion.ts";
 import { maxExportLength, parseDesignsCommand, parseMarkup, parseWantedPicture, type PictureResult, type WantedPicture, type DesignCommentChange, type DesignsBridge, type DesignsChange, type DesignsCommand, type DesignsResults, type DesignsSnapshot, type PhoneSize, type PhoneSizesChange } from "./designs.ts";
 import { parseFeatureCommand, type FeatureBranch, type FeatureBridge, type FeatureCommand, type FeatureEvent, type FeatureResults } from "./feature.ts";
-import { parseIdeasCommand, type CommandReader, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot } from "./ideas.ts";
+import { parseIdeasCommand, type CommandReader, type Idea, type IdeaLink, type IdeasBridge, type IdeasChange, type IdeasCommand, type IdeasResults, type IdeasSnapshot, type ProjectIdeas } from "./ideas.ts";
 import { parseSetup, parseImplementationCommand, type Implementation, type ImplementationBridge, type ImplementationCommand, type ImplementationEvent, type ImplementationReadCommand, type ImplementationResults } from "./implementations.ts";
 import type { InventoryResult } from "./inventory.ts";
 import { parseMemoryCommand, type MemoryBridge, type MemoryChange, type MemoryCommand, type MemoryResults, type MemorySettings } from "./memory.ts";
@@ -157,9 +159,12 @@ export interface HistoryPage {
 export const maxHistoryQuery = 256;
 
 /** The first message of a session, as it was sent. */
-export interface HistoryOpening {
+export interface HistoryTopic {
   discussionId: string;
-  text: string;
+  /** The goal of its brief or its work. */
+  goal?: string;
+  /** The first message. Only without a goal. */
+  opening?: string;
 }
 
 /** The first message with all words of a search, for each session that has one. */
@@ -264,42 +269,80 @@ export interface RunnerProbe {
 /** The sidebar repeats at most this many sessions above the projects. */
 export const recentSessionLimit = 8;
 
-export interface WorkspaceSnapshot {
-  runners?: RunnerMachine[];
-  runnerPreferences?: RunnerPreference[];
-  sequence: number;
-  projects: Project[];
-  discussions: Discussion[];
+/** What a window shows. Without one, a snapshot has everything, for tools and tests. */
+export interface WorkspaceView {
+  /** Discussions on screen. Their threads, and the discussion that planned them, come along. */
+  opened: string[];
+  /** Projects whose Ideas are on screen. */
+  ideas: string[];
+  /** Discussions whose saved drafts are needed. */
+  drafts: string[];
+  /** The last event that the window has. Says which discussions got a reply since. */
+  since?: number;
+}
+
+/** What belongs to single discussions, and is only read for those that somebody opens. */
+export interface DiscussionDetails {
   /** Open discussions with a damaged record. Their messages are missing here, and are still saved. */
   unreadable?: string[];
-  /** Where older history continues. Closed discussions are missing until their history is loaded. */
+  /** Where older history continues. Missing for discussions whose messages were not read. */
   older: Record<string, number | null>;
   entries: Entry[];
   runs: Run[];
   requests: PermissionRequest[];
-  drafts: Record<string, string>;
   /** Those that are not sent yet, also of closed discussions. */
   comments: PassageComment[];
   /** Comments on code that belong to a draft. */
   codeComments: CodeComment[];
   /** Comments on mockups that belong to a draft, oldest first. */
   designComments: DesignComment[];
+  /** What the replies of implementations changed, oldest first. */
+  turns: ImplementationTurn[];
+  decisions: DecisionRecord[];
+  briefs: Record<string, Brief>;
+  briefWork: BriefWork;
+  designs: DesignsSnapshot;
+}
+
+/** Everything of some discussions as it was after the event `sequence`. Newer events have to follow. */
+export interface DiscussionContent extends DiscussionDetails {
+  sequence: number;
+  /** Whose details are complete here. Only those in `older` have their messages as well. */
+  details: string[];
+  /** The text of the scope, by implementation. */
+  scopes: Record<string, string>;
+  /** The notes that started these discussions, and those that were saved from them. */
+  notes: Idea[];
+  links: IdeaLink[];
+}
+
+export interface WorkspaceSnapshot extends DiscussionDetails {
+  runners?: RunnerMachine[];
+  runnerPreferences?: RunnerPreference[];
+  sequence: number;
+  projects: Project[];
+  discussions: Discussion[];
+  /** Whose details are here. Missing when nothing was left out. */
+  details?: string[];
+  /** Projects whose Ideas are here. Missing when nothing was left out. */
+  ideasOf?: string[];
+  /** How far the briefs of the other open discussions are. */
+  outlines?: Record<string, BriefOutline>;
+  /** Discussions in which a brief is being drafted right now, when their details can be missing. */
+  drafting?: string[];
+  /** Discussions that got a reply after `since`. */
+  replied?: string[];
+  drafts: Record<string, string>;
   repositories: ProjectRepository[];
-  /** Oldest first. */
+  /** Oldest first. The text of a scope is empty while the details of its discussion are missing. */
   implementations: Implementation[];
   /** The shared branches that exist, one for each plan that has one. */
   features: FeatureBranch[];
-  /** What the replies of implementations changed, oldest first. */
-  turns: ImplementationTurn[];
   /** Messages to working agents that are not part of a discussion, oldest first. */
   steers: Steer[];
   /** The last word of each agent about its subscription. Missing for one that never gave any. */
   quotas: AgentQuota[];
-  decisions: DecisionRecord[];
-  briefs: Record<string, Brief>;
-  briefWork: BriefWork;
   ideas: IdeasSnapshot;
-  designs: DesignsSnapshot;
   sidebarWidth: number;
   /** One for all projects. Null until the person chooses one. */
   commitDetailsWidth: number | null;
@@ -403,7 +446,11 @@ export type CoreCommand =
   | { type: "runner.storage"; id: string }
   | { type: "runner.save-storage"; id: string; folder: string }
   | ({ type: "runner.setup" } & SetupRequest)
-  | { type: "workspace.get" }
+  | { type: "workspace.get"; view?: WorkspaceView }
+  | { type: "discussion.get"; discussionId: string }
+  /** Open discussions without any work in them, so that a new one is not needed. Their drafts can have words. */
+  | { type: "discussion.unused"; projectId: string }
+  | { type: "ideas.get"; projectId: string }
   | { type: "draft.get"; discussionId: string }
   | { type: "draft.save"; discussionId: string; text: string }
   | { type: "message.submit"; discussionId: string; submissionId: string; text: string; selection: AgentSelection; /** Without it, the text itself was the draft. */ draft?: SubmittedDraft }
@@ -423,9 +470,12 @@ export type CoreCommand =
   | { type: "file-pane.resize"; part: FilePanePart; width: number }
   | { type: "experiment-pane.resize"; width: number | null }
   | { type: "history.get"; discussionId: string; before: number | null }
-  /** Both cover every session that the History tab of the project can list, and can have others as well. */
   | { type: "history.firstPrompt"; discussionId: string }
-  | { type: "history.openings"; projectId: string }
+  /** What each of these discussions was about. */
+  | { type: "history.topics"; discussionIds: string[] }
+  /** What an implementation had to do. */
+  | { type: "history.scope"; implementationId: string }
+  /** Covers every session that the History tab of the project can list, and can have others as well. */
   | { type: "history.search"; projectId: string; query: string }
   | { type: "activity.list"; runId: string }
   | { type: "activity.detail"; runId: string; actionId: string }
@@ -479,6 +529,9 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "cleanup.save": ChangeResult;
   "cleanup.include-dropped": ChangeResult;
   "workspace.get": WorkspaceSnapshot;
+  "discussion.get": DiscussionContent | null;
+  "discussion.unused": string[];
+  "ideas.get": ProjectIdeas;
   "draft.get": LoadDraftResult;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -503,7 +556,8 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "experiment-pane.resize": null;
   "history.get": HistoryResult;
   "history.firstPrompt": string | null;
-  "history.openings": HistoryOpening[];
+  "history.topics": HistoryTopic[];
+  "history.scope": string | null;
   "history.search": HistoryMatch[];
   "activity.list": NonNullable<Run["activity"]>;
   "activity.detail": string | null;
@@ -557,7 +611,10 @@ export interface OctaveBridge {
   cleanUpStorage(): Promise<CleanupReport>;
   saveCleanupTiming(kind: CleanupKind, wait: CleanupWait): Promise<CommandResults["cleanup.save"]>;
   includeDropped(isIncluded: boolean): Promise<CommandResults["cleanup.include-dropped"]>;
-  getWorkspace(): Promise<WorkspaceSnapshot>;
+  getWorkspace(view?: WorkspaceView): Promise<WorkspaceSnapshot>;
+  /** `null` for an unknown discussion. */
+  getDiscussion(discussionId: string): Promise<DiscussionContent | null>;
+  findUnused(projectId: string): Promise<string[]>;
   getDraft(discussionId: string): Promise<LoadDraftResult>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
   /** What is written in a dialog, before there is a session for it. */
@@ -587,7 +644,8 @@ export interface OctaveBridge {
   saveExperimentPaneWidth(width: number | null): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
   getFirstPrompt(discussionId: string): Promise<string | null>;
-  getHistoryOpenings(projectId: string): Promise<HistoryOpening[]>;
+  getHistoryTopics(discussionIds: string[]): Promise<HistoryTopic[]>;
+  getHistoryScope(implementationId: string): Promise<string | null>;
   searchHistory(projectId: string, query: string): Promise<HistoryMatch[]>;
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
   activityDetail(runId: string, actionId: string): Promise<string | null>;
@@ -793,13 +851,25 @@ export function parseCommand(value: unknown): Command {
     case "storage.inspect":
     case "storage.cleanup":
     case "usage.history":
-    case "workspace.get":
     case "instance.summary":
     case "update.look":
     case "update.start":
     case "update.open-log":
       fields();
       return { type: input["type"] };
+    case "workspace.get": {
+      fields("view");
+      if (input["view"] === undefined) return { type: "workspace.get" };
+      const view = object(input["view"], "view", "opened", "ideas", "drafts", "since");
+      return { type: "workspace.get", view: { opened: parseIds(view["opened"], "opened"), ideas: parseIds(view["ideas"], "ideas"), drafts: parseIds(view["drafts"], "drafts"), ...(view["since"] !== undefined && { since: parseCount(view["since"], "since", 0) }) } };
+    }
+    case "discussion.get":
+      fields("discussionId");
+      return { type: "discussion.get", discussionId: id("discussionId") };
+    case "discussion.unused":
+    case "ideas.get":
+      fields("projectId");
+      return { type: input["type"], projectId: id("projectId") };
     case "runner.prefer": {
       fields("projectId", "mode", "runner");
       const mode = input["mode"];
@@ -930,9 +1000,12 @@ export function parseCommand(value: unknown): Command {
     case "history.firstPrompt":
       fields("discussionId");
       return { type: "history.firstPrompt", discussionId: id("discussionId") };
-    case "history.openings":
-      fields("projectId");
-      return { type: "history.openings", projectId: id("projectId") };
+    case "history.topics":
+      fields("discussionIds");
+      return { type: "history.topics", discussionIds: parseIds(input["discussionIds"], "discussionIds") };
+    case "history.scope":
+      fields("implementationId");
+      return { type: "history.scope", implementationId: id("implementationId") };
     case "history.search": {
       fields("projectId", "query");
       const query = parseText(input["query"], "query");

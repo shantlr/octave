@@ -1,6 +1,6 @@
 import type { WorkspaceData, WorkspaceState } from "./workspace-state.ts";
 import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
-import { briefProgress, type BriefProgress } from "./brief/progress.ts";
+import { briefProgress, hasDependencies, type BriefProgress } from "./brief/progress.ts";
 
 // All visible copies and the close dialog share one calculation per status change.
 function derive(state: WorkspaceState) {
@@ -12,13 +12,13 @@ function derive(state: WorkspaceState) {
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses, statuses.get(id ?? ""))]));
-  // A loaded dependency plan can be expanded before launch. Other drafts appear after the first implementation.
+  // A dependency plan can be expanded before launch. Other drafts appear after the first implementation.
   const briefCounts = new Map<string, { merged: number; total: number }>();
   const briefTrees = new Map<string, BriefProgress[]>();
   const briefDrafts = new Map<string, BriefProgress[]>();
   for (const { id } of open) {
     const work = groups.get(id);
-    if (!workspace || (!work && !workspace.briefs[id]?.plan?.outcomes.some(node => node.requires.length))) continue;
+    if (!workspace || (!work && !hasDependencies(workspace, id))) continue;
     const briefs = briefProgress(workspace, id);
     if (briefs.some(brief => brief.requires?.length)) briefTrees.set(id, briefs);
     const drafts = briefs.filter(({ state }) => state === "Draft");
@@ -54,6 +54,7 @@ function busySessions({ workspace, runs }: WorkspaceState) {
   for (const draft of workspace?.briefWork.drafts ?? []) {
     if (draft.status === "running" || draft.status === "stopping") busy.add(draft.discussionId);
   }
+  for (const id of workspace?.drafting ?? []) busy.add(id);
   return busy;
 }
 

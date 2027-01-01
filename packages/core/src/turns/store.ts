@@ -60,6 +60,10 @@ export class TurnStore {
     return this.#turns(`${select} WHERE t.state <> 'released' ORDER BY t.rowid`).map(toView);
   }
 
+  ofAll(discussionIds: readonly string[]) {
+    return this.#turns(`${select} WHERE i.discussion_id IN (SELECT value FROM json_each(?)) AND t.state <> 'released' ORDER BY t.rowid`, JSON.stringify(discussionIds)).map(toView);
+  }
+
   of(discussionId: string) {
     return this.#turns(`${select} WHERE i.discussion_id = ? AND t.state <> 'released' ORDER BY t.rowid`, discussionId).map(toView);
   }

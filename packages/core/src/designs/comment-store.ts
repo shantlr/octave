@@ -57,8 +57,9 @@ export class DesignCommentStore {
     return (this.#all(`UPDATE design_comments SET discussion_id = ? WHERE discussion_id = ? AND ${inDraft} RETURNING ${columns}`, toId, fromId) as Row[]).map(read);
   }
 
-  drafts() {
-    return (this.#all(`SELECT ${columns} FROM design_comments WHERE ${inDraft} ORDER BY rowid`) as Row[]).map(read);
+  /** Of these discussions, or of all. */
+  drafts(ids?: readonly string[]) {
+    return (this.#all(`SELECT ${columns} FROM design_comments WHERE ${inDraft} ${ids ? "AND discussion_id IN (SELECT value FROM json_each(?))" : ""} ORDER BY rowid`, ...(ids ? [JSON.stringify(ids)] : [])) as Row[]).map(read);
   }
 
   markSent(discussionId: string, ids: string[], runId: string) {

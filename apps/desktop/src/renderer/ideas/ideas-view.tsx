@@ -23,6 +23,8 @@ interface IdeasViewProps {
   problem: string;
   onNewDiscussion: () => void;
   onClose: () => void;
+  /** Its frame is on screen already. */
+  isContinued: boolean;
 }
 
 /** A deleted idea, and where it was. */
@@ -38,7 +40,7 @@ const editorWidths = { min: 270, max: 900 - listRoom };
 const usualWidth = () => Math.round(0.53 * Math.min(900, window.innerWidth - 48));
 
 /** The ideas of one project beside the selected one, as someone left them. Give it the project's ID as its key. */
-export function IdeasView({ project, place, workspace, control, coreStopped, problem, onNewDiscussion, onClose }: IdeasViewProps) {
+export function IdeasView({ project, place, workspace, control, coreStopped, problem, onNewDiscussion, onClose, isContinued }: IdeasViewProps) {
   const [first] = useState(() => firstView(place, control.viewOf(project.id), workspace.ideas));
   const [tab, setTab] = useState<IdeasTab>(first.tab);
   const [search, setSearch] = useState(first.search);
@@ -150,7 +152,7 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
   return (
     <Dialog
       label="Ideas"
-      className="ideas"
+      className={isContinued ? "ideas ideas-continued" : "ideas"}
       onClose={onClose}
       shortcuts={[
         { ...newIdeaKey, editing: true, disabled: coreStopped, run: create },

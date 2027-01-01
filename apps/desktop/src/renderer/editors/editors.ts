@@ -1,8 +1,7 @@
 import type { EditorId, EditorSettings } from "@octave/contracts";
-import { useEffect } from "react";
 import { create } from "zustand";
 
-/** `undefined` until the first look, and `null` where Octave cannot open editors. Every menu and button reads it here, so a new choice shows everywhere at once. */
+/** Nobody looks before something that opens an editor is on the screen. `undefined` until then, and `null` where Octave cannot open editors. Every menu and button reads it here, so a new choice shows everywhere at once. */
 export const useEditors = create<{ settings: EditorSettings | null | undefined }>(() => ({ settings: undefined }));
 
 let latest = 0;
@@ -13,18 +12,9 @@ async function take(work: () => Promise<EditorSettings | null>) {
   if (request === latest) useEditors.setState({ settings });
 }
 
+/** Editors come and go while the person is in another app, so whatever offers one looks when it appears or is about to be used. */
 export const lookForEditors = () => take(() => window.octave.editors.look()).catch(() => {});
 export const chooseEditor = (id: EditorId) => take(() => window.octave.editors.choose(id));
-
-/** Editors come and go while the person is in another app. */
-export function useEditorLooks() {
-  useEffect(() => {
-    void lookForEditors();
-    const look = () => void lookForEditors();
-    window.addEventListener("focus", look);
-    return () => window.removeEventListener("focus", look);
-  }, []);
-}
 
 export const noEditor = "No supported editor is installed";
 /** The words on every action. Without an editor, there is none to name. */

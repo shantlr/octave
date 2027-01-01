@@ -1,7 +1,7 @@
-import type { DesignsSnapshot } from "./designs.ts";
+import type { DiscussionDesigns } from "./designs.ts";
 
 /** Parent paths describe lineage. A manual screen assignment takes precedence over lineage. */
-export function designFlows(snapshot: DesignsSnapshot, discussionId: string) {
+export function designFlows(snapshot: DiscussionDesigns, discussionId: string) {
   const revisions = snapshot.revisions.filter(r => r.discussionId === discussionId);
   const byId = new Map(revisions.map(r => [r.id, r]));
   const active = snapshot.approvals.filter(a => a.discussionId === discussionId && !a.ended);

@@ -50,15 +50,25 @@ const columnOf: Record<keyof Progress, string> = {
   targetRef: "target_ref",
 };
 
-const select = `
-  SELECT i.id, i.request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
+const scope = `
     CASE WHEN i.experiment IS NULL THEN i.scope
       ELSE json_set(i.scope, '$.experiment', json(i.experiment), '$.markdown',
         CASE WHEN json_extract(i.experiment, '$.started') THEN json_extract(i.experiment, '$.requirements') ELSE json_extract(i.scope, '$.markdown') END)
-    END AS scope, i.mockup_exported AS mockupExported, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
+    END`;
+/** Its text can be as long as a brief. */
+const scopeOutline = `
+    CASE WHEN i.experiment IS NULL THEN json_set(i.scope, '$.markdown', '')
+      ELSE json_set(i.scope, '$.markdown', '', '$.experiment', json(i.experiment))
+    END`;
+const selectWith = (request: string, scope: string) => `
+  SELECT i.id, ${request} AS request, i.discussion_id AS discussionId, i.planning_discussion_id AS planningDiscussionId, i.repository_id AS repositoryId, r.path AS repositoryPath,
+    ${scope} AS scope, i.mockup_exported AS mockupExported, i.base_ref AS baseRef, i.agent, i.setup_command AS setupCommand, i.base, i.worktree_repository_id AS worktreeRepositoryId, i.branch, i.path, i.status,
     i.setup_state AS setupState, i.setup_exit_code AS setupExitCode, i.setup_output AS setupOutput, i.issue, i.tools, i.without_tools AS withoutTools, i.target_ref AS targetRef,
     (SELECT kind FROM memory_lifecycle_events WHERE implementation_id = i.id AND kind IN ('dropped', 'resumed') ORDER BY id DESC LIMIT 1) IS 'dropped' AS isDropped
   FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id`;
+const select = selectWith("i.request", scope);
+/** Without what only the session itself shows. `toView` leaves the request out in any case. */
+const selectOutline = selectWith("'{}'", scopeOutline);
 
 interface Row extends Omit<StoredImplementation, "request" | "scope" | "agent" | "setup" | "tools" | "withoutTools" | "issue" | "repositoryName" | "isDropped" | "completion"> {
   request: string;
@@ -137,14 +147,34 @@ export class ImplementationStore {
 
   /** Without those that cannot be read. Their discussions say so, and nothing starts there. */
   all() {
-    const ids = this.#database.prepare(`SELECT id FROM implementations ORDER BY rowid`).all() as { id: string }[];
+    return this.#readable("1");
+  }
+
+  /** The checkouts of people in which work has a branch, for any project or for that of these projects. */
+  repositoryPaths(projectIds?: readonly string[]) {
+    const rows = this.#database
+      .prepare(
+        `SELECT DISTINCT r.path FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id JOIN discussions AS d ON d.id = i.discussion_id
+         WHERE i.branch IS NOT NULL AND (?1 IS NULL OR d.home_project_id IN (SELECT value FROM json_each(?1)))`,
+      )
+      .all(projectIds ? JSON.stringify(projectIds) : null) as { path: string }[];
+    return rows.map(({ path }) => path);
+  }
+
+  /** The same as `all`, only for these checkouts of people. */
+  inRepositories(paths: readonly string[]) {
+    return this.#readable(`r.path IN (SELECT value FROM json_each(?))`, [JSON.stringify(paths)]);
+  }
+
+  #readable(condition: string, values: SQLInputValue[] = [], columns = select) {
+    const ids = this.#database.prepare(`SELECT i.id FROM implementations AS i JOIN project_repositories AS r ON r.id = i.repository_id WHERE ${condition} ORDER BY i.rowid`).all(...values) as { id: string }[];
     try {
-      return this.#read(`${select} ORDER BY i.rowid`);
+      return this.#read(`${columns} WHERE ${condition} ORDER BY i.rowid`, ...values);
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       return ids.flatMap(({ id }) => {
         try {
-          return this.find(id) ?? [];
+          return this.#read(`${columns} WHERE i.id = ?`, id);
         } catch (problem) {
           if (!(problem instanceof SyntaxError)) throw problem;
           return [];
@@ -155,6 +185,20 @@ export class ImplementationStore {
 
   snapshot(): Implementation[] {
     return this.all().map(toView);
+  }
+
+  /** The same without the text of each scope, which can be as long as a brief. */
+  outlines(): Implementation[] {
+    return this.#readable("1", [], selectOutline).map(toView);
+  }
+
+  ofDiscussions(ids: readonly string[]) {
+    return this.#readable(`i.discussion_id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]);
+  }
+
+  /** What each implementation has to do, by its ID. */
+  scopes(discussionIds: readonly string[]) {
+    return Object.fromEntries(this.ofDiscussions(discussionIds).map(({ id, scope }) => [id, scope.markdown]));
   }
 
   /** Linked worktrees share refs even when registered as different project repositories. */
@@ -187,6 +231,6 @@ export class ImplementationStore {
 }
 
 /** Picked one by one, because a window gets no path of a checkout that it could send back. */
-export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, tools, status, issue, isDropped, targetRef, completion }: StoredImplementation): Implementation {
-  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, ...(tools && { tools }), status, issue, isDropped, targetRef, completion };
+export function toView({ id, discussionId, planningDiscussionId, repositoryId, repositoryName, scope, baseRef, base, branch, agent, setupCommand, setup, tools, status, issue, isDropped, targetRef, completion, worktreeRepositoryId }: StoredImplementation): Implementation {
+  return { id, discussionId, planningDiscussionId, repositoryId, repositoryName, ...(worktreeRepositoryId !== null && { sharedRepositoryId: worktreeRepositoryId }), scope, baseRef, base, branch, agent, setupCommand, setup, ...(tools && { tools }), status, issue, isDropped, targetRef, completion };
 }

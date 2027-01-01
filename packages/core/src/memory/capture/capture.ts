@@ -212,7 +212,7 @@ export class Capture {
 
   /** The first message of an implementation is an approved brief. A launch settles nothing new. */
   #wroteOctave({ discussionId, submissionId }: Run) {
-    const implementation = this.#host.store.implementations.snapshot().find((other) => other.discussionId === discussionId);
+    const implementation = this.#host.store.implementations.findByDiscussion(discussionId);
     return implementation !== undefined && submissionId === `launch-${implementation.id}`;
   }
 

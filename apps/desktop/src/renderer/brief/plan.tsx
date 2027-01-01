@@ -1,6 +1,6 @@
 import { inPaneOrder, lanes } from "./lanes.ts";
 import type { useCommenting } from "../comments.tsx";
-import { useWorkspaceStore } from "../workspace.ts";
+import { LoadContent, useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
 import { experimentProblem, isLive, resolveAgent, type BriefType, type PassageComment, designReference, emptyBrief, planProgress, planRows, readDocument, renderBrief, type BriefRevision, type Discussion, type Outcome, type Plan } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
@@ -174,6 +174,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
           {canPlan && <button type="button" className="plan-destination" disabled={busy || !!edit} aria-pressed={isPlanning} onClick={() => select(destinationPage)}><Icon name="branch"/><span>Plan destination</span></button>}
         </div>
         {rows.map((item, index) => <div key={item.node.id}>
+          {item.run?.scope.experiment && <LoadContent discussionId={item.run.discussionId} />}
           {layout[index]!.independent && !layout[index-1]?.independent && <small>Independent</small>}
           <button type="button" className="plan-row" disabled={busy || !!edit} data-state={item.status} title={item.node.title + (item.node.requires.length ? " · After " + item.node.requires.map(key => rows.find(r => r.node.id === key)?.node.title).join(", ") : "")} aria-pressed={!isPlanning && item === row} onClick={() => { select(item.node.id); setProblem(undefined); }}>
             <svg aria-hidden="true">

@@ -23,7 +23,9 @@ const bridge: OctaveBridge = {
   cleanUpStorage: () => send({ type: "storage.cleanup" }),
   saveCleanupTiming: (kind, wait) => send({ type: "cleanup.save", kind, wait }),
   includeDropped: (isIncluded) => send({ type: "cleanup.include-dropped", isIncluded }),
-  getWorkspace: () => send({ type: "workspace.get" }),
+  getWorkspace: (view) => send({ type: "workspace.get", ...(view && { view }) }),
+  getDiscussion: (discussionId) => send({ type: "discussion.get", discussionId }),
+  findUnused: (projectId) => send({ type: "discussion.unused", projectId }),
   getDraft: (discussionId) => send({ type: "draft.get", discussionId }),
   saveDraft: (discussionId, text) => send({ type: "draft.save", discussionId, text }),
   prompts: {
@@ -53,7 +55,8 @@ const bridge: OctaveBridge = {
   saveExperimentPaneWidth: (width) => send({ type: "experiment-pane.resize", width }),
   getHistory: (discussionId, before) => send({ type: "history.get", discussionId, before }),
   getFirstPrompt: (discussionId) => send({ type: "history.firstPrompt", discussionId }),
-  getHistoryOpenings: (projectId) => send({ type: "history.openings", projectId }),
+  getHistoryTopics: (discussionIds) => send({ type: "history.topics", discussionIds }),
+  getHistoryScope: (implementationId) => send({ type: "history.scope", implementationId }),
   searchHistory: (projectId, query) => send({ type: "history.search", projectId, query }),
   listActivity: (runId) => send({ type: "activity.list", runId }),
   activityDetail: (runId, actionId) => send({ type: "activity.detail", runId, actionId }),
@@ -89,6 +92,7 @@ const bridge: OctaveBridge = {
     exportFolder: (revisionId, design) => send({ type: "brief.export-folder", revisionId, design }),
   },
   ideas: {
+    get: (projectId) => send({ type: "ideas.get", projectId }),
     save: (ideaId, projectId, text, source) => send({ type: "idea.save", ideaId, projectId, text, source }),
     capture: (ideaId, projectId, text) => send({ type: "idea.capture", ideaId, projectId, text }),
     remove: (ideaId) => send({ type: "idea.remove", ideaId }),

@@ -86,6 +86,8 @@ export interface Implementation {
   planningDiscussionId: string | null;
   repositoryId: string;
   repositoryName: string;
+  /** The same for all checkouts of one Git repository, whichever project names them. Missing until its own checkout is there. */
+  sharedRepositoryId?: string;
   scope: ImplementationScope;
   /** The full name of the local branch that it starts from. */
   baseRef: string;

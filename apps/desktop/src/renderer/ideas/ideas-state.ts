@@ -13,11 +13,14 @@ export function applyIdeasChange(ideas: IdeasSnapshot, change: IdeasChange): Ide
     case "idea.changed":
       return { ...ideas, notes: upsert(ideas.notes, change.idea) };
     case "ideas.linked":
-      return { ...ideas, links: [...ideas.links, ...change.links] };
+      return { ...ideas, links: addLinks(ideas.links, change.links) };
     case "suggestion.changed":
       return { ...ideas, suggestions: upsert(ideas.suggestions, change.suggestion) };
   }
 }
+
+/** A link can come with its discussion and again with its own event. */
+export const addLinks = (links: IdeasSnapshot["links"], more: IdeasSnapshot["links"]) => [...links, ...more.filter((link) => !links.some(({ ideaId, discussionId }) => ideaId === link.ideaId && discussionId === link.discussionId))];
 
 /** The newest first. */
 export const notesOf = ({ notes }: IdeasSnapshot, projectId: string) => notes.filter((note) => note.projectId === projectId && !note.isRemoved).toReversed();

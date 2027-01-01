@@ -1451,8 +1451,24 @@ async function openFamilies(lab: Lab, families: { title: string; runner?: string
     const original = (ipcMain as any)._invokeHandlers.get("octave:command");
     ipcMain.removeHandler("octave:command");
     ipcMain.handle("octave:command", async (event, input) => {
-      const result = await original(event, input);
-      if (input.type !== "workspace.get") return result;
+      const answer = await original(event, input);
+      if (!answer || (input.type !== "workspace.get" && input.type !== "discussion.get")) return answer;
+      const approved = discussions.flatMap(({ id, parent, title, briefId }) => parent && briefId ? [{
+        id: "revision-" + id, discussionId: parent, title, number: 1, markdown: title, decisions: [], evidence: [], approvedAt: "",
+        artifacts: [{ kind: "outcome", id: briefId, label: title, revision: null }],
+      }] : []);
+      // As the core does, whole briefs for the discussions with details, and how far they are for all others.
+      const hasDetails = (id: string) => !answer.details || answer.details.includes(id);
+      const result = { ...answer, briefWork: { ...answer.briefWork, revisions: [...answer.briefWork.revisions, ...approved.filter(({ discussionId }) => hasDetails(discussionId))] } };
+      if (input.type === "discussion.get") return result;
+      const outlines = Object.fromEntries(Object.entries<any>(answer.outlines ?? {}).map(([discussionId, outline]) => {
+        const own = approved.filter((revision) => revision.discussionId === discussionId);
+        return [discussionId, {
+          ...outline,
+          revisions: [...outline.revisions, ...own.map(({ id, title }) => ({ id, title }))],
+          ...(outline.outcomes && { outcomes: outline.outcomes.map((outcome: { id: string; revisionIds: string[] }) => ({ ...outcome, revisionIds: [...outcome.revisionIds, ...own.filter(({ artifacts }) => artifacts[0]!.id === outcome.id).map(({ id }) => id)] })) }),
+        }];
+      }));
       // A logo beside the spinner leaves the least room, so the rows with runners have one.
       const hasRunners = discussions.some(({ runner }) => runner);
       const agent = { backendId: hasRunners ? "codex" : "sample", modelId: null, thinkingId: null };
@@ -1465,13 +1481,7 @@ async function openFamilies(lab: Lab, families: { title: string; runner?: string
           const name = discussions.find(({ id }) => id === discussion.id)?.runner;
           return name ? { ...discussion, runnerId: result.runners.find((runner: { name: string }) => runner.name === name).id } : discussion;
         }),
-        briefWork: {
-          ...result.briefWork,
-          revisions: [...result.briefWork.revisions, ...children.flatMap(({ id, parent, title, briefId }) => briefId ? [{
-            id: "revision-" + id, discussionId: parent, title, number: 1, markdown: title, decisions: [], evidence: [], approvedAt: "",
-            artifacts: [{ kind: "outcome", id: briefId, label: title, revision: null }],
-          }] : [])],
-        },
+        ...(answer.outlines && { outlines }),
         implementations: children.map(({ id, title, parent, merged, briefId }) => ({
           id: `work-${id}`, discussionId: id, planningDiscussionId: parent, repositoryId: "sample", repositoryName: "Sample",
           scope: briefId ? { type: "brief", revisionId: "revision-" + id, title, markdown: title } : { type: "goal", title, markdown: title }, baseRef: "refs/heads/main", base: "base", targetRef: null, branch: null, agent,

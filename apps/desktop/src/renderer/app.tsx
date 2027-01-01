@@ -1,4 +1,4 @@
-import { activeThread, type ProjectPlace, type WorkspaceData } from "./workspace-state.ts";
+import { activeThread, hasContent, ideasKey, type ProjectPlace, type WorkspaceData } from "./workspace-state.ts";
 import { useProjectChanges } from "./project-changes.ts";
 import { ProjectPage } from "./project-page.tsx";
 import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
@@ -7,14 +7,13 @@ import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
 import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
 import { NewDiscussionDialog } from "./new-discussion.tsx";
 import { Conversation } from "./conversation/conversation.tsx";
-import { DialogPresence } from "./controls.tsx";
+import { Dialog, DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
-import { useEditorLooks } from "./editors/editors.ts";
 import { Handoff } from "./handoff.tsx";
 import "./ideas/ideas.css";
 import type { IdeasPlace } from "./ideas/ideas-state.ts";
@@ -42,7 +41,7 @@ import "./updates/updates.css";
 import { useUpdateNotice } from "./updates/use-update-notice.ts";
 import { updateHint } from "./updates/update-words.ts";
 import { useUpdates } from "./updates/use-updates.ts";
-import { useWorkspace, useWorkspaceStore } from "./workspace.ts";
+import { useContent, useProjectIdeas, useWorkspace, useWorkspaceStore } from "./workspace.ts";
 
 /** One dialog at a time. */
 type Panel =
@@ -85,17 +84,22 @@ export function App() {
   const { workspace, selectedId, newProjectVisit, coreStopped } = state;
   const detail = useWorkspaceStore(store => usage || opened.length || state.projectAt || newProjectVisit !== undefined ? store.workspace : undefined);
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
+  const isCovered = usage || state.projectAt !== undefined || newProjectVisit !== undefined;
+  const shownId = isCovered ? undefined : activeThread(state)?.id ?? selectedId;
+  const content = useContent(shownId);
+  const hasMain = useWorkspaceStore((store) => selectedId !== undefined && hasContent(store.workspace, selectedId));
 
   useEffect(() => {
     void window.octave.getInstance().then(setInstance);
   }, []);
 
-  useEditorLooks();
-
   // The window appears only after its first complete screen has been drawn. An error is a screen as well, but nobody can work there.
-  const shows = !isReady ? undefined : workspace && !coreStopped ? "workspace" : "error";
+  const hasShown = useRef(false);
+  const shows = !isReady || (content === "loading" && !hasShown.current && !coreStopped) ? undefined : workspace && !coreStopped ? "workspace" : "error";
   useEffect(() => {
-    if (shows) void window.octave.reportReady(shows);
+    if (!shows) return;
+    hasShown.current = true;
+    void window.octave.reportReady(shows);
   }, [shows]);
 
   const openSettings = () => {
@@ -156,9 +160,9 @@ export function App() {
     setPanel({ type: "discussion", projectId });
   };
   const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean, runner: string) => {
-    const { workspace: current, clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
-    const unused = current && runner === "local" ? await findUnused(current, projectId) : undefined;
-    const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
+    const { clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
+    const unused = runner === "local" ? await findUnused(projectId) : undefined;
+    const discussionId = unused ?? `discussion-${crypto.randomUUID()}`;
     if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId, undefined, undefined, runner)))) return false;
     if (explicit && agent && !(await attempt(() => window.octave.chooseAgent(discussionId, agent)))) return false;
     if (prompt) {
@@ -185,11 +189,6 @@ export function App() {
   };
   const reopen = async (discussionId: string) => {
     if (!(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
-    if (useWorkspaceStore.getState().workspace?.older[discussionId] === undefined) {
-      const result = await window.octave.getHistory(discussionId, null).catch(() => undefined);
-      if (result?.status === "loaded") dispatch({ type: "history", discussionId, before: null, page: result.page });
-      else if (result?.reason === "unreadable") dispatch({ type: "history-unreadable", discussionId });
-    }
     // A thread shows in a tab of its discussion, and has no place of its own.
     const { discussions } = useWorkspaceStore.getState().workspace!;
     const mainId = discussions.find(({ id }) => id === discussionId)?.focus?.mainId;
@@ -337,62 +336,66 @@ export function App() {
         />
       ) : workspace && discussion && project ? (
         <div key={discussion.id} className="stage">
-          <Conversation
-            key={active?.id ?? discussion.id}
-            main={discussion}
-            onThread={id => dispatch({ type: "thread", mainId: discussion.id, id })}
-            discussion={active ?? discussion}
-            project={project}
-            coreStopped={coreStopped}
-            isNew={discussion.id === createdId}
-            selectProblem={state => {
-              const unsent = unsentPrompts.get(discussion.id);
-              // Ideas says itself what did not work in it.
-              if (problem && panel?.type !== "ideas") return problem;
-              if (unsent && state.drafts[discussion.id] === unsent.prompt) return unsent.warning;
-              return ideas.unsentProblem(discussion.id, state);
-            }}
-            ideas={ideas}
-            studio={studio}
-            replyKnowledge={replyKnowledge}
-            brief={brief}
-            panes={panes}
-            onOpenIdea={openIdea}
-            onPlanning={openDiscussion}
-            onNewIdea={openQuickIdea}
-            actions={{
-              onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
-              onClose: () => {
-                if (!askBeforeClosing(discussion.id)) void attempt(() => window.octave.closeDiscussion(discussion.id));
-              },
-              onLinks: () => setPanel({ type: "links" }),
-              onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
-              onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
+          {content ? <NotLoaded id={shownId!} status={content} what="This discussion" /> : (
+            <Conversation
+              key={active?.id ?? discussion.id}
+              main={discussion}
+              onThread={id => dispatch({ type: "thread", mainId: discussion.id, id })}
+              discussion={active ?? discussion}
+              project={project}
+              coreStopped={coreStopped}
+              isNew={discussion.id === createdId}
+              selectProblem={state => {
+                const unsent = unsentPrompts.get(discussion.id);
+                // Ideas says itself what did not work in it.
+                if (problem && panel?.type !== "ideas") return problem;
+                if (unsent && state.drafts[discussion.id] === unsent.prompt) return unsent.warning;
+                return ideas.unsentProblem(discussion.id, state);
+              }}
+              ideas={ideas}
+              studio={studio}
+              replyKnowledge={replyKnowledge}
+              brief={brief}
+              panes={panes}
+              onOpenIdea={openIdea}
+              onPlanning={openDiscussion}
+              onNewIdea={openQuickIdea}
+              actions={{
+                onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
+                onClose: () => {
+                  if (!askBeforeClosing(discussion.id)) void attempt(() => window.octave.closeDiscussion(discussion.id));
+                },
+                onLinks: () => setPanel({ type: "links" }),
+                onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
+                onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
 
-              onScope: () => panes.toggle(discussion.id, "scope"),
-              onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
-              onRecords: () => setPanel({ type: "records" }),
-              onHandoff: () => useWorkspaceStore.getState().workspace?.briefs[discussion.id]?.plan ? brief.open(discussion.id) : setPanel({ type: "handoff" }),
-            }}
-          />
-          <DiscussionPane
-            discussion={discussion}
-            project={project}
-            coreStopped={coreStopped}
-            memoryVersion={state.memoryVersion}
-            panes={panes}
-            ideas={ideas}
-            studio={studio}
-            brief={brief}
-            onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
-            onHandoff={(revision) => setPanel(revision
-              ? { type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } }
-              : { type: "handoff" })}
-            knowledge={knowledge}
-            onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
-            replyKnowledge={replyKnowledge}
-            onOpenIdea={openIdea}
-          />
+                onScope: () => panes.toggle(discussion.id, "scope"),
+                onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
+                onRecords: () => setPanel({ type: "records" }),
+                onHandoff: () => useWorkspaceStore.getState().workspace?.briefs[discussion.id]?.plan ? brief.open(discussion.id) : setPanel({ type: "handoff" }),
+              }}
+            />
+          )}
+          {hasMain && (
+            <DiscussionPane
+              discussion={discussion}
+              project={project}
+              coreStopped={coreStopped}
+              memoryVersion={state.memoryVersion}
+              panes={panes}
+              ideas={ideas}
+              studio={studio}
+              brief={brief}
+              onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
+              onHandoff={(revision) => setPanel(revision
+                ? { type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } }
+                : { type: "handoff" })}
+              knowledge={knowledge}
+              onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
+              replyKnowledge={replyKnowledge}
+              onOpenIdea={openIdea}
+            />
+          )}
         </div>
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={openNewProject} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
@@ -440,7 +443,7 @@ export function App() {
             />
           )}
           {detail && panel.type === "ideas" && detail.projects.filter(({ id }) => id === panel.place.projectId).map((owner) => (
-            <IdeasView
+            <IdeasPanel
               key={owner.id}
               project={owner}
               place={panel.place}
@@ -526,18 +529,61 @@ function launchAgent(workspace: WorkspaceData, intent: LaunchIntent) {
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-async function findUnused({ discussions, codeComments, designComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceData, projectId: string) {
-  const { runs, readDraft } = useWorkspaceStore.getState();
-  const candidates = discussions.filter(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds, runnerId }) => {
-    if (runnerId) return false;
-    if (homeProjectId !== projectId || closedAt !== null || !isTitleProvisional || agent || linkedProjectIds.length) return false;
-    if (briefs[id]) return false;
-    const belongsToDiscussion = (item: { discussionId: string }) => item.discussionId === id;
-    return ![runs, codeComments, designComments, decisions, ideas.links, designs.revisions, implementations, briefWork.drafts, briefWork.revisions].some((items) => items.some(belongsToDiscussion));
-  });
+async function findUnused(projectId: string) {
+  const { readDraft } = useWorkspaceStore.getState();
   // One whose draft cannot be read is not known to be empty.
-  for (const candidate of candidates) if ((await readDraft(candidate.id).catch(() => undefined)) === "") return candidate;
+  for (const id of await window.octave.findUnused(projectId).catch(() => [])) if ((await readDraft(id).catch(() => undefined)) === "") return id;
   return undefined;
+}
+
+/** Nobody notices a wait that is shorter. */
+const unseenWait = 200;
+
+/** The Ideas of a project come when they are opened. A frame takes their place only when that takes a while. */
+function IdeasPanel(props: Omit<ComponentProps<typeof IdeasView>, "isContinued">) {
+  const { project, onClose } = props;
+  const status = useProjectIdeas(project.id);
+  const [isSeen, setIsSeen] = useState(false);
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setIsSeen(true), unseenWait);
+    return () => clearTimeout(timer);
+  }, [status]);
+  if (!status) return <IdeasView {...props} isContinued={isSeen} />;
+  return (
+    <Dialog label="Ideas" className={status === "loading" && !isSeen ? "ideas ideas-unseen" : "ideas"} onClose={onClose}>
+      <header>
+        <h2>Ideas</h2>
+        <span aria-hidden>/</span>
+        <span className="home">{project.name}</span>
+      </header>
+      <div className="blank not-loaded" aria-busy={status === "loading"}>
+        <LoadStatus id={ideasKey(project.id)} status={status} what="These ideas" />
+      </div>
+    </Dialog>
+  );
+}
+
+interface LoadStatusProps {
+  id: string;
+  status: "loading" | "failed";
+  what: string;
+}
+
+/** Takes the place of something that the window asks the core for. */
+function NotLoaded(props: LoadStatusProps) {
+  return <main className="blank not-loaded" aria-busy={props.status === "loading"}><LoadStatus {...props} /></main>;
+}
+
+function LoadStatus({ id, status, what }: LoadStatusProps) {
+  const dispatch = useWorkspaceStore((state) => state.dispatch);
+  if (status === "loading") return <p role="status">Loading…</p>;
+  return (
+    <>
+      <p role="alert">{what} could not be loaded. Everything is still saved.</p>
+      <button type="button" className="outline" onClick={() => dispatch({ type: "load-retried", key: id })}>Try again</button>
+    </>
+  );
 }
 
 function Blank({ workspace, coreStopped, onNewProject, onProjects }: { workspace: Pick<WorkspaceData, "projects"> | undefined; coreStopped: boolean; onNewProject: () => void; onProjects: () => void }) {

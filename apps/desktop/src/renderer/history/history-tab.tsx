@@ -6,7 +6,7 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { dayOf, findWork, historyFilters, listWork, markWords, outcomeNames, passesFilter, sessionsOf, timeOf, wordsIn, type FoundWork, type HistoryFilter, type HistorySession, type Passage, type Work } from "./history-model.ts";
 import { Labels } from "./history-labels.tsx";
 import { Reader } from "./history-reader.tsx";
-import { useOpenings, useSearch } from "./use-history.ts";
+import { useSearch, useTopics } from "./use-history.ts";
 import "./history.css";
 
 interface HistoryTabProps {
@@ -20,8 +20,8 @@ interface HistoryTabProps {
 }
 
 export function HistoryTab({ project, workspace, coreStopped, onReopen, onOpen }: HistoryTabProps) {
-  const { discussions, implementations, briefs } = workspace;
-  const works = useMemo(() => listWork({ discussions, implementations, briefs }, project.id), [discussions, implementations, briefs, project.id]);
+  const { discussions, implementations } = workspace;
+  const works = useMemo(() => listWork({ discussions, implementations }, project.id), [discussions, implementations, project.id]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<HistoryFilter>("All");
   const [reading, setReading] = useState<{ id: string; entryId: string | undefined }>();
@@ -31,10 +31,10 @@ export function HistoryTab({ project, workspace, coreStopped, onReopen, onOpen }
   const place = useRef(0);
 
   const version = works.map(({ main, closedAt }) => main.id + closedAt).join();
-  const openings = useOpenings(project.id, version);
+  const topics = useTopics(works);
   const search = useSearch(project.id, query.trim(), version);
   const words = useMemo(() => wordsIn(query), [query]);
-  const lineOf = (work: Work) => work.goal ?? openings.get(work.main.id) ?? "";
+  const lineOf = (work: Work) => topics.get(work.main.id) ?? "";
   const isSearching = query.trim() !== "";
   const listed = works.filter((work) => passesFilter(work, filter));
   const found: FoundWork[] = !isSearching ? listed.map((work) => ({ work, hits: new Map() })) : words.length ? findWork(listed, words, search.matches, lineOf) : [];

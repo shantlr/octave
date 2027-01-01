@@ -94,9 +94,12 @@ export function outcomeId(revision: BriefRevision) {
   return revision.artifacts.find(ref => ref.kind === "outcome")?.id;
 }
 
+/** Also the brief that there was before the plan. */
+export const isOfOutcome = (plan: Plan, id: string, revision: BriefRevision) => outcomeId(revision) === id || plan.history?.[id]?.originalRevision === revision.id;
+
 export function planRows(plan: Plan, discussionId: string, revisions: BriefRevision[], implementations: Implementation[]) {
   const runs = plan.outcomes.map(node => {
-    const own = revisions.filter(r => r.discussionId === discussionId && (outcomeId(r) === node.id || plan.history?.[node.id]?.originalRevision === r.id));
+    const own = revisions.filter(r => r.discussionId === discussionId && isOfOutcome(plan, node.id, r));
     const run = implementations.findLast(i => !i.isDropped && i.scope.type === "brief" && own.some(r => i.scope.type === "brief" && i.scope.revisionId === r.id));
     return { node, run };
   });

@@ -2,9 +2,9 @@ import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
 import { gitHistory } from "./history-git.ts";
 import { historyTools } from "./session-history.ts";
-import { openings, searchMessages } from "./project-history.ts";
+import { goalOfBrief, goalOfScope, openings, searchMessages } from "./project-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { experimentPaneWidths, filePaneWidths, isLive, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type Entry, type HistoryPage, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type AgentStartError, type UsageScope, type UsageSource, type WorkspaceSnapshot } from "@octave/contracts";
+import { experimentPaneWidths, filePaneWidths, isLive, plainLine, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type DiscussionContent, type DiscussionDetails, type Entry, type HistoryPage, type HistoryTopic, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type AgentStartError, type UsageScope, type UsageSource, type WorkspaceSnapshot, type WorkspaceView } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -95,6 +95,7 @@ export const historyPageSize = 30;
 /** The only owner of a profile's database. */
 export class Store {
   readonly #database: DatabaseSync;
+  readonly #replies = new Map<string, number>();
   readonly images: TranscriptImages;
   readonly launches: DiscussionLaunches;
   readonly recent: RecentSessionStore;
@@ -911,8 +912,18 @@ export class Store {
     return typeof row?.["text"] === "string" ? row["text"] : null;
   }
 
-  historyOpenings(projectId: string) {
-    return openings(this.#database, projectId);
+  /** The goal of each, or what it began with. Nothing for one that is unknown or empty. */
+  historyTopics(discussionIds: readonly string[]): HistoryTopic[] {
+    const briefs = this.briefs.briefs(discussionIds);
+    const works = new Map(this.implementations.ofDiscussions(discussionIds).map((work) => [work.discussionId, work]));
+    const topics = new Map<string, HistoryTopic>();
+    for (const discussionId of discussionIds) {
+      const work = works.get(discussionId);
+      const goal = plainLine((work ? goalOfScope(work.scope.markdown) : goalOfBrief(briefs[discussionId])) ?? "");
+      if (goal) topics.set(discussionId, { discussionId, goal });
+    }
+    for (const { discussionId, text } of openings(this.#database, discussionIds.filter((id) => !topics.has(id)))) topics.set(discussionId, { discussionId, opening: text });
+    return [...topics.values()];
   }
 
   searchHistory(projectId: string, query: string) {
@@ -957,13 +968,97 @@ export class Store {
     }
   }
 
-  snapshot(): Omit<WorkspaceSnapshot, "sequence" | "catalog" | "memorySettings"> {
-    const discussions = this.#discussions();
-    const open = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => ({ id, page: this.#firstPage(id) }));
+  /** Undefined for an unknown discussion. */
+  content(discussionId: string): Omit<DiscussionContent, "sequence"> | undefined {
+    if (!this.hasDiscussion(discussionId)) return undefined;
+    const family = this.#family([discussionId]);
+    return { details: family.ids, ...this.#details(family.withMessages, family.ids), scopes: this.implementations.scopes(family.ids), ...this.ideas.around(family.ids) };
+  }
+
+  /**
+   * What somebody sees who opens these: the discussion with its threads, and the one that an implementation was planned in.
+   * Closed ones have messages only when they were asked for. Pages of all others come when they are opened.
+   */
+  #family(opened: readonly string[]) {
+    const rows = this.#all(
+      `WITH asked(id) AS (SELECT value FROM json_each(?)),
+         mains(id) AS (SELECT coalesce(json_extract(CASE WHEN json_valid(focus) THEN focus END, '$.mainId'), id) FROM discussions WHERE id IN (SELECT id FROM asked)),
+         members(id) AS (
+           SELECT id FROM discussions WHERE id IN (SELECT id FROM mains) OR id IN (SELECT id FROM asked)
+           OR (focus IS NOT NULL AND json_extract(CASE WHEN json_valid(focus) THEN focus END, '$.mainId') IN (SELECT id FROM mains))
+         )
+       SELECT id, closed_at IS NULL OR id IN (SELECT id FROM asked) AS hasMessages FROM discussions WHERE id IN (SELECT id FROM members)
+       UNION ALL SELECT DISTINCT planning_discussion_id, 0 FROM implementations
+         WHERE discussion_id IN (SELECT id FROM members) AND planning_discussion_id IS NOT NULL AND planning_discussion_id NOT IN (SELECT id FROM members)`,
+      JSON.stringify(opened),
+    ) as { id: string; hasMessages: number }[];
+    return { ids: rows.map(({ id }) => id), withMessages: rows.filter(({ hasMessages }) => hasMessages).map(({ id }) => id) };
+  }
+
+  /** Open discussions of a project that nobody has begun to use. A draft can still have words. */
+  unusedDiscussions(projectId: string) {
+    const hasNone = (table: string, column = "discussion_id") => `AND NOT EXISTS (SELECT 1 FROM ${table} WHERE ${table}.${column} = discussions.id)`;
+    return (this.#all(
+      `SELECT id FROM discussions WHERE home_project_id = ? AND closed_at IS NULL AND title_is_provisional = 1 AND focus IS NULL AND agent IS NULL
+       ${["discussion_links", "briefs", "runs", "code_comments", "design_comments", "decisions", "idea_links", "design_directions", "implementations", "brief_drafts", "brief_revisions"].map((table) => hasNone(table)).join("\n       ")} ${hasNone("discussion_runners", "discussion")}
+       ORDER BY position, rowid`,
+      projectId,
+    ) as { id: string }[]).map(({ id }) => id);
+  }
+
+  /** For the given discussions, or for all without the second argument. */
+  #details(withMessages: readonly string[], ids?: readonly string[]): DiscussionDetails {
+    const pages = withMessages.map((id) => ({ id, page: this.#firstPage(id) }));
     // One that cannot be read must not take the others with it. Nothing in it is changed.
-    const unreadable = open.filter(({ page }) => !page).map(({ id }) => id);
-    const pages = open.flatMap(({ id, page }) => (page ? [{ id, ...page }] : []));
-    const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts`) as { discussionId: string; text: string }[];
+    const unreadable = pages.filter(({ page }) => !page).map(({ id }) => id);
+    const readable = pages.flatMap(({ id, page }) => (page ? [{ id, ...page }] : []));
+    const isOwn = ids ? `discussion_id IN (SELECT value FROM json_each(?))` : "1";
+    const values = ids ? [JSON.stringify(ids)] : [];
+    return {
+      ...(unreadable.length > 0 && { unreadable }),
+      older: Object.fromEntries(readable.map(({ id, older }) => [id, older])),
+      entries: readable.flatMap(({ entries }) => entries),
+      runs: readable.flatMap(({ runs }) => runs),
+      requests: readable.flatMap(({ requests }) => requests),
+      comments: (this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} AND ${isOwn} ORDER BY rowid`, ...values) as CommentRow[]).map(readComment),
+      codeComments: this.review.draftComments(ids),
+      designComments: this.designComments.drafts(ids),
+      turns: ids ? this.turns.ofAll(ids) : this.turns.all(),
+      decisions: this.#all(`SELECT ${decisionColumns} FROM decisions WHERE ${isOwn} ORDER BY rowid`, ...values) as DecisionRecord[],
+      briefs: this.briefs.briefs(ids),
+      briefWork: this.briefs.snapshot(ids),
+      designs: this.designs.snapshot(ids),
+    };
+  }
+
+  /** As much of the other open discussions as the sidebar, notifications and questions before closing need. */
+  #outlines(discussions: readonly Discussion[], { ids, withMessages }: { ids: readonly string[]; withMessages: readonly string[] }, since: number | undefined) {
+    const open = discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => id);
+    const others = JSON.stringify(open.filter((id) => !withMessages.includes(id)));
+    const isOther = `discussion_id IN (SELECT value FROM json_each(?))`;
+    return {
+      runs: this.#all(`SELECT ${runColumns} FROM runs WHERE rowid IN (SELECT max(rowid) FROM runs WHERE ${isOther} GROUP BY discussion_id) OR (status IN ${liveStatuses} AND ${isOther}) ORDER BY rowid`, others, others).flatMap((row) => readOrSkip(() => readRun(row))),
+      requests: (this.#all(`SELECT ${requestColumns} FROM permission_requests WHERE status = 'pending' AND ${isOther} ORDER BY rowid`, others) as RequestRow[]).flatMap((row) => readOrSkip(() => toRequest(row))),
+      outlines: this.briefs.outlines(open.filter((id) => !ids.includes(id))),
+      drafting: this.briefs.drafting(),
+      replied: since === undefined ? [] : [...this.#replies].filter(([, sequence]) => sequence > since).map(([id]) => id),
+    };
+  }
+
+  /** The event of the last word of an agent in each discussion since the core started. */
+  noteReply(discussionId: string, sequence: number) {
+    this.#replies.set(discussionId, sequence);
+  }
+
+  /** Everything, or what this view needs. */
+  snapshot(view?: WorkspaceView): Omit<WorkspaceSnapshot, "sequence" | "catalog" | "memorySettings"> {
+    const discussions = this.#discussions();
+    const family = view && this.#family(view.opened);
+    const details = family ? this.#details(family.withMessages, family.ids) : this.#details(discussions.filter(({ closedAt }) => closedAt === null).map(({ id }) => id));
+    const others = view && this.#outlines(discussions, family!, view.since);
+    const scopes = family && this.implementations.scopes(family.ids);
+    const wanted = view && JSON.stringify(view.drafts);
+    const drafts = this.#all(`SELECT discussion_id AS discussionId, text FROM drafts ${wanted === undefined ? "" : "WHERE discussion_id IN (SELECT value FROM json_each(?))"}`, ...(wanted === undefined ? [] : [wanted])) as { discussionId: string; text: string }[];
     const orders = this.#all(`SELECT id, sidebar_order FROM projects WHERE sidebar_order IS NOT NULL`) as { id: string; sidebar_order: string }[];
     const settings = this.#get(`SELECT sidebar_width AS sidebarWidth FROM window_settings`) as { sidebarWidth: number } | undefined;
     const commits = this.#get(`SELECT details_width AS width FROM commit_settings`) as { width: number } | undefined;
@@ -971,26 +1066,15 @@ export class Store {
     return {
       projects: this.#projects(),
       discussions,
-      ...(unreadable.length > 0 && { unreadable }),
-      older: Object.fromEntries(pages.map(({ id, older }) => [id, older])),
-      entries: pages.flatMap(({ entries }) => entries),
-      runs: pages.flatMap(({ runs }) => runs),
-      requests: pages.flatMap(({ requests }) => requests),
+      ...details,
+      ...(others && { ...others, runs: [...others.runs, ...details.runs], requests: [...others.requests, ...details.requests], details: family!.ids, ideasOf: view.ideas }),
       drafts: Object.fromEntries(drafts.map(({ discussionId, text }) => [discussionId, text])),
-      comments: (this.#all(`SELECT ${commentColumns} FROM passage_comments WHERE ${inDraft} ORDER BY rowid`) as CommentRow[]).map(readComment),
-      codeComments: this.review.draftComments(),
-      designComments: this.designComments.drafts(),
       repositories: this.review.repositories(),
-      implementations: this.implementations.snapshot(),
+      implementations: scopes ? this.implementations.outlines().map((work) => (scopes[work.id] === undefined ? work : { ...work, scope: { ...work.scope, markdown: scopes[work.id]! } })) : this.implementations.snapshot(),
       features: this.features.snapshot(),
-      turns: this.turns.all(),
       steers: (this.#all(`SELECT ${steerColumns} FROM steers WHERE status <> 'read' AND resolution IS NULL ORDER BY rowid`) as SteerRow[]).map(readSteer),
       quotas: this.quotas(),
-      decisions: this.#all(`SELECT ${decisionColumns} FROM decisions ORDER BY rowid`) as DecisionRecord[],
-      briefs: this.briefs.briefs(),
-      briefWork: this.briefs.snapshot(),
-      ideas: this.ideas.snapshot(),
-      designs: this.designs.snapshot(),
+      ideas: family ? this.ideas.view(view.ideas, family.ids) : this.ideas.snapshot(),
       // Without a usable one, a project shows its discussions as if nobody had moved them.
       ...(orders.length && { sidebarOrders: Object.fromEntries(orders.flatMap(({ id, sidebar_order }) => { const order = readSidebarOrder(sidebar_order); return order ? [[id, order]] : []; })) }),
       recentSessions: this.recent.list(),
@@ -1061,6 +1145,15 @@ function readOr<Value>(text: string | null, wrap: (value: never) => Value = (val
     return wrap(JSON.parse(text) as never);
   } catch {
     return undefined;
+  }
+}
+
+/** A damaged row is missing in an overview. Opening its discussion says what is wrong with it. */
+function readOrSkip<Value>(read: () => Value): Value[] {
+  try {
+    return [read()];
+  } catch {
+    return [];
   }
 }
 

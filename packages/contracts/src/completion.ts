@@ -100,6 +100,8 @@ export interface MergePreview {
   branches: string[];
   delivery: RepositoryDelivery | null;
   method: MergeMethod;
+  /** As many as the list of its commits has, also while there is no result. `null` when Git cannot tell. */
+  commits: number | null;
   /** `null` while there is no result. */
   result: {
     kind: MergeKind;

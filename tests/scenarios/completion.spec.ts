@@ -13,6 +13,7 @@ import { choose, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 import { openPane, paneSettled } from "../support/right-pane.ts";
+import { holdAnswers } from "../support/answers.ts";
 
 /** A review looks at Git less often when that is slow, so on a busy computer it takes a while to notice something. */
 const expect = baseExpect.configure({ timeout: 40_000 });
@@ -2018,32 +2019,6 @@ test("a late merge result cannot replace the working copy of the same file", asy
   await expect(page.getByTestId("code")).toContainText("price = 3");
 });
 
-/** Keeps the answers of these commands back until they are let go, and counts the ones that are kept. */
-async function holdAnswers({ app }: Instance) {
-  await app.evaluate(({ ipcMain }) => {
-    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
-    const gate = { held: [] as string[], failed: [] as string[], answered: [] as string[], waiting: [] as { type: string; go: () => void }[] };
-    Object.assign(globalThis, { gate });
-    ipcMain.removeHandler("octave:command");
-    ipcMain.handle("octave:command", async (event, input) => {
-      if (gate.failed.includes(input.type)) throw new Error("No answer");
-      const result = await original(event, input);
-      if (gate.held.includes(input.type)) await new Promise<void>((go) => gate.waiting.push({ type: input.type, go }));
-      gate.answered.push(input.type);
-      return result;
-    });
-  });
-  const set = (held: string[], failed: string[] = []) => app.evaluate((_, next) => {
-    const { gate } = globalThis as any;
-    Object.assign(gate, next, { answered: [] });
-    for (const answer of gate.waiting.filter(({ type }: { type: string }) => !next.held.includes(type))) answer.go();
-    gate.waiting = gate.waiting.filter(({ type }: { type: string }) => next.held.includes(type));
-  }, { held, failed });
-  const answered = (type: string) => app.evaluate((_, name) => (globalThis as any).gate.answered.filter((one: string) => one === name).length as number, type);
-  const waiting = (type: string) => app.evaluate((_, name) => (globalThis as any).gate.waiting.filter((one: { type: string }) => one.type === name).length as number, type);
-  return { set, answered, waiting };
-}
-
 /** Notes in every frame where the toolbar and the first line stand. The merge controls once arrived later and pushed the diff down (1dedbfc2). */
 const watchPlaces = (page: Page) => page.evaluate(`(() => {
   const places = { toolbar: [], line: [] };
@@ -2574,8 +2549,10 @@ test("the commits have a tab of their own, which leaves the changes as they were
     await expect(reviewTab(page, "Changes")).toHaveAttribute("aria-selected", "true");
     await expect(reviewTab(page, "Commits")).toHaveText("Commits3");
     await expect(code).toBeVisible();
-    await expect(commitSubjects(page).first()).toBeHidden();
+    await expect(page.locator(".commit-row")).toHaveCount(0);
     await setReviewWidth(page, 800);
+    // The look at the merge has the number, and nobody has asked for the list.
+    expect(await octave.app.evaluate(() => (globalThis as any).askedTypes as string[])).not.toContain("commits.implementation");
     await octave.screenshot("commits-01-changes");
   });
 
@@ -2611,8 +2588,14 @@ test("the commits have a tab of their own, which leaves the changes as they were
     await expect(page.locator(".file-heading")).toContainText("src/price.ts");
     await expect(button(page, "Unified")).toHaveAttribute("aria-pressed", "true");
     await expect(note).toHaveValue("Why two?");
+    const lists = () => octave.app.evaluate(() => (globalThis as any).askedTypes.filter((type: string) => type === "commits.implementation").length as number);
+    const before = await lists();
+    commit(folder, { "src/tax.ts": "export const tax = 3;\n" }, "Raise the tax again");
+    await expect(reviewTab(page, "Commits")).toHaveText("Commits5");
+    expect(await lists()).toBe(before);
     await reviewTab(page, "Commits").click();
     await expect(commitDetails(page)).toContainText("Rename the shop");
+    await expect(commitSubjects(page).first()).toHaveText("Raise the tax again");
   });
 
   await test.step("everything stays in reach at the smallest width", async () => {
@@ -2673,9 +2656,17 @@ for (const method of ["merge", "squash"] as const) {
       await gate.set([], ["commits.implementation"]);
       commit(folder, { "src/price.ts": "export const price = 2;\n" }, "Raise the price");
       await expect(panel.getByRole("heading")).toHaveText("The commits cannot be read");
-      await expect(tab).toHaveText("Commits");
+      // The list failed, and the look at the merge still knows how many there are.
+      await expect(tab).toHaveText("Commits1");
       await octave.screenshot(`commits-07-unreadable-${method}`);
+      const failed = () => gate.refused("commits.implementation");
+      await reviewTab(page, "Changes").click();
+      const before = await failed();
+      // Longer than the pause before it is asked again.
+      await page.waitForTimeout(5500);
+      expect(await failed()).toBe(before);
       await gate.set([]);
+      await tab.click();
       await expect(commitSubjects(page)).toHaveText(["Raise the price"]);
       await expect(tab).toHaveText("Commits1");
     });

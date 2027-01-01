@@ -41,7 +41,7 @@ test("shows a conflict without leaving one behind, and asks the agent directly w
   const { octave, root, checkout, discussionId } = await prepared();
   const target = commitAndHead(root, { "price.txt": "20\n" });
   const before = [stateOf(root), stateOf(checkout)];
-  expect(await octave.preview(discussionId)).toMatchObject({ token: null, result: null, blocked: { code: "conflicts", files: ["price.txt"], count: 1 } });
+  expect(await octave.preview(discussionId)).toMatchObject({ token: null, result: null, commits: 1, blocked: { code: "conflicts", files: ["price.txt"], count: 1 } });
   expect([stateOf(root), stateOf(checkout)]).toEqual(before);
   const count = octave.agent.runs.length;
   octave.handle({ type: "draft.save", discussionId, text: "For later" });

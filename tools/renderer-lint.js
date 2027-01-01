@@ -30,6 +30,7 @@ export const submitsNothing = {
 
 /** Buttons whose click nobody waits for, although it starts something, by file. Each entry is a part of what the click does. */
 export const waitsForNothing = {
+  "editors/open-worktree.tsx": ["lookForEditors()"],
   "files/path-tip.tsx": ["copy()"],
   "implementation/approved-brief.tsx": ["copy()"],
   "markdown.tsx": ["copy()"],

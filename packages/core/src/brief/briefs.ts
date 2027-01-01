@@ -535,8 +535,8 @@ export class Briefs {
     const plan = this.#briefs.find(discussionId)?.plan;
     const outcome = brief.artifacts.find(ref => ref.kind === "outcome");
     if (plan || outcome) {
-      const row = plan && planRows(plan, discussionId, this.#briefs.snapshot().revisions, store.implementations.snapshot()).find(r => r.node.id === outcome?.id);
-      const linked = designFlows(store.designs.snapshot(), discussionId).approved.filter(page => row?.node.mockups.includes(page.directionId));
+      const row = plan && planRows(plan, discussionId, this.#briefs.revisions(discussionId), store.implementations.snapshot()).find(r => r.node.id === outcome?.id);
+      const linked = designFlows(store.designs.of(discussionId), discussionId).approved.filter(page => row?.node.mockups.includes(page.directionId));
       if (!isDeepStrictEqual(linked.map(page => page.id), briefDesigns(brief).map(ref => ref.revision))) return { status: "rejected", reason: "out-of-date" };
       if (!row || (row.node.type === "experiment" && experimentProblem(row.node.document)) || row.blocked || row.run || row.node.title !== outcome?.label || documentText(readDocument(emptyBrief, row.node.document)!) !== documentText(brief) ||
           briefDesigns(brief).some(page => !row.node.mockups.includes(page.id))) return { status: "rejected", reason: "out-of-date" };

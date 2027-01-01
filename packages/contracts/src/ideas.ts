@@ -78,7 +78,11 @@ export interface IdeasResults {
   "ideas.resize": null;
 }
 
+/** The Ideas of one project as they were after the event `sequence`. */
+export type ProjectIdeas = Omit<IdeasSnapshot, "paneWidth"> & { sequence: number };
+
 export interface IdeasBridge {
+  get(projectId: string): Promise<ProjectIdeas>;
   save(ideaId: string, projectId: string, text: string, source: IdeaSource | null): Promise<IdeasResults["idea.save"]>;
   capture(ideaId: string, projectId: string, text: string): Promise<IdeasResults["idea.capture"]>;
   remove(ideaId: string): Promise<IdeasResults["idea.remove"]>;

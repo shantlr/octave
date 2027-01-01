@@ -12,7 +12,7 @@ import { MessageText } from "../review/message-text.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
 import { sessionsOf, type HistorySession, type Work } from "./history-model.ts";
 import { Labels } from "./history-labels.tsx";
-import { useMessages } from "./use-history.ts";
+import { useMessages, useScope } from "./use-history.ts";
 import { Button } from "../ui/button.tsx";
 
 const kindNames = { discussion: "Discussion", implementation: "Implementation", thread: "Thread" };
@@ -86,6 +86,7 @@ function Foot({ work: { main }, session, coreStopped, onReopen, onOpen }: Pick<R
 function Messages({ session, words, entryId }: Pick<ReaderProps, "session" | "words" | "entryId">) {
   const { id, implementation } = session;
   const { runs, entries, isLoaded, isLoading, older, problem, loadMore } = useMessages(id);
+  const scope = useScope(implementation?.id);
   const talk = useRef<HTMLDivElement>(null);
   const byRun = useMemo(() => Map.groupBy(entries, ({ runId }) => runId), [entries]);
   const files = useMemo(() => ({ discussionId: id }), [id]);
@@ -97,7 +98,7 @@ function Messages({ session, words, entryId }: Pick<ReaderProps, "session" | "wo
     const thread = talk.current!;
     if (isLoaded) thread.scrollTop += thread.scrollHeight - height.current;
     height.current = thread.scrollHeight;
-  }, [isLoaded, firstRunId]);
+  }, [isLoaded, firstRunId, scope.text]);
 
   /** Until the message that was searched for is in view, or turns out to be gone. */
   const wanted = useRef(entryId);
@@ -124,7 +125,8 @@ function Messages({ session, words, entryId }: Pick<ReaderProps, "session" | "wo
           {implementation && older === null && (isLoaded || problem) && (
             <div className="history-scope" data-message="">
               <p className="history-by">{scopeName(implementation)}</p>
-              <div className="markdown"><Rendered text={implementation.scope.markdown} /></div>
+              {scope.hasFailed ? <p className="history-problem" role="alert">This text could not be loaded. <button type="button" className="outline" onClick={scope.retry}>Try again</button></p> :
+                <div className="markdown"><Rendered text={scope.text ?? ""} /></div>}
             </div>
           )}
           {runs.map((run) => <ImageGroup key={run.id}><Turn run={run} entries={byRun.get(run.id) ?? []} /></ImageGroup>)}

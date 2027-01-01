@@ -1,16 +1,53 @@
-import { designFlows, currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot } from "@octave/contracts";
+import { designFlows, currentApproval, directionLetter, type DesignRevision, type DesignsChange, type DesignsSnapshot, type DiscussionDesigns } from "@octave/contracts";
 import { versionsOf, type MapModel } from "./map/map-model.ts";
 import { upsert } from "../upsert.ts";
 
 export function applyDesignsChange(designs: DesignsSnapshot, change: DesignsChange): DesignsSnapshot {
   switch (change.type) {
     case "design.synced":
-      return change.designs;
+      return replaceDesigns(designs, new Set([change.discussionId]), change.designs);
     case "design.added":
       return { ...designs, directions: change.direction ? upsert(designs.directions, change.direction) : designs.directions, revisions: upsert(designs.revisions, change.revision), reviewed: [...(designs.reviewed ?? []).filter(({ revisionId }) => revisionId !== change.reviewed.revisionId), change.reviewed] };
     case "design.approved":
       return { ...designs, approvals: upsert(designs.approvals, change.approval) };
   }
+}
+
+/** What belongs to some discussions. A few rows only know their mockup. */
+function designsWhere(designs: DiscussionDesigns, isWanted: (discussionId: string) => boolean) {
+  const wanted = (item: { discussionId: string }) => isWanted(item.discussionId);
+  const pick = <Value,>(values: Record<string, Value> = {}) => Object.fromEntries(Object.entries(values).filter(([id]) => isWanted(id)));
+  const [directions, revisions] = [designs.directions.filter(wanted), designs.revisions.filter(wanted)];
+  const [directionIds, revisionIds] = [directions, revisions].map((items) => new Set(items.map(({ id }) => id))) as [Set<string>, Set<string>];
+  const isKnown = ({ revisionId }: { revisionId: string }) => revisionIds.has(revisionId);
+  return {
+    directions,
+    revisions,
+    approvals: designs.approvals.filter(wanted),
+    commits: (designs.commits ?? []).filter(isKnown),
+    replyDesigns: (designs.replyDesigns ?? []).filter(isKnown),
+    reviewed: (designs.reviewed ?? []).filter(({ directionId }) => directionIds.has(directionId)),
+    answered: (designs.answered ?? []).filter(wanted),
+    maps: pick(designs.maps),
+    invalidStudioPaths: pick(designs.invalidStudioPaths),
+  };
+}
+
+/** Everything of these discussions anew. What belongs to the others stays as it is. */
+export function replaceDesigns(designs: DesignsSnapshot, discussionIds: ReadonlySet<string>, from: DiscussionDesigns): DesignsSnapshot {
+  const [others, own] = [designsWhere(designs, (id) => !discussionIds.has(id)), designsWhere(from, (id) => discussionIds.has(id))];
+  return {
+    ...designs,
+    directions: [...others.directions, ...own.directions],
+    revisions: [...others.revisions, ...own.revisions],
+    approvals: [...others.approvals, ...own.approvals],
+    commits: [...others.commits, ...own.commits],
+    replyDesigns: [...others.replyDesigns, ...own.replyDesigns],
+    reviewed: [...others.reviewed, ...own.reviewed],
+    answered: [...others.answered, ...own.answered],
+    maps: { ...others.maps, ...own.maps },
+    invalidStudioPaths: { ...others.invalidStudioPaths, ...own.invalidStudioPaths },
+  };
 }
 
 export interface Direction {

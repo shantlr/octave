@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type PhoneSize, type QuestionPaneSide, type ReviewedDesign, type StudioMap, type TweakCommit, type TweakSettings } from "@octave/contracts";
+import { studioWidths, type DesignApproval, type DesignDirection, type DesignRevision, type DesignsSnapshot, type DiscussionDesigns, type PhoneSize, type QuestionPaneSide, type ReviewedDesign, type StudioMap, type TweakCommit, type TweakSettings } from "@octave/contracts";
 
 /** When the person decided about a mockup. What they had written before that is no new feedback. */
 interface PersonChoice {
@@ -233,20 +233,41 @@ export class DesignStore {
     return (rows as (Omit<TweakCommit, "settings"> & { settings: string })[]).map((row): TweakCommit => ({ ...row, settings: JSON.parse(row.settings) as TweakSettings }));
   }
 
-  snapshot(): DesignsSnapshot {
+  /** Of these discussions, or of all. */
+  snapshot(ids?: readonly string[]): DesignsSnapshot {
+    return { ...this.#of(ids), ...this.#settings() };
+  }
+
+  of(discussionId: string): DiscussionDesigns {
+    return this.#of([discussionId]);
+  }
+
+  /** The same for every discussion. */
+  #settings(): Pick<DesignsSnapshot, "paneWidth" | "questionPane"> {
     const [settings] = this.#all(`SELECT pane_width AS paneWidth FROM design_settings`) as { paneWidth: number }[];
     return {
-      replyDesigns: this.#all(`SELECT run_id AS runId, revision_id AS revisionId, change FROM reply_designs ORDER BY rowid`) as NonNullable<DesignsSnapshot["replyDesigns"]>,
-      directions: this.#all(`SELECT id, discussion_id AS discussionId, position FROM design_directions ORDER BY rowid`) as DesignDirection[],
-      revisions: this.#revisions(``),
-      approvals: this.#all(`${approvals} ORDER BY approval.rowid`) as DesignApproval[],
-      ...(this.invalid.size && { invalidStudioPaths: Object.fromEntries(this.invalid) }),
-      commits: this.#commits(this.#all(`SELECT revision_id AS revisionId, part, settings FROM design_commits ORDER BY rowid`)),
       paneWidth: settings?.paneWidth ?? studioWidths.initial,
       questionPane: Object.fromEntries((this.#all(`SELECT side, size FROM question_pane_sizes`) as { side: QuestionPaneSide; size: number }[]).map(({ side, size }) => [side, size])),
-      reviewed: this.#all("SELECT revision_id AS revisionId, direction_id AS directionId, number, digest, title FROM design_reviews ORDER BY rowid") as ReviewedDesign[],
-      maps: Object.fromEntries((this.#all("SELECT discussion_id AS id, map FROM studio_maps") as { id: string; map: string }[]).map(({ id, map }) => [id, JSON.parse(map) as StudioMap])),
-      answered: this.#all("SELECT discussion_id AS discussionId, question FROM answered_questions ORDER BY rowid") as { discussionId: string; question: string }[],
+    };
+  }
+
+  #of(ids: readonly string[] | undefined): DiscussionDesigns {
+    const values = ids ? [JSON.stringify(ids)] : [];
+    const where = (condition: string) => (ids ? `WHERE ${condition}` : "");
+    const isOwn = "discussion_id IN (SELECT value FROM json_each(?))";
+    const isOwnDirection = `direction_id IN (SELECT id FROM design_directions WHERE ${isOwn})`;
+    const isOwnRevision = `revision_id IN (SELECT id FROM design_revisions WHERE ${isOwnDirection})`;
+    const invalid = [...this.invalid].filter(([id]) => !ids || ids.includes(id));
+    return {
+      replyDesigns: this.#all(`SELECT run_id AS runId, revision_id AS revisionId, change FROM reply_designs ${where(isOwnRevision)} ORDER BY rowid`, ...values) as NonNullable<DesignsSnapshot["replyDesigns"]>,
+      directions: this.#all(`SELECT id, discussion_id AS discussionId, position FROM design_directions ${where(isOwn)} ORDER BY rowid`, ...values) as DesignDirection[],
+      revisions: this.#revisions(where(isOwn), ...values),
+      approvals: this.#all(`${approvals} ${where(isOwn)} ORDER BY approval.rowid`, ...values) as DesignApproval[],
+      ...(invalid.length && { invalidStudioPaths: Object.fromEntries(invalid) }),
+      commits: this.#commits(this.#all(`SELECT revision_id AS revisionId, part, settings FROM design_commits ${where(isOwnRevision)} ORDER BY rowid`, ...values)),
+      reviewed: this.#all(`SELECT revision_id AS revisionId, direction_id AS directionId, number, digest, title FROM design_reviews ${where(isOwnDirection)} ORDER BY rowid`, ...values) as ReviewedDesign[],
+      maps: Object.fromEntries((this.#all(`SELECT discussion_id AS id, map FROM studio_maps ${where(isOwn)}`, ...values) as { id: string; map: string }[]).map(({ id, map }) => [id, JSON.parse(map) as StudioMap])),
+      answered: this.#all(`SELECT discussion_id AS discussionId, question FROM answered_questions ${where(isOwn)} ORDER BY rowid`, ...values) as { discussionId: string; question: string }[],
     };
   }
 

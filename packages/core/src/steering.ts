@@ -88,7 +88,8 @@ export function splitReply(store: Store, link: Link) {
 export const replyIdOf = ({ runId, part }: Link) => (part === 1 ? `${runId}-reply` : `${runId}-reply-${part}`);
 
 /** With the parts of mockups that messages settled. */
-export const designsChanged = (store: Store): WorkspaceChange => ({ type: "design.synced", designs: store.designs.snapshot() });
+export const designsChanged = (store: Store, commits: readonly { revisionId: string }[]): WorkspaceChange[] =>
+  [...new Set(commits.flatMap(({ revisionId }) => store.designs.find(revisionId)?.discussionId ?? []))].map((discussionId) => ({ type: "design.synced", discussionId, designs: store.designs.of(discussionId) }));
 
 export function pendingOf({ connection }: Link) {
   return connection && isSteerable(connection) ? connection.pendingSteers : [];
@@ -167,7 +168,7 @@ export class Steers {
     const taken = store.addSteer(steer, replaces?.draft ?? draft.returned ?? draft.text, commentIds, selection);
     for (const commit of commits) store.designs.commit(commit, submissionId);
     if (!replaces) store.clearSubmittedDraft(discussionId, draft.text);
-    return [...changes, ...(commits.length > 0 ? [designsChanged(store)] : []), { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];
+    return [...changes, ...designsChanged(store, commits), { type: "steer.changed", steer }, ...(taken.length > 0 ? [{ type: "comments.removed" as const, commentIds: taken }] : [])];
   }
 
   /** Belongs into a change. Says for each queued message of a discussion whether it still has to wait for the person. */
@@ -213,7 +214,7 @@ export class Steers {
     if (choice === "edit" && joined.length > maxMessageLength) return { status: "rejected", reason: "draft-too-long" };
     change(() => {
       store.resolveSteer(steerId, choice);
-      const released = store.designs.releaseCommits(steerId).length > 0 ? [designsChanged(store)] : [];
+      const released = designsChanged(store, store.designs.releaseCommits(steerId));
       if (choice === "discard") return [...released, { type: "steer.removed", steerId }];
       const { discussionId, draft } = steer;
       const comments = store.releaseComments(steerId);

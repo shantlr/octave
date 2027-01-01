@@ -1,4 +1,4 @@
-import { emptyBrief, readDocument, type Discussion, type HistoryMatch, type Implementation } from "@octave/contracts";
+import { type Discussion, type HistoryMatch, type Implementation } from "@octave/contracts";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { brainstormOf } from "../session-families.ts";
 
@@ -28,33 +28,17 @@ export interface Work {
   below: HistorySession[];
   /** When the last of its closed sessions was closed. */
   closedAt: string;
-  /** Undefined without a brief. */
-  goal: string | undefined;
 }
 
-type Source = Pick<WorkspaceData, "discussions" | "implementations" | "briefs">;
+type Source = Pick<WorkspaceData, "discussions" | "implementations">;
 
 function outcomeOf({ completion, isDropped }: Implementation): Outcome {
   if (completion?.status === "merged") return "Merged";
   return isDropped ? "Dropped" : "Closed";
 }
 
-/** The text below the heading of the goal in an approved brief. The goal of a quick fix has no headings. */
-const goalOfScope = ({ scope }: Implementation) => /^## Goal[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(scope.markdown)?.[1] ?? scope.markdown;
-
-/** The first paragraph as one line, without the most common signs of Markdown. */
-export function plainLine(text: string) {
-  const paragraph = text.trim().split(/\n\s*\n/).find((part) => /[\p{L}\p{N}]/u.test(part)) ?? "";
-  return paragraph.replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, "").replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
-}
-
-function goalOfBrief(brief: Source["briefs"][string] | undefined) {
-  const document = brief?.plan?.outcomes[0]?.document;
-  return (document !== undefined && readDocument(emptyBrief, document)?.goal) || brief?.goal;
-}
-
 /** Everything in a project with at least one closed session, the latest first. */
-export function listWork({ discussions, implementations, briefs }: Source, projectId: string): Work[] {
+export function listWork({ discussions, implementations }: Source, projectId: string): Work[] {
   const byId = new Map(discussions.map((discussion) => [discussion.id, discussion]));
   const parents = new Map(implementations.map((work) => [work.discussionId, work.planningDiscussionId]));
   const workOf = new Map(implementations.map((work) => [work.discussionId, work]));
@@ -79,12 +63,10 @@ export function listWork({ discussions, implementations, briefs }: Source, proje
         outcome: implementation ? outcomeOf(implementation) : discussion === main && !launched.length ? "Discussed" : undefined,
       };
     };
-    const own = workOf.get(main.id);
     return {
       main: toSession(main),
       below: [...launched, ...threads].map(toSession),
       closedAt: [main, ...launched, ...threads].flatMap(({ closedAt }) => closedAt ?? []).sort().at(-1)!,
-      goal: plainLine((own ? goalOfScope(own) : goalOfBrief(briefs[main.id])) ?? "") || undefined,
     };
   }).sort((a, b) => b.closedAt.localeCompare(a.closedAt));
 }

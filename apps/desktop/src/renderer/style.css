@@ -540,6 +540,9 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .blank { flex: 1; display: grid; place-content: center; text-align: center; color: var(--sub); }
 .blank h1 { margin-bottom: 6px; color: var(--ink); }
 .blank-actions { margin-top: 20px; }
+/* Most content is there before anybody could read a word about it. */
+.not-loaded [role="status"] { animation: late 120ms 300ms both; }
+.not-loaded button { justify-self: center; margin-top: 12px; }
 
 /* A popover without a place of its own is anchored to the button that opens it. */
 .popover { inset: auto; margin: 4px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 10px 34px #20213924; }

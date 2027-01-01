@@ -1,10 +1,15 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { emptyBrief, type AgentSelection, type Brief, type DesignDocument, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
+import { briefSections, emptyBrief, type AgentSelection, type Brief, type BriefOutline, type BriefType, type DesignDocument, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { RunRates } from "../pricing/rates.ts";
 import type { StoredUsage } from "../pricing/usage.ts";
 
 const draftColumns = `id, discussion_id AS discussionId, status, failure, agent, effective_agent AS effectiveAgent, usage, input, base, proposal, research_incomplete AS researchIncomplete, dropped_items AS droppedItems, choices, started_at AS startedAt`;
 const revisionColumns = `id, discussion_id AS discussionId, number, title, markdown, evidence, decisions, artifacts, approved_at AS approvedAt`;
+
+const of = `WHERE discussion_id IN (SELECT value FROM json_each(?))`;
+const listed = (ids: readonly string[] | undefined) => (ids ? [JSON.stringify(ids)] : []);
+/** What `trim` takes away in JavaScript, as far as somebody can type it. */
+const blank = `char(9, 10, 11, 12, 13, 32, 160, 8232, 8233, 65279)`;
 
 /** The brief tables of a profile. The connection belongs to the store of the core. */
 export class BriefStore {
@@ -169,14 +174,70 @@ export class BriefStore {
     return rows.map(({ usage, rates, ...row }) => ({ ...row, usage: parse<RunUsage>(usage), rates: parse<RunRates>(rates), turnInSession: 1, previousQuoteUsd: null }));
   }
 
-  /** Briefs from before a field existed get its empty value. */
-  briefs(): Record<string, Brief> {
-    const rows = this.#all(`SELECT discussion_id AS discussionId, content FROM briefs`) as { discussionId: string; content: string }[];
+  /** The branch of every plan. The rest of the briefs stays unread. */
+  plannedBranches() {
+    return this.#all(`SELECT discussion_id AS discussionId, content ->> '$.plan.branch' AS branch FROM briefs WHERE content ->> '$.plan.branch' IS NOT NULL ORDER BY rowid`) as { discussionId: string; branch: string }[];
+  }
+
+  /** Approved ones of a discussion, oldest first. */
+  revisions(discussionId: string) {
+    return this.#revisions(`WHERE discussion_id = ?`, discussionId);
+  }
+
+  /** How far the briefs of these discussions are. SQLite looks at the texts, and none of them leaves it. */
+  outlines(discussionIds: readonly string[]): Record<string, BriefOutline> {
+    const ids = JSON.stringify(discussionIds);
+    const isOwn = `discussion_id IN (SELECT value FROM json_each(?))`;
+    const isFilled = (section: BriefSection) => `trim(coalesce(json_extract(content, '$.${section}'), ''), ${blank}) <> ''`;
+    const goal = `trim(coalesce(json_extract(content, '$.goal'), ''), ${blank})`;
+    const briefs = this.#all(
+      `SELECT discussion_id AS id, json_extract(content, '$.plan.outcomes') IS NOT NULL AS hasPlan, ${briefSections.map(isFilled).join(" OR ")} AS hasText,
+         coalesce((SELECT ${goal} = '' OR instr(last.markdown, ${goal}) > 0 FROM brief_revisions AS last WHERE last.discussion_id = briefs.discussion_id ORDER BY last.rowid DESC LIMIT 1), 0) AS hasApprovedGoal
+       FROM briefs WHERE ${isOwn}`,
+      ids,
+    ) as { id: string; hasPlan: number; hasText: number; hasApprovedGoal: number }[];
+    const outcomes = this.#all(
+      `SELECT discussion_id AS discussionId, node.value ->> '$.id' AS id, node.value ->> '$.type' AS type, node.value ->> '$.title' AS title, node.value -> '$.requires' AS requires,
+         json_extract(content, '$.plan.history."' || (node.value ->> '$.id') || '".originalRevision') AS original
+       FROM briefs, json_each(content, '$.plan.outcomes') AS node WHERE ${isOwn} ORDER BY briefs.rowid, node.key`,
+      ids,
+    ) as { discussionId: string; id: string; type: BriefType | null; title: string; requires: string; original: string | null }[];
+    const revisions = this.#all(
+      `SELECT discussion_id AS discussionId, id, title, (SELECT item.value ->> '$.id' FROM json_each(artifacts) AS item WHERE item.value ->> '$.kind' = 'outcome' ORDER BY item.key LIMIT 1) AS outcome
+       FROM brief_revisions WHERE ${isOwn} ORDER BY rowid`,
+      ids,
+    ) as { discussionId: string; id: string; title: string; outcome: string | null }[];
+    const saved = new Map(briefs.map((brief) => [brief.id, brief]));
+    return Object.fromEntries([...new Set([...briefs.map(({ id }) => id), ...revisions.map(({ discussionId }) => discussionId)])].map((discussionId): [string, BriefOutline] => {
+      const [brief, approved] = [saved.get(discussionId), revisions.filter((revision) => revision.discussionId === discussionId)];
+      const nodes = outcomes.filter((node) => node.discussionId === discussionId).map(({ id, type, title, requires, original }) => ({ id, ...(type && { type }), title, requires: JSON.parse(requires) as string[], revisionIds: approved.filter((revision) => revision.outcome === id || revision.id === original).map((revision) => revision.id) }));
+      return [discussionId, {
+        ...(brief?.hasPlan && { outcomes: nodes }),
+        revisions: approved.map(({ id, title }) => ({ id, title })),
+        hasText: brief?.hasText === 1,
+        hasApprovedGoal: brief ? brief.hasApprovedGoal === 1 : approved.length > 0,
+      }];
+    }));
+  }
+
+  /** In which of them a brief is being drafted. */
+  drafting() {
+    return (this.#all(`SELECT DISTINCT discussion_id AS id FROM brief_drafts WHERE status IN ('running', 'stopping')`) as { id: string }[]).map(({ id }) => id);
+  }
+
+  /** Briefs from before a field existed get its empty value. Of these discussions, or of all. */
+  briefs(ids?: readonly string[]): Record<string, Brief> {
+    const rows = this.#all(`SELECT discussion_id AS discussionId, content FROM briefs ${ids ? of : ""}`, ...listed(ids)) as { discussionId: string; content: string }[];
     return Object.fromEntries(rows.map(({ discussionId, content }) => [discussionId, { ...emptyBrief, ...(JSON.parse(content) as Partial<Brief>) }]));
   }
 
-  snapshot(): BriefWork {
-    return { updates: this.#updates(`ORDER BY rowid`), drafts: this.#drafts(`WHERE rowid IN (SELECT max(rowid) FROM brief_drafts GROUP BY discussion_id UNION SELECT max(rowid) FROM brief_drafts WHERE proposal IS NOT NULL GROUP BY discussion_id)`), revisions: this.#revisions() };
+  /** Of these discussions, or of all. */
+  snapshot(ids?: readonly string[]): BriefWork {
+    return {
+      updates: this.#updates(`${ids ? of : ""} ORDER BY rowid`, ...listed(ids)),
+      drafts: this.#drafts(`WHERE rowid IN (SELECT max(rowid) FROM brief_drafts GROUP BY discussion_id UNION SELECT max(rowid) FROM brief_drafts WHERE proposal IS NOT NULL GROUP BY discussion_id) ${ids ? of.replace("WHERE", "AND") : ""}`, ...listed(ids)),
+      revisions: this.#revisions(ids ? of : "", ...listed(ids)),
+    };
   }
 
   #updates(rest: string, ...values: SQLInputValue[]) {

@@ -13,7 +13,7 @@ The page names an editor from the list and a repository or an implementation. On
 | | |
 | --- | --- |
 | Editors | VS Code, Cursor, Windsurf, Zed, Sublime Text, IntelliJ IDEA, WebStorm, Android Studio, Xcode. Found in `/Applications` and `~/Applications` by name and bundle ID |
-| Looking for them | At the start, when the window gets the focus, and when a project menu or the setting opens |
+| Looking for them | When a button or menu that opens an editor appears or gets the pointer, and when the setting opens. While the setting is on screen, also when the window gets the focus |
 | A chosen editor that is gone | Stays chosen, and a click says so. Octave never opens another one than the button names |
 | Worktree | Has to be the one that Octave made, on its branch. During a rebase it does not open |
 | Repeated clicks | Count as one until three seconds after the system has started the editor |

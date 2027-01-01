@@ -1,6 +1,8 @@
 import type { ChangedFile, CodeCommentState, RepositoryChanges, ReviewFile, ReviewResults, ReviewState } from "@octave/contracts";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRepeatedLook } from "../looking.ts";
+import { useWorkspaceStore } from "../workspace.ts";
+import { changesReview } from "./relevance.ts";
 
 type Rejection = Extract<ReviewResults["review.files"], { status: "rejected" }>["reason"];
 
@@ -26,15 +28,24 @@ export interface ShownFile {
 export function useReviewState(discussionId: string) {
   const [review, setReview] = useState<ReviewState>();
   const [isStopped, setIsStopped] = useState(false);
+  const shown = useRef<ReviewState>(undefined);
+  shown.current = review;
+  const latest = useRef(0);
+  const isLoading = useRef(false);
   const reload = useCallback(async () => {
+    const request = ++latest.current;
+    isLoading.current = true;
     const result = await window.octave.review.get(discussionId).catch(() => undefined);
+    // A later question was asked after something else had changed.
+    if (request !== latest.current) return;
+    isLoading.current = false;
     if (result?.status === "loaded") setReview(result.review);
     else setIsStopped(true);
   }, [discussionId]);
 
   useEffect(() => {
     const stops = [window.octave.onWorkspaceEvent((event) => {
-      if (["repositories.changed", "code-comment.changed", "comments.removed", "discussion.changed", "project.changed"].includes(event.type)) void reload();
+      if (changesReview(event, discussionId, useWorkspaceStore.getState().workspace, isLoading.current ? undefined : shown.current)) void reload();
     }), window.octave.onCoreStopped(() => setIsStopped(true))];
     void reload();
     return () => {

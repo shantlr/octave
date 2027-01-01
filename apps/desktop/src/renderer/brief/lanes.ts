@@ -1,7 +1,7 @@
 import type { Outcome } from "@octave/contracts";
 
 /** Briefs that depend on each other first, and then the independent ones. */
-export function inPaneOrder<Row extends { node: Outcome }>(rows: Row[]) {
+export function inPaneOrder<Row extends { node: Pick<Outcome, "id" | "requires"> }>(rows: Row[]) {
   const required = new Set(rows.flatMap(({ node }) => node.requires));
   const isIndependent = ({ node }: Row) => !node.requires.length && !required.has(node.id);
   return rows.toSorted((a, b) => Number(isIndependent(a)) - Number(isIndependent(b)));

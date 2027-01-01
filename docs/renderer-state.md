@@ -1,10 +1,11 @@
 # Renderer state
 
-Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts). The core owns saved data. The renderer listens before requesting a snapshot and buffers events during recovery. The [reducer](../apps/desktop/src/renderer/workspace-state.ts) applies each sequence once, keeps newer brief edits, and updates related fields together. The bridge still sends ordinary snapshots.
+Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts). The core owns saved data. The renderer listens before requesting a snapshot and buffers events during recovery. The [reducer](../apps/desktop/src/renderer/workspace-state.ts) applies each sequence once, keeps newer brief edits, and updates related fields together. The bridge still sends ordinary snapshots, with the content of single discussions [only for those on screen](#what-is-loaded-when).
 
 | Owner | Reads and writes |
 | --- | --- |
 | App navigation | Select `selectedId` or `projectAt`. Dispatch `selected` or `project-opened`. Ideas is a dialog over whichever of them is on screen, so it changes neither. |
+| [Loader](../apps/desktop/src/renderer/loader.ts) | Keeps the window in step with the core and brings in content. Show a discussion or the Ideas of a project with `useContent(id)` or `useProjectIdeas(id)`. |
 | [Conversation](../apps/desktop/src/renderer/conversation/selectors.ts) | Select `entryOf(id, entryId)`, `useRuns(id)` or `useRequests(id)`. |
 | [Drafts](../apps/desktop/src/renderer/drafts.ts) | Every prompt editor calls `useDraft(place)`. See [below](#drafts). |
 | [Transcript](../apps/desktop/src/renderer/conversation/entries.ts) | The thread selects order, comment sorting uses IDs, and each message reads its own entry. History prepends unseen IDs only if the requested cursor still matches after recovery. Appends replace one entry and preserve the other objects and both order arrays. |
@@ -17,6 +18,28 @@ Each window owns one [Zustand store](../apps/desktop/src/renderer/workspace.ts).
 | [Commits in a review](../apps/desktop/src/renderer/review/commits-tab.tsx) | `useDiscussionPanes` keeps which tab a review shows, so opening a comment or a turn leads back to the changes. Both tabs stay mounted, so an open file, an unfinished comment and a chosen commit outlive a switch. The commits [follow the look at the merge](../apps/desktop/src/renderer/review/use-implementation-commits.ts) and end with the merge. |
 | [Terminal](../apps/desktop/src/renderer/terminal/store.ts) | A store of its own mirrors what the main process has open. The window adds the shown tab, the chosen repository, shells that are just starting and unsaved new commands. Reloading clears it. |
 | React | Keep focus, hover, drag, pending dialogs and form feedback local. Lift UI state to the smallest parent that survives the transitions it needs to survive. |
+
+## What is loaded when
+
+`getWorkspace(view)` names what the window shows. Without a view, it returns everything, for tools and tests.
+
+| Data | Loaded | Needed by |
+| --- | --- | --- |
+| Projects, discussions, recent sessions, repositories, shared branches, settings, messages waiting for an agent | With every snapshot | Sidebar, pages, composer queue |
+| Implementations without the text of their scope | With every snapshot | Sidebar, status, Review |
+| The last run, live runs and pending questions of every open discussion | With every snapshot | Sidebar status, notifications, quick answers |
+| How far the briefs of a discussion are (`outlines`), and where one is being drafted (`drafting`) | With every snapshot. Updated by `brief.outlined` and `brief.draft-changed` | Counts and the order of briefs in the sidebar, the question before closing |
+| Latest messages, comments, decisions, briefs, designs, turns, linked ideas and the scope | When a discussion is opened, together with its threads and the discussion that planned it | Conversation and its panes |
+| Older messages, closed threads | On request | Conversation |
+| Ideas and suggestions of a project | When its Ideas dialog is opened. A repair brings them again while it is open | Ideas dialog |
+| Drafts | When their editor opens. A repair also asks for those of messages that wait for an agent | Composer, dialogs |
+| One line about each closed session | When History is open. The first message only without a goal | History |
+| Messages and scope of a closed session | When it is opened in History | History reader |
+| The commits of an implementation | When its Commits tab is visible. The count comes with the merge preview | Review |
+
+Content that was loaded once stays and follows its events. Events of a discussion that nobody opened only change what the sidebar shows. `discussion.get` answers with the number of the last event it includes. The loader waits for that event, and then applies later ones to the new content once more, so nothing is missing or there twice. What the window already had is never replaced by an answer.
+
+A missing event leads to a new snapshot, as before. It contains only what is on screen. Other discussions load again when they are opened, and `replied` marks those with a reply that was missed as unread. An answer that waits two seconds for an event also leads to a new snapshot. A failed request stays failed until the person tries again.
 
 ## Drafts
 

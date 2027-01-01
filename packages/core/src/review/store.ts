@@ -114,8 +114,9 @@ export class ReviewStore {
     return this.#comments(`WHERE discussion_id = ? AND ${isUnsent}`, discussionId);
   }
 
-  draftComments() {
-    return this.#comments(`WHERE ${isInDraft}`);
+  /** Of these discussions, or of all. */
+  draftComments(ids?: readonly string[]) {
+    return this.#comments(`WHERE ${isInDraft} ${ids ? "AND discussion_id IN (SELECT value FROM json_each(?))" : ""}`, ...(ids ? [JSON.stringify(ids)] : []));
   }
 
   /** The next four mirror what the store does with comments on replies. */

@@ -3,6 +3,15 @@
 .dialog.ideas[open] { display: flex; }
 .dialog.ideas:not([open]) { transform: translateY(10px) scale(.978); }
 @starting-style { .dialog.ideas[open] { transform: translateY(10px) scale(.978); } }
+/* While the ideas load. Most of the time they are there before this shows. */
+.dialog.ideas-unseen[open], .dialog.ideas-unseen[open]::backdrop { opacity: 0; }
+/* They fill a frame that is there already, so it must not open again. */
+@starting-style {
+  .dialog.ideas-continued[open] { opacity: 1; transform: none; }
+  .dialog.ideas-continued[open]::backdrop { opacity: 1; }
+}
+.ideas > .not-loaded { flex: 1; }
+.ideas > .not-loaded > button { color: var(--accent); }
 .ideas > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 21px 58px 14px 22px; color: var(--sub); white-space: nowrap; }
 .ideas > header h2 { font-size: 21px; font-weight: 650; letter-spacing: -.6px; color: var(--ink); }
 .ideas > header .home { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
