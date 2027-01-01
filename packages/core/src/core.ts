@@ -602,6 +602,8 @@ export class Core {
           return { status: "rejected", reason: "unreadable" };
         }
       }
+      case "history.firstPrompt":
+        return this.#store.firstPrompt(command.discussionId);
       case "history.openings":
         return this.#store.historyOpenings(command.projectId);
       case "history.search":

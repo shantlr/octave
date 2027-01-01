@@ -409,6 +409,7 @@ export type CoreCommand =
   | { type: "file-pane.resize"; part: FilePanePart; width: number }
   | { type: "history.get"; discussionId: string; before: number | null }
   /** Both cover every session that the History tab of the project can list, and can have others as well. */
+  | { type: "history.firstPrompt"; discussionId: string }
   | { type: "history.openings"; projectId: string }
   | { type: "history.search"; projectId: string; query: string }
   | { type: "activity.list"; runId: string }
@@ -483,6 +484,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "commit-details.resize": null;
   "file-pane.resize": null;
   "history.get": HistoryResult;
+  "history.firstPrompt": string | null;
   "history.openings": HistoryOpening[];
   "history.search": HistoryMatch[];
   "activity.list": NonNullable<Run["activity"]>;
@@ -562,6 +564,7 @@ export interface OctaveBridge {
   saveCommitDetailsWidth(width: number): Promise<null>;
   saveFilePaneWidth(part: FilePanePart, width: number): Promise<null>;
   getHistory(discussionId: string, before: number | null): Promise<HistoryResult>;
+  getFirstPrompt(discussionId: string): Promise<string | null>;
   getHistoryOpenings(projectId: string): Promise<HistoryOpening[]>;
   searchHistory(projectId: string, query: string): Promise<HistoryMatch[]>;
   listActivity(runId: string): Promise<NonNullable<Run["activity"]>>;
@@ -890,6 +893,9 @@ export function parseCommand(value: unknown): Command {
       if (before !== null && !Number.isSafeInteger(before)) throw new InvalidCommandError("Invalid position");
       return { type: "history.get", discussionId: id("discussionId"), before: before as number | null };
     }
+    case "history.firstPrompt":
+      fields("discussionId");
+      return { type: "history.firstPrompt", discussionId: id("discussionId") };
     case "history.openings":
       fields("projectId");
       return { type: "history.openings", projectId: id("projectId") };

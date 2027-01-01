@@ -93,5 +93,9 @@ test("an opening is the first message of the person", () => {
   talk("prices", "shop", ["Show the price", "It is there", "Thanks"]);
   talk("empty", "shop", []);
   talk("foreign", "docs", ["Something else"]);
+  expect(store.firstPrompt("prices")).toBe("Show the price");
+  expect(store.firstPrompt("empty")).toBeNull();
+  expect(store.firstPrompt("foreign")).toBe("Something else");
+  expect(store.firstPrompt("missing")).toBeNull();
   expect(store.historyOpenings("shop")).toEqual([{ discussionId: "prices", text: "Show the price" }]);
 });

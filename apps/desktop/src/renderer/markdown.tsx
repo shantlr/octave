@@ -1,3 +1,4 @@
+import { SessionLink } from "./session-link.tsx";
 import { Popover } from "./ui/popover.tsx";
 import { ImageEntry, FileLink, localTarget, PossibleFileLink, Redrawn } from "./file-preview.tsx";
 import { pathPattern, webAddress, type PassageComment } from "@octave/contracts";
@@ -24,10 +25,7 @@ const components: Components = {
     const session = href?.match(/^#session-([\w-]+)$/)?.[1];
     if (session && open) return (
       <IsInLink value={true}>
-        <a href={href} draggable={false} onClick={(event) => {
-          event.preventDefault();
-          open(session);
-        }}>{children}</a>
+        <SessionLink key={session} id={session} open={open}>{children}</SessionLink>
       </IsInLink>
     );
     const target = href && localTarget(href);
@@ -264,6 +262,7 @@ function useLinkAddress() {
   const [status, setStatus] = useState("");
 
   const showAddress = (event: MouseEvent) => {
+    if (event.defaultPrevented) return;
     const link = (event.target as Element).closest("a");
     if (!link) return;
     event.preventDefault();

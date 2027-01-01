@@ -746,18 +746,46 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
 });
 
 test("a session citation opens its closed discussion", async ({ lab }) => {
-  const octave = await openReplay(lab, "citation", "See [Parcel labels](#session-discussion-parcels) for the earlier decision.");
-  await octave.page.evaluate(async project => {
+  const octave = await openReplay(lab, "citation", "See [the original discussion](#session-discussion-tabs), [an earlier draft](#session-missing) or [the outline](#session-empty).");
+  const prompt = "Can we bring back the last tab I closed, even if I’ve switched projects since then?";
+  await octave.page.evaluate(async ({ project, prompt, claude }) => {
     const { octave } = globalThis as unknown as Window;
-    await octave.createDiscussion("discussion-parcels", project, "Parcel labels");
-    await octave.closeDiscussion("discussion-parcels");
-  }, fixtureIds.octave);
-  await ask(octave, "Where did we discuss the label?");
-  const link = octave.reply.getByRole("link", { name: "Parcel labels" });
+    await octave.createDiscussion("empty", project, "Restore closed tabs");
+    await octave.closeDiscussion("empty");
+    await octave.createDiscussion("discussion-tabs", project, "Reopening tabs with the keyboard");
+    await octave.submitMessage("discussion-tabs", "tabs-request", prompt, claude);
+  }, { project: fixtureIds.octave, prompt, claude });
+  await ask(octave, "Where did we discuss the shortcut?");
+  const link = octave.reply.getByRole("link", { name: "the original discussion" });
+  const missing = octave.reply.getByRole("link", { name: "an earlier draft" });
+  const tip = octave.page.getByRole("tooltip");
   await expect(link).toBeVisible();
+  await link.hover();
+  await expect(tip).toContainText(prompt);
+  await expect(tip).not.toContainText("Closed");
+  await octave.screenshot("session-open");
+  await octave.page.evaluate(() => (globalThis as unknown as Window).octave.closeDiscussion("discussion-tabs"));
+  await expect(tip).toContainText("Closed");
+  await tip.hover();
+  await expect(tip).toContainText("Reopening tabs with the keyboard");
+  await octave.reply.getByRole("link", { name: "the outline" }).hover();
+  await expect(tip).toHaveText(/Brainstorm session\s*Closed\s*Restore closed tabs$/);
+  await octave.screenshot("session-empty");
+  await missing.click();
+  await expect(tip).toHaveText("Session unavailable");
+  await expect(octave.page.getByRole("dialog", { name: "Link address" })).toBeHidden();
+  await octave.screenshot("session-unavailable");
+  await missing.press("Shift+Tab");
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAccessibleDescription(/Brainstorm session.*Closed.*First prompt.*Can we bring back/);
+  await expect(octave.row("Octave", "Reopening tabs with the keyboard")).toBeHidden();
   await octave.screenshot("session-citation");
-  await link.click();
-  await expect(octave.page.getByRole("heading", { name: "Parcel labels" })).toBeVisible();
+  await expect(tip).toContainText(prompt);
+  await link.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(link).toBeFocused();
+  await link.press("Enter");
+  await expect(octave.page.getByRole("heading", { name: "Reopening tabs with the keyboard" })).toBeVisible();
   await octave.screenshot("session-opened");
 });
 

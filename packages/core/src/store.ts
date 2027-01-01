@@ -861,6 +861,11 @@ export class Store {
     return historyTools(this.#database, discussionId, active);
   }
 
+  firstPrompt(discussionId: string) {
+    const row = this.#database.prepare("SELECT text FROM entries WHERE discussion_id = ? AND role = 'user' ORDER BY position LIMIT 1").get(discussionId);
+    return typeof row?.["text"] === "string" ? row["text"] : null;
+  }
+
   historyOpenings(projectId: string) {
     return openings(this.#database, projectId);
   }
