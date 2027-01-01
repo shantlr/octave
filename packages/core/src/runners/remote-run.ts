@@ -386,8 +386,8 @@ export class RemoteRun implements SteerableConnection {
   }
 
   #answerTo(id: number, body: Parameters<OutputReader["answer"]>[1]): ToolReply {
-    const { text, isError } = this.#reader.answer(id, body);
-    return { text: this.#onRunner(text), isError };
+    const reply = this.#reader.answer(id, body);
+    return { ...reply, text: this.#onRunner(reply.text) };
   }
 
   /** Claims the call before it happens. A crash in the middle must never repeat what a tool did. */
@@ -396,10 +396,11 @@ export class RemoteRun implements SteerableConnection {
     const key = String(output);
     if (db.prepare("INSERT OR IGNORE INTO remote_tool_results VALUES(?,?,NULL)").run(id, key).changes) {
       const reply = callTool(tool, input);
-      db.prepare("UPDATE remote_tool_results SET response=? WHERE connection=? AND call_id=?").run(JSON.stringify(reply), id, key);
+      db.prepare("UPDATE remote_tool_results SET response=? WHERE connection=? AND call_id=?").run(JSON.stringify(reply.image ? { text: reply.text, isError: false } : reply), id, key);
       return reply;
     }
     const saved = db.prepare("SELECT response FROM remote_tool_results WHERE connection=? AND call_id=?").get(id, key)?.["response"];
+    if (tool?.name === "read_session" && (input as { section?: string } | null)?.section === "image") return callTool(tool, input);
     return saved ? JSON.parse(String(saved)) : { text: "Interrupted tool call. Check its result before retrying.", isError: true };
   }
 

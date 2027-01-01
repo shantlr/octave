@@ -23,7 +23,7 @@ export type AgentMessage =
   /** What the session gives its agent. Sent again when that changes. */
   | { type: "inventory"; sequence: number; inventory: SessionInventory }
   | { type: "text"; sequence: number; text: string; startsMessage?: boolean }
-  | { type: "activity"; detail?: string; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
+  | { type: "activity"; input?: string; atMs?: number; detail?: string; check?: BackgroundCheck; sequence: number; activityId: string; /** The backend's own name for it. */ tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   | { type: "usage"; sequence: number; usage: RunUsage }
   /** Something only this backend has, such as a plan or a subagent, in the backend's own form. Bounded, but not checked for private text. */
   | { type: "native"; sequence: number; name: string; payload: unknown }
@@ -31,7 +31,7 @@ export type AgentMessage =
   /** The agent no longer waits for this answer. */
   | { type: "request-expired"; sequence: number; requestId: string }
   /** Octave refused this by itself. Nobody was asked, so there is nothing to answer. */
-  | { type: "blocked"; sequence: number; requestId: string; title: string }
+  | { type: "blocked"; activityId?: string; sequence: number; requestId: string; title: string }
   /** Whether the agent reaches its provider and confirms its account. `continues` when another program went on with the same work. */
   | { type: "connection"; sequence: number; state: RunOutage["state"] | "connected"; continues?: true }
   | { type: "completed"; sequence: number }
@@ -84,7 +84,7 @@ export interface AgentTool {
   /** The agent was told about the tool. Without this call, nobody knows whether it had one. */
   onOffered(): void;
   /** `input` comes from a model, so nothing about it is known. May not throw. */
-  call(input: unknown): { text: string; isError: boolean };
+  call(input: unknown): { text: string; isError: boolean; image?: { type: "image"; mimeType: string; data: string } };
 }
 
 /** The adapter's own form of a handoff. It has no place for decisions, so the core puts the finished handoff into `AgentRun.prompt` instead. */

@@ -1514,7 +1514,7 @@ export class Core {
     const offered = this.#memory.offer(request, link);
     if (agent.offersTool?.(request.selection.backendId)) {
       const squash = experimentOf(this.#store.implementations.findByDiscussion(request.discussionId))?.started === false ? undefined : this.#squashMessages.toolFor(link);
-      offered.historyTools = [...this.#store.historyTools(request.discussionId, () => link.state === "open"), ...(squash ? [squash] : [])];
+      offered.historyTools = [...this.#store.historyTools(request.discussionId, () => link.state === "open", request.workspace?.path), ...(squash ? [squash] : [])];
       const available = () => link.state === "open" && !link.isStopped && !this.#isClosed;
       const self = this.#store.implementations.snapshot().find(i => i.discussionId === request.discussionId);
       if (self) {
@@ -1786,9 +1786,10 @@ export class Core {
           const title = storableText(message.title.trim() || message.tool.trim() || "Tool").slice(0, 500);
           const item = { id: message.activityId, title, status: message.status };
           this.#store.recordRunEvent(runId, "tool", { ...item, tool: message.tool });
-          if (this.#implementations.find(run.discussionId)) {
+          {
             const output = check ? [check.exitCode === undefined ? "" : `Exit ${check.exitCode}`, check.output].filter(Boolean).join("\n") : message.detail;
-            this.#store.recordActivity(runId, item, storableText([output ? title : message.tool, output || title].join("\n")));
+            this.#store.recordActivity(runId, item, storableText([output ? title : message.tool, output || title].join("\n")),
+              message.tool, message.input, output, message.atMs);
           }
           if (check) {
             const checks = run.checks ?? [];
@@ -1837,13 +1838,13 @@ export class Core {
           splitReply(this.#store, link);
           const afterEntryId = this.#store.lastEntryId(runId);
           const request: PermissionRequest = { id: message.requestId, afterEntryId, runId, discussionId, title: storableText(message.title), detail: storableText(message.detail), sessionApproval: message.canAllowSession ? "available" : null, status, ...(message.outsideSandbox && { outsideSandbox: true }) };
-          this.#store.addRequest(request);
+          this.#store.addRequest(request, message.activityId);
           return [{ type: "request.changed", request }, ...(status === "pending" ? [this.#setRunStatus(runId, "waiting")] : [])];
         }
         case "blocked": {
           splitReply(this.#store, link);
           const request: PermissionRequest = { id: message.requestId, afterEntryId: this.#store.lastEntryId(runId), runId, discussionId, title: storableText(message.title), detail: "", sessionApproval: null, status: "blocked" };
-          this.#store.addRequest(request);
+          this.#store.addRequest(request, message.activityId);
           return [{ type: "request.changed", request }];
         }
         case "request-expired": {

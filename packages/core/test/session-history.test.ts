@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { historyMigration, historyTools } from "../src/session-history.ts";
@@ -30,11 +31,60 @@ test("search and read are scoped, paginated and leave closed history intact", ()
   const second = page(first.next);
   expect(first.messages[0].text + second.messages[0].text).toBe(answer);
   expect(second.next).toBeNull();
-  for (const session of ["roses", "redesign", "missing"]) expect(read!.call({ session }).isError).toBe(true);
+  expect(page({ session: "current" }).messages).toMatchObject([{ text: "Find parcel" }]);
+  for (const session of ["roses", "missing"]) expect(read!.call({ session }).isError).toBe(true);
   expect(search!.call({ query: "*", offset: -1 }).isError).toBe(true);
   expect(snapshot()).toEqual(before);
   live.complete();
   expect(search!.call({ query: "parcel" }).isError).toBe(true);
+  app.core.close();
+});
+
+test("failed calls keep their input and error across pages, with one final row per id", () => {
+  const app = start();
+  const turn = app.submit("Check");
+  const input = "run " + "x".repeat(8100);
+  const event = { type: "activity" as const, tool: "Bash", activityId: "command", title: "run" };
+  turn.tell({ ...event, status: "running", input, atMs: 100 });
+  turn.tell({ ...event, status: "failed", detail: "missing " + "🌼".repeat(3000), atMs: 200 });
+  turn.tell({ ...event, status: "completed", activityId: "ok" });
+  turn.tell({ type: "blocked", requestId: "stop", activityId: "stop", title: "Edit" });
+  turn.complete();
+  const live = app.submit("Investigate", { discussionId: "redesign" });
+  const inspect = live.run.historyTools![2]!;
+  const page = (cursor = {}) => JSON.parse(inspect.call({ runIds: [turn.run.runId], section: "tools", failedOnly: true, ...cursor }).text).result[0].tools;
+  const first = page();
+  const second = page(first.next);
+  const rows = [...first.items, ...second.items];
+  const parts = rows.filter(row => row.id === "command");
+  expect(parts.map(row => row.input).join("")).toBe(input);
+  expect(parts[0]).toMatchObject({ status: "failed", startedMs: 100, endedMs: 200 });
+  expect(parts[1].result).toMatch(/^missing 🌼.*…$/u);
+  expect(Buffer.byteLength(parts[1].result)).toBeLessThanOrEqual(8192);
+  expect(rows.map(row => row.status)).toEqual(["failed", "failed", "blocked"]);
+  expect(second.next).toBeNull();
+  live.complete();
+  app.core.close();
+});
+
+test("only the chosen session's attachments can be opened and image data stays out of text", () => {
+  const app = start();
+  const id = "00000000-0000-4000-8000-000000000001";
+  app.turn('Sample\nAttachment: ".octave/attachments/' + id + '/sample.png"');
+  const live = app.submit("Read", { discussionId: "redesign" });
+  const read = live.run.historyTools![1]!;
+  const view = (session = "sidebar") => read.call({ session, section: "image", attachmentId: id });
+  expect(read.call({ session: "sidebar", section: "attachments" }).text).toContain(id);
+  expect(view().text).toContain("missing");
+  const dir = join(folder, "attachments", id);
+  mkdirSync(dir, { recursive: true });
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  writeFileSync(join(dir, "sample.png"), Buffer.from(data, "base64"));
+  expect(view("redesign").isError).toBe(true);
+  expect(view().image).toEqual({ type: "image", data, mimeType: "image/png" });
+  expect(view().text).not.toContain(data);
+  expect(view().text).toContain("sample.png");
+  live.complete();
   app.core.close();
 });
 

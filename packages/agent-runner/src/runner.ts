@@ -209,7 +209,7 @@ async function supervise(path: string, entry: string) {
 }
 
 /** On This Mac, a missing answer means that Octave was closed. On a runner that is normal, and the agent waits. */
-const answerWithin = settings.runner ? Number.POSITIVE_INFINITY : 3000;
+const answerWithin = settings.runner ? Number.POSITIVE_INFINITY : 30_000;
 
 function bind(tool: AgentTool) {
   tool.onOffered = () => { journal.send("output", { type: "offered", name: tool.name }); };
@@ -221,14 +221,18 @@ function bind(tool: AgentTool) {
     try {
       while (Date.now() - started < answerWithin && !journal.state().cancelled) {
         const answer = result.get(id)?.["result"];
-        if (answer) return JSON.parse(String(answer));
+        if (answer) {
+          const reply = JSON.parse(String(answer)) as ReturnType<AgentTool["call"]>;
+          if (reply.image) db.prepare("UPDATE output SET result=? WHERE id=?").run(JSON.stringify({ text: reply.text, isError: reply.isError }), id);
+          return reply;
+        }
         await (watch ? watch.changed() : wait(25));
       }
     } finally {
       watch?.close();
     }
     db.prepare("UPDATE output SET result='expired' WHERE id=? AND result IS NULL").run(id);
-    return { text: "Octave is unavailable. The outcome is unknown.", isError: true };
+    return { text: "Tool call timed out or was cancelled. The outcome is unknown.", isError: true };
   };
   // In the core a tool answers at once. Here the answer comes from there, and only the server of the tools waits for it.
   Object.assign(tool, { call });

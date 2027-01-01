@@ -14,13 +14,13 @@ export type SessionEvent =
   /** Nobody can answer this request any more. */
   | { type: "permission-expired"; key: string }
   /** Octave refused this by itself, and nobody was asked. */
-  | { type: "blocked"; key: string; title: string }
+  | { type: "blocked"; activityId?: string; key: string; title: string }
   /** What a later run can continue, and what it really uses. Sent again when the backend changes it. */
   | { type: "session"; providerSessionId: string; selection: Selection }
   /** What the session gives its agent. Sent again when that changes. */
   | { type: "inventory"; inventory: SessionInventory }
   /** Sent again with the same ID when it changes. `tool` is the backend's own name for it. */
-  | { type: "activity"; detail?: string; check?: BackgroundCheck; activityId: string; tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
+  | { type: "activity"; input?: string; atMs?: number; detail?: string; check?: BackgroundCheck; activityId: string; tool: string; title: string; status: "running" | "completed" | "failed"; effect?: ToolEffect }
   /** Something only this backend has, such as a plan or a subagent, as it sent it. */
   | { type: "native"; name: string; payload: unknown }
   /** The agent lost its provider and tries again by itself, or has it back. */

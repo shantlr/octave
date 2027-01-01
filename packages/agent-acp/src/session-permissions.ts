@@ -88,7 +88,7 @@ export class SessionPermissions {
     if (call) this.#blocked.add(call.toolCallId);
     const command = subject && RequestPermissionSubject.isCommand(subject) ? subject.command : undefined;
     const title = command ?? describeCall(call) ?? request.title;
-    this.#emitBlocked(title);
+    this.#emitBlocked(title, call?.toolCallId);
     return title;
   }
 
@@ -116,13 +116,13 @@ export class SessionPermissions {
     // The person can have rules of their own on a runner. Only this folder is protected by Octave.
     if (runner ? !runner.readOnly || !reason.includes(denyRule) || !isInside(runner.readOnly, editedFile(call.rawInput), cwd) : !reason.includes(writeLimit)) return;
     this.#blocked.add(call.toolCallId);
-    this.#emitBlocked(describeCall(call) ?? "Edit");
+    this.#emitBlocked(describeCall(call) ?? "Edit", call.toolCallId);
   }
 
-  #emitBlocked(title: string) {
+  #emitBlocked(title: string, activityId?: string) {
     if (this.#noted.has(title)) return;
     this.#noted.add(title);
-    this.#emit({ type: "blocked", key: `blocked-${++this.#nextKey}`, title: shortenPaths(title, this.#options.cwd) });
+    this.#emit({ type: "blocked", ...(activityId && { activityId }), key: `blocked-${++this.#nextKey}`, title: shortenPaths(title, this.#options.cwd) });
   }
 
   /** Undefined when nobody can answer any more. */

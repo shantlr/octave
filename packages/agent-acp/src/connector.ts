@@ -327,7 +327,7 @@ export class AcpConnector implements AgentConnector {
       throw error;
     }
     const session = new Session({
-      keepActivityDetails: !!run.workspace,
+      keepActivityDetails: true,
       ...(roots && { researchRoots: roots }),
       ...(run.homeRootCount !== undefined && { homeRootCount: run.homeRootCount }),
       ...(role && { role }),
@@ -543,7 +543,7 @@ function toMessage(event: Exclude<SessionEvent, { type: "text" }>, requestId: (k
     case "permission-expired":
       return { type: "request-expired", requestId: requestId(event.key) };
     case "blocked":
-      return { type: "blocked", requestId: requestId(event.key), title: event.title };
+      return { type: "blocked", ...(event.activityId && { activityId: event.activityId }), requestId: requestId(event.key), title: event.title };
     case "session":
       return { type: "session", providerSessionId: event.providerSessionId, effective: event.selection };
     case "ended":

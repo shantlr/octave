@@ -69,7 +69,63 @@ export function sessionDetails(db: DatabaseSync, session: string, section: strin
   }
 }
 
-export function inspect(db: DatabaseSync, current: string, ids: string[], section: string, offset: number, skip: number) {
+function toolPage(db: DatabaseSync, id: string, offset: number, skip: number, failed: boolean, recorded: unknown) {
+  const run = db.prepare("SELECT legacy_runner,activity_count FROM runs WHERE id=?").get(id);
+  const missing = { unavailable: true, reason: "Tool calls not recorded" };
+  if (run?.["legacy_runner"]) return missing;
+  const rows = db.prepare(`
+    WITH events AS (
+      SELECT json_extract(detail,'$.id') AS id, min(at_ms) OVER (PARTITION BY json_extract(detail,'$.id')) AS start,
+        at_ms, detail, row_number() OVER (PARTITION BY json_extract(detail,'$.id') ORDER BY rowid DESC) AS last
+      FROM run_events WHERE run_id=?1 AND kind='tool'
+    ), calls AS (
+      SELECT a.call_id id,a.title,a.tool,a.status,a.started_ms at_ms,a.ended_ms endedMs,a.input,
+        CASE WHEN a.started_ms IS NULL THEN nullif(a.detail,'') ELSE a.output END result
+      FROM run_activity a WHERE a.run_id=?1
+      UNION ALL
+      SELECT id,json_extract(detail,'$.title'),json_extract(detail,'$.tool'),json_extract(detail,'$.status'),start,
+        CASE WHEN json_extract(detail,'$.status')!='running' THEN at_ms END,NULL,NULL FROM events e
+      WHERE last=1 AND NOT EXISTS (SELECT 1 FROM run_activity WHERE run_id=?1 AND call_id=e.id)
+    ), decisions AS (
+      SELECT coalesce(p.call_id,'permission:'||p.id) id,p.title,p.status,p.detail,min(e.at_ms) start,max(e.at_ms) finish
+      FROM permission_requests p LEFT JOIN run_events e ON e.run_id=p.run_id AND e.kind='permission' AND json_extract(e.detail,'$.id')=p.id
+      WHERE p.run_id=?1 AND p.status IN ('blocked','denied') GROUP BY coalesce(p.call_id,'permission:'||p.id)
+    ), final AS (
+      SELECT coalesce(c.id,d.id) id,coalesce(c.title,d.title) title,c.tool,coalesce(d.status,c.status) status,
+        coalesce(c.at_ms,d.start) at_ms,coalesce(c.at_ms,d.start) startedMs,coalesce(c.endedMs,d.finish) endedMs,
+        coalesce(c.input,nullif(d.detail,''),'not recorded') input,
+        coalesce(c.result,CASE d.status WHEN 'blocked' THEN 'Blocked by Octave' WHEN 'denied' THEN 'Denied by user' ELSE 'not recorded' END) result
+      FROM calls c FULL JOIN decisions d ON d.id=c.id
+    )
+    SELECT * FROM final WHERE ?2=0 OR status IN ('failed','denied','blocked') ORDER BY startedMs,id LIMIT 11 OFFSET ?3
+  `).all(id, Number(failed), offset);
+  if (!recorded && !rows.length && !offset && !run?.["activity_count"] && !db.prepare("SELECT 1 FROM run_activity WHERE run_id=?").get(id)) return missing;
+  const items = [];
+  let remaining = 8000;
+  for (const row of rows) {
+    if (items.length === 10 || !remaining) return { items, next: { offset: offset + items.length, skip: 0 } };
+    const consumed = 8000 - remaining;
+    let cursor = items.length ? 0 : skip;
+    for (const key of ["input", "result"]) {
+      const value = String(row[key]);
+      const chars = Array.from(value);
+      const start = Math.min(cursor, chars.length);
+      cursor -= start;
+      const slice = chars.slice(start, start + remaining);
+      row[key] = slice.join("");
+      remaining -= slice.length;
+      if (value.endsWith("…")) row[key + "Shortened"] = 1;
+      if (start + slice.length < chars.length) {
+        if (key === "input") delete row["result"];
+        return { items: [...items, row], next: { offset: offset + items.length, skip: (items.length ? 0 : skip) + 8000 - consumed } };
+      }
+    }
+    items.push(row);
+  }
+  return { items, next: null };
+}
+
+export function inspect(db: DatabaseSync, current: string, ids: string[], section: string, offset: number, skip: number, failed = false) {
   const lookup = db.prepare(`SELECT ${metadata},${summary},r.recorded FROM runs r JOIN discussions d ON d.id=r.discussion_id
     WHERE ${scope} AND r.id=:id`);
   return ids.map(id => {
@@ -79,14 +135,7 @@ export function inspect(db: DatabaseSync, current: string, ids: string[], sectio
     const page = (sql: string) => records(db, sql, [id], offset, skip);
     const detail = () => {
       switch (section) {
-        case "tools":
-          // Earlier implementations kept the final state per call without event times.
-          if (!recorded) {
-            const saved = db.prepare(`SELECT 1 FROM runs r JOIN implementations i ON i.discussion_id=r.discussion_id
-              WHERE r.id=? AND (r.activity_count IS NOT NULL OR EXISTS (SELECT 1 FROM run_activity WHERE run_id=r.id))`).get(id);
-            return saved ? page("SELECT NULL AS at_ms,call_id AS id,title,status FROM run_activity WHERE run_id=? ORDER BY run_activity.id") : unavailable;
-          }
-          return page("SELECT at_ms,json_extract(detail,'$.id') AS id,json_extract(detail,'$.tool') AS tool,json_extract(detail,'$.status') AS status,json_extract(detail,'$.title') AS title FROM run_events WHERE run_id=? AND kind='tool' ORDER BY rowid");
+        case "tools": return toolPage(db, id, offset, skip, failed, recorded);
         case "timeline":
           return { ...page(`SELECT started_ms AS at_ms,'start' AS kind,NULL AS detail FROM runs WHERE id=?1
             UNION ALL SELECT at_ms,kind,detail FROM run_events WHERE run_id=?1

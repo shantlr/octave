@@ -486,6 +486,13 @@ export const migrations: readonly string[] = [
    ALTER TABLE runs ADD COLUMN start_error TEXT;`,
   projectToolsMigration,
   groupsMigration,
+  `ALTER TABLE run_activity ADD COLUMN tool TEXT;
+   ALTER TABLE run_activity ADD COLUMN input TEXT;
+   ALTER TABLE run_activity ADD COLUMN output TEXT;
+   ALTER TABLE run_activity ADD COLUMN started_ms INTEGER;
+   ALTER TABLE run_activity ADD COLUMN ended_ms INTEGER;
+   ALTER TABLE permission_requests ADD COLUMN call_id TEXT;
+   ALTER TABLE runs ADD COLUMN legacy_runner INTEGER;`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

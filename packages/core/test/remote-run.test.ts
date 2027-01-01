@@ -82,6 +82,21 @@ function again(known: { sequence: number; pending?: string[] }, change: Partial<
 }
 const started = () => vi.waitFor(() => expect(program.received.some(({ type }) => type === "from")).toBe(true));
 const typesOf = (messages: Said[]) => messages.map(({ type }) => type);
+
+test("tool activity while offline reaches the Mac once across reconnects", async () => {
+  const { received } = begin();
+  await started();
+  program.disconnect();
+  program.say({ type: "activity", activityId: "one", tool: "Read", title: "sample", status: "failed", detail: "missing" });
+  program.reconnect();
+  const calls = () => received.filter(message => message.type === "activity");
+  await vi.waitFor(() => expect(calls()).toMatchObject([{ activityId: "one", detail: "missing" }]));
+  program.disconnect();
+  program.say({ type: "text", text: "done" });
+  program.reconnect();
+  await vi.waitFor(() => expect(typesOf(received)).toContain("text"));
+  expect(calls()).toHaveLength(1);
+});
 const read = (submissionId: string, startsRun = false) => program.say({ type: "steer-read", submissionId, startsRun });
 
 test("a runner gets only what the run needs, with its own folders", async () => {

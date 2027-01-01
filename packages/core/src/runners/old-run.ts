@@ -24,6 +24,9 @@ interface OldRunOptions {
  */
 export function followOldRun({ db, run: request, id, place, isConfirmed, isImplementation, confirm, runners, receive, contact: report }: OldRunOptions): AgentConnection {
   const { session } = place;
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='runs'").get()) {
+    db.prepare("UPDATE runs SET legacy_runner=1 WHERE id=?").run(request.runId);
+  }
   const workspace = !isImplementation && request.brainstormFolder;
   const tools = toolsOf(request);
   const answers = new Map<string, boolean>();

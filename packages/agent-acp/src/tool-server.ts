@@ -54,8 +54,8 @@ export class ToolServer {
         const tool = this.#tools.find(({ name }) => params?.["name"] === name);
         if (!tool || !params) throw new McpProtocolError(codes.invalidParams, "Unknown tool");
         // In the background process, the answer comes from Octave and can take a while.
-        const { text, isError } = await tool.call(params["arguments"]);
-        return { result: { resultType: "complete", content: [{ type: "text", text }], isError } };
+        const { text, isError, image } = await tool.call(params["arguments"]);
+        return { result: { resultType: "complete", content: [...(image ? [image] : []), { type: "text", text }], isError } };
       }
       default:
         throw new McpProtocolError(codes.unknownMethod, "Unknown method");

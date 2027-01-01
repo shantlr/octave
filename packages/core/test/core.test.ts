@@ -306,7 +306,7 @@ test("an agent that ignores a stop is disconnected", () => {
   core.close();
 });
 
-test("recent activity updates in place and leaves no history after a run", () => {
+test("recent activity updates in place and saves one final row after a run", () => {
   const { core, connected, submit, runOf } = startManual();
   submit("s");
   const { send } = connected[1]!;
@@ -317,7 +317,7 @@ test("recent activity updates in place and leaves no history after a run", () =>
   expect(runOf("s")?.activity).toEqual([{ id: "a", title: call.title, status: "completed" }]);
   send({ type: "completed", sequence: 3 });
   expect(runOf("s")?.activity).toBeUndefined();
-  expect(core.handle({ type: "activity.list", runId: runOf("s")!.id })).toEqual([]);
+  expect(core.handle({ type: "activity.list", runId: runOf("s")!.id })).toMatchObject([{ title: call.title, status: "completed" }]);
   core.close();
 });
 

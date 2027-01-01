@@ -1,5 +1,6 @@
 import { DiscussionLaunches } from "./runners/discussions.ts";
 import { TranscriptImages } from "./transcript-images.ts";
+import { gitHistory } from "./history-git.ts";
 import { historyTools } from "./session-history.ts";
 import { openings, searchMessages } from "./project-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -49,6 +50,12 @@ export interface StoredSession {
   id: string;
   backendId: string;
   providerSessionId: string | null;
+}
+
+function excerpt(value?: string) {
+  if (value === undefined) return null;
+  if (Buffer.byteLength(value) <= 8192) return value;
+  return Buffer.from(value).subarray(0, 8189).toString().replace(/�$/, "") + "…";
 }
 
 const runColumns = `id, discussion_id AS discussionId, submission_id AS submissionId, status, failure, agent, effective_agent AS effectiveAgent, usage, quick_replies AS repliesJson, background_checks AS checksJson, started_ms AS startedMs, finished_ms AS finishedMs, outage, pause, account_problem AS accountProblemCode, undelivered AS undeliveredJson, runner_setup AS runnerSetupJson, start_error AS startErrorJson, activity_count AS actionCount`;
@@ -596,10 +603,14 @@ export class Store {
     this.#run("UPDATE runs SET quick_replies = ? WHERE id = ?", JSON.stringify(labels), id);
   }
 
-  recordActivity(runId: string, item: NonNullable<Run["activity"]>[number], detail: string) {
-    this.#run(`INSERT INTO run_activity (run_id, call_id, title, status, detail) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(run_id, call_id) DO UPDATE SET title = excluded.title, status = excluded.status, detail = excluded.detail`,
-      runId, item.id, item.title, item.status, detail);
+  recordActivity(runId: string, item: NonNullable<Run["activity"]>[number], detail: string,
+    tool: string, input: string | undefined, output: string | undefined, at = Date.now()) {
+    this.#run(`INSERT INTO run_activity (run_id, call_id, title, status, detail, tool, input, output, started_ms, ended_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(run_id, call_id) DO UPDATE SET title=excluded.title, status=excluded.status, detail=excluded.detail,
+        tool=excluded.tool, input=coalesce(excluded.input,run_activity.input), output=coalesce(excluded.output,run_activity.output),
+        ended_ms=excluded.ended_ms`, runId, item.id, item.title, item.status, excerpt(detail), tool,
+      excerpt(input), excerpt(output), at, item.status === "running" ? null : at);
   }
 
   listActivity(runId: string) {
@@ -758,9 +769,9 @@ export class Store {
     return (this.#get(`SELECT id FROM entries WHERE run_id = ? ORDER BY position DESC LIMIT 1`, runId) as { id: string }).id;
   }
 
-  addRequest(request: PermissionRequest) {
+  addRequest(request: PermissionRequest, callId?: string) {
     this.#run(
-      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id, outside_sandbox) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO permission_requests (id, run_id, discussion_id, title, detail, status, session_approval, after_entry_id, outside_sandbox, call_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       request.id,
       request.runId,
       request.discussionId,
@@ -769,7 +780,7 @@ export class Store {
       request.status,
       request.sessionApproval ?? null,
       request.afterEntryId ?? null,
-      request.outsideSandbox ? 1 : 0,
+      request.outsideSandbox ? 1 : 0, callId ?? null,
     );
   }
 
@@ -857,8 +868,15 @@ export class Store {
     else this.#run(`DELETE FROM pinned_models WHERE backend_id = ? AND model_id = ?`, backendId, modelId);
   }
 
-  historyTools(discussionId: string, active: () => boolean) {
-    return historyTools(this.#database, discussionId, active);
+  historyTools(discussionId: string, active: () => boolean, checkout?: string) {
+    const remote = !!this.findDiscussion(discussionId)?.runnerId;
+    const roots = () => {
+      const discussion = active() && this.findDiscussion(discussionId);
+      if (!discussion) return [];
+      if (remote) return this.discussionResearch(discussion).researchRoots;
+      return checkout ? [checkout] : this.researchRoots(discussionId);
+    };
+    return [...historyTools(this.#database, discussionId, active), gitHistory(roots, remote)];
   }
 
   firstPrompt(discussionId: string) {

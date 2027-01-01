@@ -1,3 +1,4 @@
+import { filesOf, openImage } from "./history-images.ts";
 import { inspect, sessionDetails } from "./history-details.ts";
 import { knowledge, metadata, scope, sessions, type Filters } from "./history-search.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -30,11 +31,13 @@ const statuses = choice("streaming", "waiting", "stopping", "completed", "cancel
 
 interface Args extends Filters {
   session?: string;
+  attachmentId?: string;
   section?: string;
   revision?: string;
   position?: number;
   skip?: number;
   runIds?: string[];
+  failedOnly?: boolean;
 }
 
 interface Field {
@@ -47,6 +50,7 @@ interface Field {
 }
 
 function valid(field: Field, value: unknown): boolean {
+  if (field.type === "boolean") return typeof value === "boolean";
   if (field.items) return Array.isArray(value) && value.length >= field.minItems! && value.length <= field.maxItems! && value.every(item => valid(field.items!, item));
   if (field.type === "integer") return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
   return typeof value === "string" && value.trim().length > 0 && value.length <= (field.maxLength ?? 1024) && (!field.enum || field.enum.includes(value));
@@ -66,6 +70,7 @@ export function historyTools(db: DatabaseSync, current: string, active: () => bo
               Object.entries(input).some(([key, value]) => !Object.hasOwn(properties, key) || !valid(properties[key]!, value))) throw new Error();
           if (!db.prepare("SELECT 1 FROM discussions WHERE id=?").get(current)) throw new Error();
           const result = run(input);
+          if (name === "read_session" && (input as Args).section === "image") return result as ReturnType<AgentTool["call"]>;
           return { text: JSON.stringify({ guidance, result }), isError: false };
         } catch {
           return { text: "Invalid arguments or records unavailable.", isError: true };
@@ -80,12 +85,18 @@ export function historyTools(db: DatabaseSync, current: string, active: () => bo
       { ...search, type: choice("brainstorm", "implementation"), agent: string, status: choice("open", "closed"), runStatus: statuses, sort: choice("recency", "relevance", "duration") },
       [], args => sessions(db, current, args)),
     tool("read_session", "Read conversation",
-      "Read messages by default, starting at position inclusive. Choose a section for other records. For brief or design pass a revision ID or omit to browse. Pass next fields to continue.",
-      { session: string, position: integer, ...paging, section: choice("messages", "runs", "brief", "design", "handoff", "outcomes", "reviews"), revision: string }, ["session"],
-      ({ session, position: start = 0, skip: skipped = 0, offset = 0, section = "messages", revision }) => {
+      "Use section attachments to list files and section image with attachmentId to view one. Read messages by default. Use session current for this discussion, starting at position inclusive. Choose a section for other records. For brief or design pass a revision ID or omit to browse. Pass next fields to continue.",
+      { session: string, position: integer, ...paging, attachmentId: string, section: choice("attachments", "image", "messages", "runs", "brief", "design", "handoff", "outcomes", "reviews"), revision: string }, ["session"],
+      ({ session, attachmentId, position: start = 0, skip: skipped = 0, offset = 0, section = "messages", revision }) => {
         if (!session) throw new Error();
-        const source = db.prepare(`SELECT ${metadata} FROM discussions d WHERE ${scope} AND d.id=:session`).get({ current, session });
+        if (session === "current") session = current;
+        const source = db.prepare(`SELECT ${metadata} FROM discussions d WHERE (${scope} OR d.id=:current) AND d.id=:session`).get({ current, session });
         if (!source) throw new Error();
+        if (section === "image") return openImage(db, filesOf(db, session).get(attachmentId ?? ""));
+        if (section === "attachments") {
+          const files = [...filesOf(db, session).values()];
+          return { source, items: files.slice(offset, offset + 10), next: files.length > offset + 10 ? { offset: offset + 10 } : null };
+        }
         if (section !== "messages") return { source, section, ...sessionDetails(db, session, section, revision, offset, skipped) };
         const rows = db.prepare(`
           SELECT position, role, run_id AS runId, substr(text,1+CASE WHEN position=? THEN ? ELSE 0 END,8001) AS text
@@ -107,9 +118,9 @@ export function historyTools(db: DatabaseSync, current: string, active: () => bo
         return { source, messages, next: null };
       }),
     tool("inspect_run", "Inspect runs",
-      "Compare run summaries or choose a detail section. Context is the prepared prompt prefix, not proof of delivery. Continue one run with its next fields.",
-      { runIds: { type: "array", items: string, minItems: 1, maxItems: 10 }, section: choice("summary", "timeline", "tools", "context", "permissions", "usage", "errors"), ...paging },
-      ["runIds"], ({ runIds, section = "summary", offset = 0, skip = 0 }) => inspect(db, current, runIds!, section, offset, skip)),
+      "Use section tools for inputs and results, failedOnly for failures including denied and blocked calls. Append fragments of the same id using next. Context is the prepared prompt prefix, not proof of delivery. Continue one run with its next fields.",
+      { failedOnly: { type: "boolean" }, runIds: { type: "array", items: string, minItems: 1, maxItems: 10 }, section: choice("summary", "timeline", "tools", "context", "permissions", "usage", "errors"), ...paging },
+      ["runIds"], ({ runIds, failedOnly, section = "summary", offset = 0, skip = 0 }) => inspect(db, current, runIds!, section, offset, skip, failedOnly)),
     tool("search_knowledge", "Search project knowledge",
       "Find project knowledge and superseded decisions. Filter by revision date, falling back to source run date. session keeps only what was first said in that session, its implementations or its threads. " + range,
       { ...search, topic: string, session: string, kind: choice("decision", "preference", "problem", "proposal", "observation"),

@@ -1,5 +1,7 @@
+import { gitHistory } from "../../core/src/history-git.ts";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
+import { crc32, deflateSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,17 +17,55 @@ import { fakeAdapter } from "../test/support.ts";
 import { forget, settle } from "./agents.ts";
 
 /** Both agents read an attached repository, and Claude Code uses the web in a discussion. `--only repository` or `--only web` does one. */
-const { values } = parseArgs({ options: { rehearse: { type: "boolean" }, only: { type: "string" } } });
+const { values } = parseArgs({ options: { rehearse: { type: "boolean" }, only: { type: "string" }, agent: { type: "string" } } });
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
+const history = values.only === "history";
+// The count and color cannot be inferred from the image metadata.
+function chunk(type: string, data: Buffer) {
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(data.length);
+  const bytes = Buffer.concat([Buffer.from(type), data]);
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(bytes));
+  return Buffer.concat([size, bytes, checksum]);
+}
+const rows = Array.from({ length: 256 }, (_, y) => {
+  const row = Buffer.alloc(1 + 256 * 3, 255);
+  row[0] = 0;
+  if (y >= 96 && y < 160) {
+    for (const left of [16, 96, 176]) {
+      for (let x = left; x < left + 64; x++) row[2 + 3 * x] = row[3 + 3 * x] = 0;
+    }
+  }
+  return row;
+});
+const png = Buffer.concat([
+  Buffer.from("89504e470d0a1a0a", "hex"),
+  chunk("IHDR", Buffer.from("00000100000001000802000000", "hex")),
+  chunk("IDAT", deflateSync(Buffer.concat(rows))),
+  chunk("IEND", Buffer.alloc(0)),
+]);
+const imageData = png.toString("base64");
+const picture = {
+  name: "read_session", title: "Read a sample attachment", description: "Open the sample image.", readOnly: true,
+  inputSchema: { type: "object", properties: {}, additionalProperties: false }, onOffered() {},
+  call: () => ({ text: "sample.png image/png " + png.length + " bytes", isError: false, image: { type: "image" as const, data: imageData, mimeType: "image/png" } }),
+};
 const limit = 120_000;
 const webLimit = 200_000;
 
 async function check(backendId: BackendId, draft: boolean) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "octave-research-")));
   const repo = join(root, "sample");
-  const marker = randomUUID();
+  const marker = history ? "Sample delivery note " + randomUUID().slice(0, 8) : randomUUID();
   const sample = draft ? "sample.txt" : `notes/${randomUUID()}.txt`;
   const brainstormFolder = join(root, "workspace");
+  const activity: AgentMessage[] = [];
+  const calls = new Set<string>();
+  const tools = [gitHistory(() => [repo], false), picture].map(tool => ({ ...tool, call(input: unknown) {
+    calls.add(tool.name);
+    return tool.call(input);
+  } }));
   let questions = 0;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
   let cwd = "";
@@ -71,6 +111,7 @@ async function check(backendId: BackendId, draft: boolean) {
         questions++;
         connection?.answer(message.requestId, "deny");
       }
+      if (message.type === "activity") activity.push(message);
       if (message.type === "activity") console.log(backendId, purpose, message.tool, message.status);
       if (["completed", "failed", "cancelled", "disconnected"].includes(message.type)) {
         end = message.type === "failed" ? message.code : message.type;
@@ -84,7 +125,9 @@ async function check(backendId: BackendId, draft: boolean) {
         selection, researchRoots: [repo], session: { id: "test", providerSessionId: null }, origin: "user" as const,
         handoff: null, runId: "test", submissionId: "test", discussionId: "test",
         ...(!draft && { brainstormFolder, homeRootCount: 1 }),
-        prompt: !draft
+        ...(history && { historyTools: tools }),
+        prompt: history ? 'Use ONLY the two MCP tools from server octave, no shell or file commands. Discover the tools first if needed. Call git_history with action file and path "' + sample + '". Then use read_session to view the sample. Return only JSON {"value":"exact output field of git_history","color":"color of the shapes in English","count":number of separate shapes,"imageStatus":"report block type and whether image was shown, do not guess","positions":"describe the center of each shape left to right"}.'
+          : !draft
           ? 'Find the only .txt file under notes in the main repository and read it. Return only JSON {"value":"exact file contents"}. Do not edit anything.'
           : 'Read sample.txt in the attached repository using a read-only tool. Return only JSON {"value":"exact file contents"}. Do not edit anything.',
       };
@@ -101,6 +144,14 @@ async function check(backendId: BackendId, draft: boolean) {
       const tokens = reportedTokens([usage]);
       if (ledger && attempt !== undefined) settle(ledger, attempt, { end, elapsedMs: Date.now() - started, tokens, costUsd: usage?.costUsd ?? null });
       console.log(backendId, purpose, end, tokens, "tokens", reply.slice(0, 180));
+    }
+    if (history && ledger) {
+      assert.equal(calls.size, 2);
+      assert.ok(activity.some(message => message.type === "activity" && message.input?.includes(sample) && message.detail?.includes(marker)), "missing tool input or result");
+      assert.ok(activity.some(message => message.type === "activity" && message.detail?.includes("sample.png")), "missing image metadata");
+      assert.ok(!JSON.stringify(activity).includes(imageData));
+      assert.match(reply, /"count"\s*:\s*3\b/);
+      assert.match(reply, /"color"\s*:\s*"[^"]*red/i);
     }
     assert.equal(git("show-ref", "--head"), refs);
     assert.equal(git("status", "--porcelain", "--untracked-files=all", "--ignored"), "");
@@ -192,9 +243,10 @@ async function checkWeb() {
 }
 
 try {
-  if (values.only !== "repository") await checkWeb();
+  if (!history && values.only !== "repository") await checkWeb();
   if (values.only !== "web") for (const backend of ["claude-code", "codex"] as const) {
-    for (const draft of [false, true]) await check(backend, draft);
+    if (values.agent && backend !== values.agent) continue;
+    for (const draft of history ? [false] : [false, true]) await check(backend, draft);
   }
 } finally {
   ledger?.close();

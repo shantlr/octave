@@ -2298,6 +2298,32 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
   await octave.quit();
 });
 
+test("discussion activity survives reopening the app", async ({ lab, agents }) => {
+  const app = createApp(lab);
+  const octave = await open(lab, agents, "discussion-tools", app);
+  await octave.message.fill("Check the search filters");
+  await octave.message.press("ControlOrMeta+Enter");
+  const agent = await agents.claude("Check the search filters");
+  const prompt = await agent.message(1);
+  agent.takes(prompt);
+  agent.init();
+  agent.usesTool("one", { name: "Bash", input: { command: "pnpm test search" } });
+  agent.send({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "one", is_error: true, content: "Expected no matches for maple" }] } });
+  agent.says("The search test failed for maple.");
+  agent.result([prompt], 300);
+  agent.idle();
+  await expect(button(octave, "Activity · 1")).toBeVisible();
+  await octave.quit();
+  const again = await open(lab, agents, "discussion-tools", app);
+  const trigger = button(again, "Activity · 1");
+  await expect(trigger).toBeVisible();
+  await again.page.screenshot({ path: "test-reports/screenshots/discussion-activity.png", animations: "disabled" });
+  await trigger.click();
+  await expect(again.page.locator(".turn-activity")).toContainText("pnpm test search");
+  await again.page.screenshot({ path: "test-reports/screenshots/discussion-popover.png", animations: "disabled" });
+  await again.quit();
+});
+
 test("completed turn activity loads on demand and survives the next turn", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "turn-activity", createApp(lab));
   const { page } = octave;
