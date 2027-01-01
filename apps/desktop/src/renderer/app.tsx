@@ -36,6 +36,7 @@ import "./review/review.css";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { askBeforeClosing } from "./session-close.tsx";
 import { UsageDashboard } from "./usage-dashboard.tsx";
+import { Octies } from "./octies.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import "./updates/updates.css";
 import { useUpdateNotice } from "./updates/use-update-notice.ts";
@@ -73,7 +74,10 @@ function replacePanel(opened: OpenedPanel[], next: Panel | undefined, id: string
 export function App() {
   const [state, dispatch] = useWorkspace();
   const [instance, setInstance] = useState<InstanceSummary>();
-  const [usage, setUsage] = useState(false);
+  const [usage, showUsage] = useState(false);
+  const [octies, showOcties] = useState<{ source?: string }>();
+  const openOcties = (source?: string) => { showUsage(false); showOcties(source ? { source } : {}); };
+  const setUsage = (value: boolean) => { showOcties(undefined); showUsage(value); };
   const [opened, setOpened] = useState<OpenedPanel[]>([]);
   const panel = opened.find(({ isLeaving }) => !isLeaving)?.panel;
   const [createdId, setCreatedId] = useState<string>();
@@ -81,7 +85,7 @@ export function App() {
   /** Why the first prompt of a discussion is still a draft. */
   const [unsentPrompts, setUnsentPrompts] = useState<ReadonlyMap<string, { prompt: string; warning: string }>>(new Map());
   const { workspace, selectedId, ideasAt, newProjectVisit, coreStopped } = state;
-  const detail = useWorkspaceStore(store => usage || opened.length || state.projectAt || ideasAt || newProjectVisit !== undefined ? store.workspace : undefined);
+  const detail = useWorkspaceStore(store => octies || usage || opened.length || state.projectAt || ideasAt || newProjectVisit !== undefined ? store.workspace : undefined);
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
 
   useEffect(() => {
@@ -247,7 +251,7 @@ export function App() {
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
   const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
   const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
-  const page = usage ? "usage" : newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
+  const page = octies ? "octies" : usage ? "usage" : newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
   const shownProjectId = (pageProject ?? ideasProject ?? project)?.id;
 
   const openQuickIdea = (projectId: string) => {
@@ -278,6 +282,7 @@ export function App() {
     }}>
     <div className="app">
       <Sidebar
+        onOcties={openOcties}
         onUsage={() => setUsage(!usage)}
         initialWidth={workspace?.sidebarWidth ?? sidebarWidths.initial}
         instance={instance}
@@ -304,7 +309,9 @@ export function App() {
         onIdeas={openIdeas}
         onQuickFix={(projectId) => quickFix([projectId], null)}
       />
-      {detail && usage ? (
+      {detail && octies ? (
+        <Octies key={octies.source ?? "library"} workspace={detail} {...octies}/>
+      ) : detail && usage ? (
         <UsageDashboard workspace={detail} />
       ) : detail && page === "new-project" && newProject.draft ? (
         <NewProjectPage
@@ -372,6 +379,7 @@ export function App() {
             onPlanning={openDiscussion}
             onNewIdea={openQuickIdea}
             actions={{
+              onTemplate: openOcties,
               onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
               onClose: () => {
                 if (!askBeforeClosing(discussion.id)) void attempt(() => window.octave.closeDiscussion(discussion.id));

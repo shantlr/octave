@@ -1,4 +1,5 @@
 export { verifyRepository } from "./review/git.ts";
+export { draftOctie } from "./octie.ts";
 export { Core, type CoreOptions } from "./core.ts";
 export type { StartupStage } from "./startup-stages.ts";
 export type { MemoryOptions } from "./memory/capture/capture.ts";

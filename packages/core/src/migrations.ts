@@ -486,6 +486,7 @@ export const migrations: readonly string[] = [
    ALTER TABLE runs ADD COLUMN start_error TEXT;`,
   projectToolsMigration,
   groupsMigration,
+
   `ALTER TABLE run_activity ADD COLUMN tool TEXT;
    ALTER TABLE run_activity ADD COLUMN input TEXT;
    ALTER TABLE run_activity ADD COLUMN output TEXT;
@@ -494,6 +495,12 @@ export const migrations: readonly string[] = [
    ALTER TABLE permission_requests ADD COLUMN call_id TEXT;
    ALTER TABLE runs ADD COLUMN legacy_runner INTEGER;`,
   `ALTER TABLE squash_message_requests ADD COLUMN started_ms INTEGER;`,
+  `CREATE TABLE octie_templates (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+   CREATE TABLE octie_assignments (
+     project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     template TEXT NOT NULL REFERENCES octie_templates(id),
+     data TEXT NOT NULL, PRIMARY KEY(project, template)
+   );`,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {

@@ -5,7 +5,7 @@ import { applyBriefChange } from "./handoff/brief-state.ts";
 import { applyDesignsChange } from "./studio/studio-state.ts";
 import { returnToDraft, type Brief, type FilePanePart, type HistoryPage, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
 
-export type ProjectPlace = { projectId: string; tab: "Settings" | "Knowledge" | "History" | "Git"; /** On the Knowledge tab. Missing for the rules. */ topic?: string };
+export type ProjectPlace = { projectId: string; tab: "Octies" | "Settings" | "Knowledge" | "History" | "Git"; /** On the Knowledge tab. Missing for the rules. */ topic?: string };
 
 export type WorkspaceData = Omit<WorkspaceSnapshot, "entries" | "runs" | "requests" | "drafts" | "sequence">;
 

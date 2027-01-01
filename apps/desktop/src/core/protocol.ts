@@ -36,11 +36,12 @@ export interface AgentStats {
   prompts: number;
   refreshes: number;
   /** The whole request for the last draft of a brief that went to the sample agent. */
+  lastDraftRun: string | null;
   lastDraftPrompt: string | null;
 }
 
 /** Everything the main process can ask the core. */
-export type CoreQuestion = StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | RepositoryPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string };
+export type CoreQuestion = import("@octave/contracts").OctieQuestion | StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | RepositoryPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string };
 export interface CoreAnswers extends CommandResults {
   "session.source": { path: string; identity: string } | { data: string; original: string } | { error: string };
   "terminal.place": TerminalPlaceAnswer;

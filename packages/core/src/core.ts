@@ -1,3 +1,4 @@
+import { draftOctie } from "./octie.ts";
 import { planningContext, planningTool } from "./brief/planning.ts";
 import { peers, peerTool } from "./brief/peers.ts";
 import { QuickReplies } from "./quick-replies.ts";
@@ -509,6 +510,11 @@ export class Core {
     }
   }
 
+  async askOctie(question: import("@octave/contracts").OctieQuestion) {
+    if (findSelectionProblem(this.#catalog, question.selection)) throw new Error("Unavailable model");
+    return draftOctie(this.#options.agent, question);
+  }
+
   handle<Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>): CommandResults[Type];
   handle(command: CoreCommand): CommandResults[CoreCommand["type"]] {
     if (!this.#isReady) throw new Error("The core has not started");
@@ -522,6 +528,10 @@ export class Core {
         const snapshot = this.#store.snapshot();
         return { sequence: this.#sequence, catalog: this.#catalog, ...snapshot, memorySettings: this.#memory.settings, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
       }
+      case "octies.get":
+      case "octies.save":
+      case "octies.assign":
+        return this.#store.octies(command);
       case "draft.get":
         if (!this.#store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return { status: "loaded", text: this.#store.draft(command.discussionId) };

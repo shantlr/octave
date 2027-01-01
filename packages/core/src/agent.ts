@@ -235,6 +235,7 @@ export class ScriptedAgent implements AgentConnector {
   #onCatalogChange: (catalog: AgentCatalog) => void = () => {};
   #nextDraft: Step[] | undefined;
   /** What the last isolated request was given. */
+  lastDraftRun: string | undefined;
   lastDraftPrompt: string | undefined;
   /** What Octave answered to each use of its tool. */
   readonly toolReplies: (ReturnType<AgentTool["call"]> | undefined)[] = [];
@@ -281,6 +282,7 @@ export class ScriptedAgent implements AgentConnector {
 
   connectIsolated(run: AgentRun, onMessage: (message: AgentMessage) => void): AgentConnection {
     if (!this.canIsolate(run.selection.backendId)) throw new Error("This sample cannot work without tools");
+    this.lastDraftRun = run.runId;
     this.lastDraftPrompt = run.prompt;
     const steps = this.#nextDraft ?? [{ type: "text", text: sampleDraft(run.prompt) }, { type: "completed" }];
     this.#nextDraft = undefined;

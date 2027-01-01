@@ -43,14 +43,15 @@ interface SidebarProps {
   onNewDiscussion: (projectId: string) => void;
   onSettings: (page: SettingsPage) => void;
   /** The page that covers the selected discussion. */
+  onOcties: (source?: string) => void;
   onUsage: () => void;
-  page: "usage" | "project" | "ideas" | "new-project" | undefined;
-  onProject: (projectId: string, tab?: "History" | "Settings") => void;
+  page: "octies" | "usage" | "project" | "ideas" | "new-project" | undefined;
+  onProject: (projectId: string, tab?: "Octies" | "History" | "Settings") => void;
   onIdeas: (projectId: string) => void;
   onQuickFix: (projectId: string) => void;
 }
 
-export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
+export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotice, updateHint, selectedId, projectId, coreStopped, onSelect, shownBrief, onBrief, onNewProject, onNewDiscussion, onSettings, page, onProject, onIdeas, onQuickFix }: SidebarProps) {
   const workspace = useWorkspaceStore(useShallow(({ workspace }) => {
     if (!workspace) return undefined;
     const { projects, discussions, repositories, sidebarOrders, catalog, quotas } = workspace;
@@ -134,6 +135,7 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
         <button ref={newButton} className="new-discussion" aria-keyshortcuts={ariaKeys(newDiscussion)} title={target ? `In ${target.name} (${shortcut})` : shortcut} disabled={coreStopped} onClick={() => (target ? onNewDiscussion(target.id) : onNewProject())}>
           <span><Icon name="plus" /> New discussion</span> <small aria-hidden="true">{shortcut}</small>
         </button>
+        <button className="new-discussion oct-shortcut" aria-current={page === "octies" ? "page" : undefined} disabled={coreStopped} onClick={() => onOcties()}><span className="oct-face" aria-hidden="true">••</span> Octies</button>
         <div className="projects-heading">
           Projects
           <button className="quiet" aria-label="New project" title="New project" aria-current={page === "new-project" ? "page" : undefined} disabled={coreStopped} onClick={onNewProject}>
@@ -167,6 +169,7 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
                       Quick fix…
                     </button>
                     <button onClick={() => onIdeas(project.id)}>Ideas</button>
+                    <button onClick={() => onProject(project.id, "Octies")}>Octies</button>
                     <button onClick={() => onProject(project.id, "History")}>History</button>
                     <button onClick={() => onProject(project.id)}>
                       Project settings
@@ -182,7 +185,7 @@ export function Sidebar({ onUsage, initialWidth, instance, updateNotice, updateH
                     actions={discussion => (
                       <>
                         <QuickAction session={discussion} stopped={coreStopped} />
-                        {close.actions(discussion, project.id, notes.menuItem(discussion))}
+                        {close.actions(discussion, project.id, <>{notes.menuItem(discussion)}<button onClick={() => onOcties(discussion.id)}>Create Octie template</button></>)}
                         {notes.preview(discussion)}
                       </>
                     )}

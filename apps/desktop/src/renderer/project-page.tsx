@@ -14,6 +14,7 @@ import { KnowledgeTab } from "./knowledge/knowledge-tab.tsx";
 import type { ProjectPlace } from "./workspace-state.ts";
 import type { useProjectChanges } from "./project-changes.ts";
 import { Button } from "./ui/button.tsx";
+import { Octies } from "./octies.tsx";
 import "./project-page.css";
 
 interface Props {
@@ -35,7 +36,7 @@ export function ProjectPage(props: Props) {
   const content = useRef<HTMLElement>(null);
   // The Git and Knowledge tabs have their controls beside the tabs, and keep what they do to themselves.
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => { content.current?.scrollTo(0, 0); }, [place]);
+  useLayoutEffect(() => { if (place.tab === "Octies") content.current?.querySelector(".octies")?.scrollIntoView(); else content.current?.scrollTo(0, 0); }, [place]);
   return (
     <main className="project-page tabbed">
       <header>
@@ -45,7 +46,7 @@ export function ProjectPage(props: Props) {
       <div className="project-bar">
         <nav aria-label="Project">
           {(["Settings", "Knowledge", "History", "Git"] as const).map(tab => (
-            <button key={tab} aria-current={tab === place.tab ? "page" : undefined} onClick={() => onNavigate({ ...place, tab })}>{tab}</button>
+            <button key={tab} aria-current={tab === (place.tab === "Octies" ? "Settings" : place.tab) ? "page" : undefined} onClick={() => onNavigate({ ...place, tab })}>{tab}</button>
           ))}
         </nav>
         <div className="project-tools" ref={setToolbar} />
@@ -57,7 +58,7 @@ export function ProjectPage(props: Props) {
       ) : place.tab === "Knowledge" ? (
         <KnowledgeTab project={project} topic={place.topic} memoryVersion={memoryVersion} toolbar={toolbar} disabled={props.disabled} onTopic={topic => onNavigate({ projectId: place.projectId, tab: "Knowledge", ...(topic !== undefined && { topic }) })} />
       ) : <section className="project-content" ref={content}><article>
-        {place.tab === "Settings" && <ProjectForm edits={edits} workspace={workspace} disabled={props.disabled} />}
+        {(place.tab === "Settings" || place.tab === "Octies") && <ProjectForm edits={edits} workspace={workspace} disabled={props.disabled} />}
       </article></section>}
     </main>
   );
@@ -150,6 +151,7 @@ function ProjectForm({ edits, workspace, disabled }: Pick<Props, "workspace" | "
         <h2>Implementation</h2>
         <SetupCommand key={project.id} saved={project.setupCommand} repositories={repositories}
           save={setupCommand => change("setup command", current => ({ ...current, setupCommand }))} />
+        <Octies workspace={workspace} projectId={project.id}/>
         <h2>Cleanup</h2>
         <section className="project-box" aria-label="Cleanup">
           <CleanupOverrideFields override={project.cleanup} timing={workspace.cleanupTiming} onChange={chooseCleanup} />

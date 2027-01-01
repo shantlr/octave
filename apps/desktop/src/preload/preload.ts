@@ -24,6 +24,10 @@ const bridge: OctaveBridge = {
   saveCleanupTiming: (kind, wait) => send({ type: "cleanup.save", kind, wait }),
   includeDropped: (isIncluded) => send({ type: "cleanup.include-dropped", isIncluded }),
   getWorkspace: () => send({ type: "workspace.get" }),
+  octies: () => send({ type: "octies.get" }),
+  saveOctie: template => send({ type: "octies.save", template }),
+  assignOctie: (projectId, templateId, overrides) => send({ type: "octies.assign", projectId, templateId, overrides }),
+  askOctie: (text, selection) => send({ type: "octie.ask", text, selection }),
   getDraft: (discussionId) => send({ type: "draft.get", discussionId }),
   saveDraft: (discussionId, text) => send({ type: "draft.save", discussionId, text }),
   prompts: {

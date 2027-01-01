@@ -157,7 +157,7 @@ function control(action: AgentControl): AgentStats {
   else if (action.type === "replay-last") agent.replayLast(action.runId);
   else if (action.type === "set-available") agent.setAvailable(action.backendId, action.isAvailable);
   else if (action.type === "set-next-draft") agent.setNextDraft(action.steps);
-  return { ...agent.stats, ...agents.stats(), lastDraftPrompt: agent.lastDraftPrompt ?? null };
+  return { ...agent.stats, ...agents.stats(), lastDraftRun: agent.lastDraftRun ?? null, lastDraftPrompt: agent.lastDraftPrompt ?? null };
 }
 
 function answer(id: number, command: CoreQuestion) {
@@ -198,6 +198,13 @@ function answer(id: number, command: CoreQuestion) {
   }
   if (command.type === "runner.storage" || command.type === "runner.save-storage") {
     void runnerStorage(command).then(result => send({ type: "result", id, result }));
+    return;
+  }
+  if (command.type === "octie.ask") {
+    void getRunning().core.askOctie(command).then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "Could not draft this template" }),
+    );
     return;
   }
   if (command.type === "catalog.refresh") {

@@ -33,6 +33,7 @@
     "live:brief": "node packages/agent-acp/live/brief.ts",
     "live:brief-desktop": "node packages/agent-acp/live/brief-desktop.ts",
     "live:canvas": "node packages/agent-acp/live/canvas-desktop.ts",
+    "live:octies": "node packages/agent-acp/live/octies.ts",
     "live:capture": "node --disable-warning=ExperimentalWarning packages/agent-acp/live/capture.ts",
     "live:completion": "node packages/agent-acp/live/completion-desktop.ts",
     "live:diagnostics": "node packages/agent-acp/live/diagnostics.ts",

@@ -16,6 +16,7 @@ const knowledgeDescription = "What the agent is told besides your message";
 export interface HeaderActions {
   onExperiment: (question: string) => void;
   onRename: (title: string) => void;
+  onTemplate: (id: string) => void;
   onClose: () => void;
   onLinks: () => void;
   onDrop: (implementation: Implementation) => void;
@@ -78,6 +79,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
               <button disabled={coreStopped} onClick={onLinks}>
                 Show in other projects…
               </button>
+              <button disabled={coreStopped} onClick={() => actions.onTemplate(discussion.id)}>Create Octie template</button>
               {!implementation && <button disabled={coreStopped} onClick={actions.onRecords}>Decisions &amp; brief history</button>}
               <button disabled={coreStopped || isWorking} title={isWorking ? "Stop the agent first" : undefined} onClick={onClose}>
                 Close discussion

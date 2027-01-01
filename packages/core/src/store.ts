@@ -818,6 +818,19 @@ export class Store {
     return { pane: null, tree: filePaneWidths.tree.initial, ...Object.fromEntries(rows.map(({ part, width }) => [part, width])) };
   }
 
+  octies(command: Extract<import("@octave/contracts").CoreCommand, { type: "octies.get" | "octies.save" | "octies.assign" }>): import("@octave/contracts").Library {
+    // Each assignment stores only the fields that diverge from the template.
+    if (command.type === "octies.save") {
+      this.#run("INSERT INTO octie_templates VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data", command.template.id, toJson(command.template));
+    } else if (command.type === "octies.assign") {
+      const { projectId, templateId, overrides } = command;
+      if (!this.#get("SELECT 1 FROM octie_templates WHERE id = ?", templateId)) throw new Error("Unknown template");
+      this.#run("INSERT INTO octie_assignments VALUES (?, ?, ?) ON CONFLICT(project, template) DO UPDATE SET data = excluded.data", projectId, templateId, toJson({ projectId, templateId, overrides }));
+    }
+    const rows = <T>(sql: string): T[] => (this.#database.prepare(sql).all() as { data: string }[]).map(row => JSON.parse(row.data) as T);
+    return { templates: rows("SELECT data FROM octie_templates"), assignments: rows("SELECT data FROM octie_assignments") };
+  }
+
   defaultAgent(): AgentDefault {
     const row = this.#get(`SELECT default_agent AS agent FROM workspace_settings`) as { agent: string | null } | undefined;
     return parseJson<AgentSelection>(row?.agent ?? null);

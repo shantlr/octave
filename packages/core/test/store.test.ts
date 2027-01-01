@@ -28,6 +28,29 @@ function createStore() {
   return store;
 }
 
+test("pre-Octie workspaces upgrade and keep template identity separate from project overrides", () => {
+  const database = new DatabaseSync(path);
+  migrate(database, migrations.slice(0, migrations.findIndex(sql => sql.includes("CREATE TABLE octie_templates"))));
+  database.close();
+  const store = createStore();
+  const template = {
+    id: "reader", name: "Scout", instructions: "Review", role: "Reader", read: "Notes", result: "Report",
+    schedule: { days: [1], start: "09:00", interval: 0 as const, end: "17:00" },
+    model: { backendId: "sample", modelId: "brief", thinkingId: null },
+  };
+  expect(store.octies({ type: "octies.save", template }).assignments).toEqual([]);
+  const assignment = { projectId: "p", templateId: template.id, overrides: { instructions: "Keep" } };
+  store.octies({ type: "octies.assign", ...assignment });
+  const renamed = { ...template, name: "Fern" };
+  store.octies({ type: "octies.save", template: renamed });
+  store.close();
+  const reopened = new Store(path);
+  try {
+    expect(reopened.octies({ type: "octies.get" })).toEqual({ templates: [renamed], assignments: [assignment] });
+    expect(reopened.draft("d")).toBe("kept");
+  } finally { reopened.close(); }
+});
+
 /** For older tables, which the store of today cannot write. */
 const sampleRun = `INSERT INTO projects (id, name, color, position) VALUES ('p', 'Project', '#000', 0);
   INSERT INTO discussions (id, title, home_project_id, position) VALUES ('d', 'Discussion', 'p', 0);

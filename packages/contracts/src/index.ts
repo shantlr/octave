@@ -383,7 +383,13 @@ export type UsageResult = { status: "loaded"; usage: ReplyUsage } | { status: "r
 
 export type SaveDraftResult = { status: "saved" } | { status: "rejected"; reason: "unknown-discussion" };
 
+export * from "./octies.ts";
+import { validSchedule, type Library, type OctieTemplate, type Overrides, type Schedule } from "./octies.ts";
+
 export type CoreCommand =
+  | { type: "octies.get" }
+  | { type: "octies.save"; template: OctieTemplate }
+  | { type: "octies.assign"; projectId: string; templateId: string; overrides: Overrides }
   | { type: "runner.add"; name: string; host: string }
   | ({ type: "runner.prefer" } & RunnerPreference)
   | { type: "runner.enable"; id: string; enabled: boolean }
@@ -456,7 +462,8 @@ type FileAction = { type: "session.file"; action: "download" | "video" | "reveal
 /** What the first complete screen of a window is. */
 export type WindowContent = "workspace" | "error";
 
-export type Command = FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | { type: "design.picture"; wanted: WantedPicture } | BriefExportCommand;
+export interface OctieQuestion { type: "octie.ask"; text: string; selection: AgentSelection }
+export type Command = OctieQuestion | FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | { type: "design.picture"; wanted: WantedPicture } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults, EditorResults {
   "storage.inspect": StorageUsage;
@@ -464,6 +471,10 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "cleanup.save": ChangeResult;
   "cleanup.include-dropped": ChangeResult;
   "workspace.get": WorkspaceSnapshot;
+  "octies.get": Library;
+  "octies.save": Library;
+  "octies.assign": Library;
+  "octie.ask": string;
   "draft.get": LoadDraftResult;
   "draft.save": SaveDraftResult;
   "message.submit": SubmitResult;
@@ -541,6 +552,10 @@ export interface OctaveBridge {
   saveCleanupTiming(kind: CleanupKind, wait: CleanupWait): Promise<CommandResults["cleanup.save"]>;
   includeDropped(isIncluded: boolean): Promise<CommandResults["cleanup.include-dropped"]>;
   getWorkspace(): Promise<WorkspaceSnapshot>;
+  octies(): Promise<Library>;
+  saveOctie(template: OctieTemplate): Promise<Library>;
+  assignOctie(projectId: string, templateId: string, overrides: Overrides): Promise<Library>;
+  askOctie(text: string, selection: AgentSelection): Promise<string>;
   getDraft(discussionId: string): Promise<LoadDraftResult>;
   saveDraft(discussionId: string, text: string): Promise<SaveDraftResult>;
   /** What is written in a dialog, before there is a session for it. */
@@ -828,6 +843,40 @@ export function parseCommand(value: unknown): Command {
       fields("force");
       if (input["force"] !== undefined && input["force"] !== true) throw new InvalidCommandError("Invalid check");
       return { type: "catalog.refresh", ...(input["force"] === true && { force: true }) };
+    case "octies.get":
+      fields();
+      return { type: "octies.get" };
+    case "octies.assign":
+    case "octies.save": {
+      const saving = input["type"] === "octies.save";
+      if (saving) fields("template");
+      else fields("projectId", "templateId", "overrides");
+      const data = input[saving ? "template" : "overrides"] as Record<string, unknown>;
+      if (!data || typeof data !== "object") throw new InvalidCommandError("Invalid Octie");
+      const schedule = data["schedule"] as Schedule;
+      const overrides: Overrides = {};
+      if (saving || schedule !== undefined) {
+        if (!validSchedule(schedule)) throw new InvalidCommandError("Invalid schedule");
+        const { days, start, end, interval } = schedule;
+        overrides.schedule = { days, start, end, interval };
+      }
+      if (saving || data["model"] !== undefined) overrides.model = parseSelection(data["model"]);
+      if (saving || data["instructions"] !== undefined) {
+        overrides.instructions = parseText(data["instructions"], "instructions");
+        if (!overrides.instructions.trim()) throw new InvalidCommandError("Missing instructions");
+      }
+      if (!saving) return { type: "octies.assign", projectId: id("projectId"), templateId: id("templateId"), overrides };
+      const name = parseTitle(data["name"], "name");
+      if (!name.trim()) throw new InvalidCommandError("Missing name");
+      return { type: "octies.save", template: {
+        id: parseId(data["id"], "id"), name, role: parseText(data["role"], "role"),
+        read: parseText(data["read"], "read"), result: parseText(data["result"], "result"),
+        model: overrides.model!, schedule: overrides.schedule!, instructions: overrides.instructions!,
+      } };
+    }
+    case "octie.ask":
+      fields("text", "selection");
+      return { type: "octie.ask", text: text(), selection: parseSelection(input["selection"]) };
     case "draft.get":
       fields("discussionId");
       return { type: "draft.get", discussionId: id("discussionId") };
