@@ -124,7 +124,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion[aria-current="true"] { background: #e7e7fd; color: var(--accent); }
 .discussion > svg { flex: none; color: var(--accent); }
 /* Speech bubble, diamond and expand arrow share one column. */
-.discussion-list > li > .session-row > .discussion > :is(svg, .discussion-marker) { position: absolute; left: 12.5px; }
+.discussion-list > li > .session-row > .discussion > :is(svg, .discussion-marker), .discussion-list > li > .closed-row > :is(svg, .discussion-marker) { position: absolute; left: 12.5px; }
 .discussion-marker { display: grid; opacity: .7; }
 .discussion:is([aria-current="true"], [aria-pressed="true"]) > .discussion-marker { opacity: 1; }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -196,7 +196,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .draft-brief:hover .title { color: var(--ink); }
 .draft-brief:focus-visible { scroll-margin: 3px; }
 .sessions li:has(> .draft-brief:focus-visible) { z-index: 1; }
-.sessions[inert] :is(.discussion, .draft-brief) { transform: translateY(-5px); }
+.sessions[inert] :is(.discussion, .draft-brief, .closed-row) { transform: translateY(-5px); }
 /* The rail is an element of its own after the button: above the tint of its row, also beside a note, and below outlines.
    The lines of the rows join, and the last one ends in its branch. */
 .sessions li { position: relative; }
@@ -210,10 +210,10 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .sessions [data-tree]:not(:hover, :focus-within, :has(:popover-open)) > .discussion { padding-right: 8px; }
 .sessions [data-tree] > .draft-brief:focus-visible { outline: 2px solid #7163ca; outline-offset: 0; }
 .sessions [data-tree] small[data-status="Working"] { color: #5954bb; }
-.sessions [data-tree] > :is(.discussion, .draft-brief) { padding-left: var(--indent); gap: 6px; font-weight: 500; }
-.sessions [data-tree] > :is(.discussion, .draft-brief)::before { left: var(--rail); top: 0; width: max(2px, var(--indent) - var(--rail) - 2px); height: 18px; border-width: 0 0 1.5px 1.5px; border-color: #aaaed0; border-bottom-left-radius: 10px; }
-.sessions [data-straight] > :is(.discussion, .draft-brief)::before { left: calc(var(--indent) + 6.25px); height: 10.5px; border: 0; border-radius: 0; background: #aaaed0; width: 1.5px; }
-.sessions [data-detached] > :is(.discussion, .draft-brief)::before { display: none; }
+.sessions [data-tree] > :is(.discussion, .draft-brief, .closed-row) { padding-left: var(--indent); gap: 6px; font-weight: 500; }
+.sessions [data-tree] > :is(.discussion, .draft-brief, .closed-row)::before { left: var(--rail); top: 0; width: max(2px, var(--indent) - var(--rail) - 2px); height: 18px; border-width: 0 0 1.5px 1.5px; border-color: #aaaed0; border-bottom-left-radius: 10px; }
+.sessions [data-straight] > :is(.discussion, .draft-brief, .closed-row)::before { left: calc(var(--indent) + 6.25px); height: 10.5px; border: 0; border-radius: 0; background: #aaaed0; width: 1.5px; }
+.sessions [data-detached] > :is(.discussion, .draft-brief, .closed-row)::before { display: none; }
 .tree-return { position: absolute; left: calc(var(--indent) - 15px); top: 8px; color: var(--sub); pointer-events: none; }
 .tree-line { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #aaaed0; pointer-events: none; }
 .sessions [data-tree][data-required] > button:first-child { background: #e8e7fa; color: #423786; box-shadow: inset 2px 0 #8476ce; }
@@ -222,11 +222,11 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 :is(.discussion, .draft-brief):focus-visible .more-required { background: #ddd8fa; outline: 2px solid #ddd8fa; border-radius: 3px; }
 .session-rail { position: absolute; left: 18.5px; top: 0; bottom: 0; width: 1px; background: #c5c8dc; pointer-events: none; }
 .sessions li:last-child > .session-rail { bottom: auto; height: 10.5px; }
-.sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18.5px; top: 10px; width: 11.5px; height: 8px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; }
+.sessions :is(.discussion, .draft-brief, .closed-row)::before { content: ""; position: absolute; left: 18.5px; top: 10px; width: 11.5px; height: 8px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; }
 @media (prefers-reduced-motion: no-preference) {
   .discussion-list, .discussion-list > li { transition: margin-bottom 190ms var(--ease-out); }
   .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
-  .session-toggle svg, .sessions :is(.discussion, .draft-brief) { transition: transform 190ms var(--ease-out); }
+  .session-toggle svg, .sessions :is(.discussion, .draft-brief, .closed-row) { transition: transform 190ms var(--ease-out); }
   .session-parent small { transition: opacity 130ms ease, max-width 190ms ease, margin-left 190ms ease; }
 }
 .brand-actions { margin-left: auto; display: flex; gap: 2px; }
@@ -881,8 +881,9 @@ button.download:hover { color: var(--accent); background: var(--selected); }
   .clear-selection { width: 24px; margin-left: 1px; }
 }
 .session-row:has(> .closed-row) { background: transparent; }
-.closed-row { height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 34px; font-size: 13px; color: #8a8da3; white-space: nowrap; }
-.sessions .closed-row { padding-left: 52px; }
+.closed-row { position: relative; height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 34px; font-size: 13px; color: #8a8da3; white-space: nowrap; }
+.closed-row > svg { flex: none; }
+.closed-row > .discussion-marker { opacity: 1; }
 .closed-row .title { flex: 1; overflow: hidden; text-overflow: ellipsis; text-decoration: line-through #b9bccd; }
 .closed-row button { color: var(--accent); padding: 4px 8px; }
 .closed-row button:hover { background: #dedff5; }

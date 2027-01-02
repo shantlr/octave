@@ -25,6 +25,14 @@ function ActivityRing({ status, selected }: { status: string | undefined; select
   return <span key={status} aria-hidden="true" ref={ring} data-activity={status} />;
 }
 
+/** What kind of session a row is. An open and a closed row show the same. */
+export function SessionIcon({ id }: { id: string }) {
+  const isImplementation = useWorkspaceStore(state => sessionStatus(state).parents.has(id));
+  const isExperiment = useWorkspaceStore(state => sessionStatus(state).experiments.has(id));
+  if (!isImplementation) return <span className="discussion-marker"><Icon name="discussion" small /></span>;
+  return <Icon name={isExperiment ? "experimentSession" : "implementation"} small label={isExperiment ? "Experiment session" : "Implementation"} />;
+}
+
 export function SessionLabel({ discussion, project, home, linked = false, ring = false, selected, implementation, grouped, collapsed, below = [] }: {
   discussion: Discussion;
   /** Below the title, in a list that several projects share. */
@@ -40,7 +48,6 @@ export function SessionLabel({ discussion, project, home, linked = false, ring =
   below?: readonly Discussion[];
 }) {
   const status = useWorkspaceStore(state => sessionStatus(state).statuses.get(discussion.id));
-  const isExperiment = useWorkspaceStore(state => sessionStatus(state).experiments.has(discussion.id));
   const summary = useWorkspaceStore(state => grouped && sessionStatus(state).summaries.get(discussion.id));
   const check = useWorkspaceStore(state => status === "Working" && sessionStatus(state).checks.get(discussion.id));
   const ownAttention = status === "Question" || status === "New" || status === "Failed";
@@ -59,9 +66,8 @@ export function SessionLabel({ discussion, project, home, linked = false, ring =
   return (
     <>
       {ring && <ActivityRing status={status} selected={selected} />}
-      {implementation && <Icon name={isExperiment ? "experimentSession" : "implementation"} small label={isExperiment ? "Experiment session" : "Implementation"} />}
-      {/* In a project, an arrow takes its place. */}
-      {!implementation && (collapsed === undefined || project !== undefined) && <span className="discussion-marker"><Icon name="discussion" small /></span>}
+      {/* In a project, an arrow takes the place of a discussion's icon. */}
+      {(implementation || collapsed === undefined || project !== undefined) && <SessionIcon id={discussion.id} />}
       {project === undefined
         ? <span className="title" title={discussion.title}>{discussion.title}</span>
         : <span className="title" title={`${discussion.title} — ${project}`}><span>{discussion.title}</span><span className="project-name">{project}</span></span>}
