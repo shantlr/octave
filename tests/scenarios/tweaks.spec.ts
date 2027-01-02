@@ -354,3 +354,114 @@ test("individual resets and looking through the palette keep the other edits pri
   await expect(sizes.nth(2)).toHaveAttribute("aria-pressed", "true");
   expect(await messages(octave)).toEqual(before);
 });
+
+test("every name of an option can be read, side by side or in rows of their own", async ({ lab }) => {
+  const named = (id: string, name: string, names: string[], selected = 0) => ({ id, name, alternatives: names.map((item, index) => ({ id: `${id}-${index}`, name: item })), selected: `${id}-${selected}`, sliders: [] as unknown[] });
+  const { octave } = await openPage(lab, "names", [
+    { ...named("otter", "Otter", ["72 px"]), sliders: [{ name: "Width", variable: "--otter", min: 40, max: 90, value: 72, unit: "px" }] },
+    named("recording", "Recording", ["48 px · original", "48 px · brighter outline", "48 px · brighter fill"], 1),
+    named("sidebar", "Sidebar", ["Narrow", "Default", "Wide"], 1),
+    { ...named("spacing", "Spacing between neighbouring columns", ["Uninterruptedlynamedwithoutasinglespaces", "Airy"], 1), sliders: [{ name: "Page width", variable: "--wide", scale: [960, 1080, 1200, 1320, 1440], value: 1200, unit: "px" }] },
+  ]);
+  const panel = palette(octave);
+  const options = (name: string) => part(octave, name).getByRole("group", { name: `${name} alternatives` });
+  const widths = part(octave, "Spacing between neighbouring columns").getByRole("group", { name: /Page width$/ });
+  /** How many rows there are. Fails when a name does not fit into its button. */
+  const rows = (group: ReturnType<typeof options>) => group.locator("button:not(.tweak-reset)").evaluateAll((buttons) => {
+    for (const button of buttons as any[]) if (button.scrollWidth > button.clientWidth || button.scrollHeight > button.clientHeight) throw new Error(`Cut off: ${button.textContent}`);
+    return new Set(buttons.map((button: any) => button.offsetTop)).size;
+  });
+  const style = (name: "width" | "fontSize", value: string) => panel.evaluate((element: any, [name, value]) => {
+    for (const target of name === "width" ? [element] : element.querySelectorAll(".tweak-alternatives")) target.style[name!] = value;
+  }, [name, value]);
+  const shot = async (name: string) => {
+    await panel.hover({ position: { x: 60, y: 20 } });
+    await panel.screenshot({ path: `test-reports/screenshots/tweaks-names-${name}.png`, animations: "disabled" });
+  };
+
+  await inPalette(octave, "Commit Otter and send").click();
+  await expect(part(octave, "Otter").getByRole("status")).toHaveText(" Committed");
+
+  await test.step("only the groups with a long name have rows", async () => {
+    await expect.poll(() => rows(options("Recording"))).toBe(3);
+    expect(await rows(options("Sidebar"))).toBe(1);
+    expect(await rows(options("Spacing between neighbouring columns"))).toBe(2);
+    await options("Recording").getByRole("button", { name: "48 px · original" }).click();
+    await shot("1-open");
+    await sections(octave).evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await shot("2-long-names");
+    expect(await rows(widths)).toBe(5);
+  });
+
+  const fill = options("Recording").getByRole("button", { name: "48 px · brighter fill" });
+  const reset = inPalette(octave, "Reset Recording alternative");
+  await test.step("another width changes the layout and keeps the choice, the keyboard and the scroll position", async () => {
+    await fill.press("Space");
+    await expect(fill).toHaveAttribute("aria-pressed", "true");
+    await style("width", "560px");
+    await expect.poll(() => rows(options("Recording"))).toBe(1);
+    expect(await rows(widths)).toBe(1);
+    await expect(fill).toBeFocused();
+    await shot("3-wide");
+    await style("width", "250px");
+    await expect.poll(() => rows(options("Recording"))).toBe(3);
+    expect(await rows(options("Sidebar"))).toBe(1);
+    // Now even the short names have no room beside each other.
+    await style("width", "180px");
+    await expect.poll(() => rows(options("Sidebar"))).toBe(3);
+    expect(await rows(options("Recording"))).toBe(3);
+    await rows(options("Spacing between neighbouring columns"));
+    await expect(fill).toBeFocused();
+    await expect(fill).toHaveAttribute("aria-pressed", "true");
+    await reset.scrollIntoViewIfNeeded();
+    await expect(reset).toBeInViewport({ ratio: 1 });
+    await shot("4-narrow");
+    // At the end of the list, measuring must not pull it up.
+    const end = await sections(octave).evaluate((element) => (element.scrollTop = element.scrollHeight, element.scrollTop));
+    await style("width", "179px");
+    await octave.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    expectNear(await sections(octave).evaluate((element) => element.scrollTop), end);
+    await style("width", "");
+  });
+
+  await test.step("the names stay together exactly as long as they fit", async () => {
+    /** The layout at each width, from the widest on. */
+    const sweep = async (widths: number[]) => {
+      const found: number[] = [];
+      for (const width of widths) {
+        await style("width", `${width}px`);
+        await octave.page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        found.push(await rows(options("Recording")));
+      }
+      return found;
+    };
+    const steps = Array.from({ length: 23 }, (_, index) => 560 - index * 10);
+    const down = await sweep(steps);
+    expect(new Set(down)).toEqual(new Set([1, 3]));
+    expect(down).toEqual([...down].sort());
+    expect((await sweep([...steps].reverse())).reverse()).toEqual(down);
+    await style("width", "");
+  });
+
+  await test.step("larger text gets rows in the same palette, and smaller text gives them back", async () => {
+    await style("fontSize", "24px");
+    await expect.poll(() => rows(options("Sidebar"))).toBe(3);
+    expect(await rows(options("Recording"))).toBe(3);
+    await reset.scrollIntoViewIfNeeded();
+    await expect(reset).toBeInViewport({ ratio: 1 });
+    await shot("5-large-text");
+    await style("fontSize", "");
+    await expect.poll(() => rows(options("Sidebar"))).toBe(1);
+  });
+
+  await test.step("folding and a reset keep the layout", async () => {
+    await inPalette(octave, "Collapse tweaks").click();
+    await inPalette(octave, "Expand tweaks").click();
+    expect(await rows(options("Recording"))).toBe(3);
+    await reset.click();
+    await expect(options("Recording").getByRole("button", { name: "48 px · brighter outline" })).toHaveAttribute("aria-pressed", "true");
+    await expect(reset).toBeDisabled();
+    await sections(octave).evaluate((element) => (element.scrollTop = 0));
+    await shot("6-reset");
+  });
+});

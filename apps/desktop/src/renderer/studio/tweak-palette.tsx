@@ -148,6 +148,50 @@ function Reset({ name, disabled, reset }: { name: string; disabled: boolean; res
   );
 }
 
+interface OptionsProps<Value> {
+  /** Left out where the group around it already has a name. */
+  label?: string;
+  options: { value: Value; name: string }[];
+  value: Value | null;
+  isScale?: boolean;
+  disabled: boolean;
+  choose: (value: Value) => void;
+}
+
+/** Side by side while every name fits, otherwise each in a row of its own. */
+function Options<Value extends string | number>({ label, options, value, isScale, disabled, choose }: OptionsProps<Value>) {
+  const group = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  const names = JSON.stringify(options.map(({ name }) => name));
+  useLayoutEffect(() => {
+    const cells = [...ruler.current!.children];
+    const fit = () => {
+      // A folded palette has no widths. What was right before stays.
+      if (!ruler.current?.clientWidth) return;
+      group.current!.toggleAttribute("data-stacked", cells.some((cell) => cell.firstElementChild!.getBoundingClientRect().width > cell.getBoundingClientRect().width));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    // The names as well, because a larger text needs more room in the same palette.
+    for (const cell of cells) [cell, cell.firstElementChild!].forEach((element) => observer.observe(element));
+    return () => observer.disconnect();
+  }, [names]);
+
+  return (
+    <div ref={group} className={`tweak-alternatives${isScale ? " tweak-scale" : ""}`} role={label && "group"} aria-label={label} data-count={Math.min(3, options.length)}>
+      {/* Always side by side and never seen. Measuring here leaves the real options, their focus and the scroll position alone. */}
+      <div ref={ruler} className="tweak-ruler" aria-hidden="true">
+        {options.map(({ value, name }) => <span key={value}><span>{name}</span></span>)}
+      </div>
+      {options.map((option) => (
+        <button key={option.value} type="button" aria-pressed={value === option.value} disabled={disabled} onClick={() => choose(option.value)}>
+          {option.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "frame"> & { view: TweakView }) {
   const { part, settings, isCommitted, isRethought, sending, problem } = view;
   const isOff = disabled || sending !== undefined;
@@ -161,7 +205,7 @@ function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "
   return (
     <div ref={group} className="tweak-part" role="group" aria-label={`${part.name} tweaks`} tabIndex={-1} onFocus={() => (hadFocus.current = true)} onBlur={({ relatedTarget }) => relatedTarget && (hadFocus.current = false)}>
       <div className="tweak-line">
-        <b title={part.name}>{part.name}</b>
+        <b>{part.name}</b>
         {/* Always there, so that screen readers notice the result. */}
         <small role="status">
           {isCommitted && (
@@ -189,13 +233,13 @@ function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "
           {problem && <p role="alert">{problem}</p>}
           {part.alternatives.length > 0 && (
             <div className="tweak-options">
-              <div className="tweak-alternatives" role="group" aria-label={`${part.name} alternatives`} data-count={Math.min(3, part.alternatives.length)}>
-                {part.alternatives.map(({ id, name }) => (
-                  <button key={id} type="button" title={name} aria-pressed={settings.alternative === id} disabled={isOff} onClick={() => control.set(revision, part, (now) => chooseAlternative(part, now, id))}>
-                    {name}
-                  </button>
-                ))}
-              </div>
+              <Options
+                label={`${part.name} alternatives`}
+                options={part.alternatives.map(({ id, name }) => ({ value: id, name }))}
+                value={settings.alternative}
+                disabled={isOff}
+                choose={(id) => control.set(revision, part, (now) => chooseAlternative(part, now, id))}
+              />
               <Reset name={`${part.name} alternative`} disabled={isOff || settings.alternative === part.selected} reset={() => control.set(revision, part, (now) => ({ ...now, alternative: part.selected }))} />
             </div>
           )}
@@ -212,13 +256,7 @@ function Part({ view, revision, label, control, disabled }: Omit<PaletteProps, "
                   <output>{describeValue(slider, value)}</output>
                   {reset}
                 </div>
-                <div className="tweak-alternatives tweak-scale">
-                  {scale.map((size) => (
-                    <button key={size} type="button" aria-pressed={value === size} disabled={isOff} onClick={() => setValue(size)}>
-                      {describeValue(slider, size)}
-                    </button>
-                  ))}
-                </div>
+                <Options isScale options={scale.map((size) => ({ value: size, name: describeValue(slider, size) }))} value={value} disabled={isOff} choose={setValue} />
               </div>
             );
             return (

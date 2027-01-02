@@ -19,9 +19,9 @@
 
 .tweak-parts { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c3bfd5 transparent; }
 .tweak-part { padding: 8px 12px 10px; border-top: 1px solid var(--line); outline: 0; }
-.tweak-line { display: flex; align-items: center; gap: 8px; }
+.tweak-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .tweak-line:has(button) { min-height: 23px; }
-.tweak-line b { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tweak-line b { min-width: 0; margin-right: auto; font-size: 13px; overflow-wrap: anywhere; }
 .tweak-line button { flex: none; display: flex; align-items: center; gap: 4px; height: 21px; font-size: 11px; font-weight: 500; }
 .tweak-line small { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #217358; }
 .tweak-line small:empty { display: none; }
@@ -31,14 +31,20 @@
 .tweaks .tweak-rethink[aria-disabled="true"]:enabled { opacity: 1; cursor: default; }
 .tweak-line .tweak-commit { padding: 0 8px; font-weight: 600; color: var(--accent); background: #f0edff; }
 .tweak-commit:hover:enabled { background: #e5dfff; }
-.tweak-alternatives { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin-top: 5px; padding: 3px; border-radius: 9px; background: #f1f0f5; }
-.tweak-alternatives[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
-.tweak-alternatives[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tweak-alternatives button { height: 22px; padding: 0 4px; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
+.tweak-alternatives { --columns: repeat(3, minmax(0, 1fr)); position: relative; display: grid; grid-template-columns: var(--columns); gap: 2px; margin-top: 5px; padding: 3px; border-radius: 9px; background: #f1f0f5; font-size: 12px; font-weight: 500; }
+.tweak-alternatives[data-count="1"] { --columns: minmax(0, 1fr); }
+.tweak-alternatives[data-count="2"] { --columns: repeat(2, minmax(0, 1fr)); }
+.tweak-alternatives[data-stacked] { grid-template-columns: minmax(0, 1fr); }
+.tweak-alternatives button { min-height: 22px; padding: 3px 4px; overflow-wrap: anywhere; outline-offset: -2px; }
+.tweak-alternatives[data-stacked] button { padding: 5px 8px; text-align: left; }
+.tweak-ruler { position: absolute; inset: 0 3px auto; height: 0; display: grid; grid-template-columns: var(--columns); gap: 2px; overflow: hidden; visibility: hidden; pointer-events: none; }
+.tweak-ruler > span { min-width: 0; }
+.tweak-ruler span span { display: block; width: max-content; padding: 0 4px; white-space: nowrap; }
 .tweak-alternatives [aria-pressed="true"] { color: var(--accent); background: var(--paper); box-shadow: 0 1px 4px #23204324; }
-.tweak-options { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.tweak-options { display: flex; align-items: flex-start; gap: 6px; margin-top: 5px; }
 .tweak-options .tweak-alternatives { flex: 1; min-width: 0; margin: 0; }
-.tweak-scale { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); margin-top: 2px; }
+.tweak-options .tweak-reset { margin-top: 3px; }
+.tweak-alternatives.tweak-scale { --columns: repeat(auto-fit, minmax(44px, 1fr)); margin-top: 2px; }
 .tweak-reset { flex: none; width: 22px; height: 22px; display: grid; place-items: center; padding: 0; color: var(--sub); }
 .tweak-reset:hover:enabled { color: var(--accent); background: #f0edff; }
 .tweak-slider { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
