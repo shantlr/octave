@@ -8,6 +8,7 @@ import { SubmitButton } from "../ui/submit-button.tsx";
 import { Files, IsGrowing } from "../file-preview.tsx";
 import { PathTips } from "../files/path-tip.tsx";
 import { PlainMarkdown } from "../markdown.tsx";
+import { usePaneDismissal } from "../pane-dismissal.ts";
 import type { ImageTarget } from "../panes.ts";
 import { ClampedMarkdown } from "./clamped-markdown.tsx";
 import { Findings } from "./findings.tsx";
@@ -54,7 +55,12 @@ const conversationWidth = 320;
 const inSight = (all: number) => Math.min(48, all * 0.1);
 
 /** The styles fit it to the window. Only a width that the person chose is kept, for every view and every experiment. */
-function ExperimentPane({ ref, label, children }: { ref: RefObject<HTMLElement | null>; label: string; children: ReactNode }) {
+function ExperimentPane({ ref, label, openedAt, onClose, children }: { ref: RefObject<HTMLElement | null>; label: string; openedAt: number; onClose: () => void; children: ReactNode }) {
+  const close = () => {
+    giveBackFocus();
+    onClose();
+  };
+  const giveBackFocus = usePaneDismissal(ref, { openedAt, onClose: close });
   const id = useId();
   const [initial] = useState(() => useWorkspaceStore.getState().workspace?.experimentPaneWidth ?? null);
   const width = useRef(initial);
@@ -73,6 +79,7 @@ function ExperimentPane({ ref, label, children }: { ref: RefObject<HTMLElement |
   return (
     <aside id={id} className="experiment-pane" tabIndex={-1} ref={ref} aria-label={label} style={{ "--width": width.current === null ? undefined : `${width.current}px` } as CSSProperties}>
       <ResizeHandle className="divider" label={`Resize ${label}`} aria-controls={id} title="Drag or use ← → to resize. Double-click or press Enter to reset." width={width} pane={ref} property="--width" limits={experimentPaneWidths} side="right" room={room} clear={() => keep(null)} save={keep} />
+      <header>{label}<button aria-label="Close pane" title="Close (Esc)" onClick={close}><Icon name="close" /></button></header>
       {children}
     </aside>
   );
@@ -87,10 +94,13 @@ interface WorkspaceProps {
   message: RefObject<HTMLTextAreaElement | null>;
   coreStopped: boolean;
   onNoteProblem: (problem: string) => void;
+  /** Where it is in the order of the panes that were opened. */
+  openedAt: number;
+  onOpened: () => void;
   onFile: OpenFile;
 }
 
-export function ExperimentWorkspace({ children, work, open, agent, comments, message, coreStopped, onNoteProblem, onFile }: WorkspaceProps) {
+export function ExperimentWorkspace({ children, work, open, agent, comments, message, coreStopped, onNoteProblem, openedAt, onOpened, onFile }: WorkspaceProps) {
   const [chosen, setView] = useState<View | null>();
   // An experiment starts with its pane open. The discussion of a new one can be on screen before the experiment itself is known.
   const view = chosen === undefined ? experimentOf(work) ? { mode: "results" as const, id: undefined } : null : chosen;
@@ -124,6 +134,11 @@ export function ExperimentWorkspace({ children, work, open, agent, comments, mes
       page.current?.scrollTo(0, 0);
     });
   };
+  /** From the conversation. Going from one view to another in the pane does not open it again. */
+  const openPane = (next: View) => {
+    onOpened();
+    show(next);
+  };
   const close = () => setView(null);
   const review = view?.mode === "delivery";
   const send = async (action: ExperimentRequest["action"]) => {
@@ -148,10 +163,9 @@ export function ExperimentWorkspace({ children, work, open, agent, comments, mes
   };
   const editing = draft && draft.id === target?.id ? draft : undefined;
   const title = experiment?.started ? "Implementation" : review ? "Delivery brief" : latest ? "Findings" : "Experiment brief";
-  return <Navigation.Provider value={{ show, open, openFile: onFile }}>
-    {children({ show, close, visible: !!view, reveal })}
-    {view && <ExperimentPane ref={pane} label={title}>
-      <header>{title}<button aria-label="Close pane" onClick={close}><Icon name="close" /></button></header>
+  return <Navigation.Provider value={{ show: openPane, open, openFile: onFile }}>
+    {children({ show: openPane, close, visible: !!view, reveal })}
+    {view && <ExperimentPane ref={pane} label={title} openedAt={openedAt} onClose={close}>
       <ExperimentFiles work={target}>
       <article ref={page} tabIndex={0} aria-label={`${title} text`}>
         {target && experiment && <>

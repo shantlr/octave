@@ -1,5 +1,6 @@
 import type { SkillId } from "@octave/agent-acp/instructions";
 import { useState } from "react";
+import { nextOpening } from "./pane-dismissal.ts";
 
 type TogglePane = "terminal" | "ideas" | "studio" | "review" | "knowledge" | "brief" | "scope";
 /** The commits are looked at rarely, so a review opens on the changes. */
@@ -18,6 +19,7 @@ export interface ReadyBrief {
 }
 type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; /** The discussion whose checkout has the file, when that is another one. */ from?: string | undefined; image?: ImageTarget | undefined; /** Picked in the tree, when the target is a folder. */ selected?: string | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief } | { type: "session"; sessionId: string };
 type OpenPane = Pane & {
+  openedAt: number;
   /** It slides out, and counts as closed. */
   isLeaving?: true;
   /** It took the place of another one. */
@@ -28,6 +30,8 @@ type OpenPane = Pane & {
 /** One pane per discussion, remembered until the window reloads. */
 export function useDiscussionPanes() {
   const [open, setOpen] = useState<Readonly<Record<string, OpenPane | undefined>>>({});
+  /** When someone last opened the pane of an experiment. It can stand beside another one. */
+  const [experiments, setExperiments] = useState<Readonly<Record<string, number | undefined>>>({});
   const [briefWidth, setBriefWidth] = useState<number>();
   const [reviewWidth, setReviewWidth] = useState<number>();
   const [scopeWidth, setScopeWidth] = useState<number>();
@@ -42,7 +46,7 @@ export function useDiscussionPanes() {
   const setReviewTab = (discussionId: string, tab: ReviewTab) => setReviewTabs((current) => ({ ...current, [discussionId]: tab }));
   // Only the latest jump is pending, even when the discussion changes.
   const [jump, setJump] = useState<{ discussionId: string; id: string }>();
-  const opened = (before: OpenPane | undefined, pane: Pane): OpenPane => ({ ...pane, ...(before && !before.isLeaving && { isSwitch: true }) });
+  const opened = (before: OpenPane | undefined, pane: Pane): OpenPane => ({ ...pane, openedAt: nextOpening(), ...(before && !before.isLeaving && { isSwitch: true }) });
   const show = (discussionId: string, pane: Pane) => setOpen((current) => ({ ...current, [discussionId]: opened(current[discussionId], pane) }));
   const shown = (discussionId: string) => (open[discussionId]?.isLeaving ? undefined : open[discussionId]);
   return {
@@ -50,6 +54,9 @@ export function useDiscussionPanes() {
     active: (discussionId: string) => open[discussionId],
     isOpen: (discussionId: string, type: TogglePane) => shown(discussionId)?.type === type,
     show,
+    /** An experiment starts with its pane open, before anything else can be. */
+    experimentOpenedAt: (discussionId: string) => experiments[discussionId] ?? 0,
+    experimentOpened: (discussionId: string) => setExperiments((current) => ({ ...current, [discussionId]: nextOpening() })),
     toggle(discussionId: string, type: TogglePane, source?: "shortcut" | "button") {
       if (type === "review") {
         setJump(undefined);

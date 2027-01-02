@@ -8,6 +8,7 @@ import { expectPrimary, expectWaiting } from "../support/button-colors.ts";
 import { holdLaunches } from "../support/held-launches.ts";
 import { createShop, mergeWork, openLegacyExperiment } from "../support/implementers.ts";
 import { expect, test as base, type Instance, type Lab } from "../support/lab.ts";
+import { openPane, paneSettled } from "../support/right-pane.ts";
 import { git, write } from "../../packages/core/test/support/repository.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 const test = base.extend<{ agents: StandInAgents }>({
@@ -990,4 +991,217 @@ test("Enter and a double-click give the experiment pane back to the window", asy
     await expectWidth(again, before - 40);
   });
   await again.quit();
+});
+
+test("Escape closes the pane of an experiment like every other pane, one at a time", async ({ lab, agents }) => {
+  const { octave, answer, next, work } = await start(lab, agents, "experiment-escape");
+  const { page } = octave;
+  const { keyboard } = page;
+  const file = page.getByRole("complementary", { name: "File preview" });
+  const openFile = openPane(page);
+  const article = pane(octave).locator("article");
+  const reopen = async () => {
+    await button(octave, "Open latest findings").click();
+    await expect(pane(octave)).toBeFocused();
+  };
+  const showFile = async () => {
+    await document(octave).getByRole("button", { name: "the price" }).click();
+    // The link comes back to the pointer when the file closes, and its tooltip would take the next Escape.
+    await page.mouse.move(1, 1);
+    await paneSettled(page);
+    await expect(file).toContainText("export const price");
+  };
+  await resize(octave, 1500, 860);
+
+  await test.step("its brief closes before there are findings", async () => {
+    await expect(pane(octave)).toHaveAccessibleName("Experiment brief");
+    await octave.message.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await button(octave, "Brief").click();
+    await expect(pane(octave)).toHaveAccessibleName("Experiment brief");
+  });
+  answer("The soft edge saves four seconds, see [the price](src/price.ts).");
+  await expect(button(octave, "Stop")).toBeHidden();
+  await octave.message.fill("Not sent yet");
+
+  await test.step("alone, it closes from the message and from inside", async () => {
+    await shot(octave, "escape-alone-before");
+    await octave.message.press("Escape");
+    await shot(octave, "escape-alone-after");
+    await expect(pane(octave)).toHaveCount(0);
+    await expect(octave.message).toBeFocused();
+    await reopen();
+    await article.focus();
+    await keyboard.press("Shift+Escape");
+    await expect(pane(octave)).toHaveCount(1);
+    await keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    // As with every other pane, the keyboard goes on where it was before.
+    await expect(button(octave, "Open latest findings")).toBeFocused();
+    await expect(octave.message).toHaveValue("Not sent yet");
+  });
+
+  await test.step("a comment, a menu and a tooltip take the first press, and what was written stays", async () => {
+    await reopen();
+    await select(octave, document(octave), "soft edge");
+    await comment(octave, "How soft?");
+    await select(octave, document(octave), "four");
+    await keyboard.press("Escape");
+    await expect(card(octave)).toBeHidden();
+    await expect(pane(octave)).toHaveCount(1);
+    await button(octave, "Discussion menu").click();
+    await expect(page.locator(":popover-open")).toHaveCount(1);
+    await keyboard.press("Escape");
+    await expect(page.locator(":popover-open")).toHaveCount(0);
+    await expect(pane(octave)).toHaveCount(1);
+    await document(octave).getByRole("button", { name: "the price" }).hover();
+    const inFinder = button(octave, "Show in Finder");
+    await expect(inFinder).toBeVisible();
+    await octave.message.press("Escape");
+    await expect(inFinder).toBeHidden();
+    await expect(pane(octave)).toHaveCount(1);
+    await page.mouse.move(1, 1);
+    await pane(octave).getByText("Add a note").click();
+    await page.getByLabel("Optional note").fill("Only with a long tail");
+    await keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await expect(chips(octave)).toHaveText(["How soft?"]);
+    await reopen();
+    await expect(page.getByLabel("Optional note")).toHaveValue("Only with a long tail");
+    await expect.poll(() => marked(document(octave))).toEqual(["soft edge"]);
+  });
+
+  await test.step("the pane with the keyboard closes, and the file that it opened stays", async () => {
+    await showFile();
+    await article.focus();
+    await shot(octave, "escape-file-before");
+    await keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await expect(openFile).toHaveCount(1);
+    await shot(octave, "escape-file-after");
+    await octave.message.press("Escape");
+    await expect(openFile).toHaveCount(0);
+  });
+
+  await test.step("from the message, the one that was opened last closes first, and a held key closes no other", async () => {
+    await reopen();
+    await showFile();
+    await octave.message.focus();
+    await keyboard.down("Escape");
+    await expect(file).toHaveCount(0);
+    for (let held = 0; held < 3; held += 1) await keyboard.down("Escape");
+    await keyboard.up("Escape");
+    await expect(pane(octave)).toHaveCount(1);
+    await shot(octave, "escape-message-first");
+    await keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+
+    await reopen();
+    await showFile();
+    await pane(octave).getByRole("button", { name: "Close pane" }).click();
+    await reopen();
+    // What was opened last is still known after another discussion was on screen.
+    await octave.row("OES", "Passenger types").click();
+    await expect(pane(octave)).toHaveCount(0);
+    await octave.row("Octave", work.scope.title).click();
+    await expect(openFile).toHaveCount(1);
+    await octave.message.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await expect(openFile).toHaveCount(1);
+    await reopen();
+    // A click on plain text in a pane gives it the keyboard.
+    await file.locator("header").first().click({ position: { x: 4, y: 4 } });
+    await keyboard.press("Escape");
+    await expect(openFile).toHaveCount(0);
+    await expect(pane(octave)).toHaveCount(1);
+  });
+
+  await test.step("a mockup closes only the Studio, and the expanded Studio hides the pane, so Escape leaves it alone", async () => {
+    await page.evaluate(async (discussionId) => {
+      await (globalThis as unknown as Window).octave.designs.add({ revisionId: "kite", discussionId, title: "Kite", html: "<h1>Kite</h1>", source: { kind: "paste" }, place: { type: "separate" } });
+    }, work.discussionId);
+    await page.locator(".conversation").getByRole("button", { name: "Design Studio" }).first().click();
+    await paneSettled(page);
+    // The page of a mockup has the keyboard, although the findings were opened later.
+    await pane(octave).getByRole("button", { name: "Close pane" }).click();
+    await reopen();
+    await expect(async () => {
+      await page.frameLocator(".preview iframe").getByRole("heading", { name: "Kite" }).click();
+      await expect(page.locator(".preview iframe")).toBeFocused({ timeout: 200 });
+    }).toPass();
+    // A page without scripts reports the key through the main process, which the keyboard of the test driver goes past.
+    await octave.app.evaluate(({ BrowserWindow }) => {
+      const { webContents } = BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!;
+      for (const type of ["keyDown", "keyUp"] as const) webContents.sendInputEvent({ type, keyCode: "Escape" });
+    });
+    await expect(openFile).toHaveCount(0);
+    await expect(pane(octave)).toHaveCount(1);
+    await page.locator(".conversation").getByRole("button", { name: "Design Studio" }).first().click();
+    await paneSettled(page);
+    await pane(octave).getByRole("button", { name: "Close pane" }).click();
+    await reopen();
+    await button(octave, "Expand Studio").click();
+    await expect(pane(octave)).toBeHidden();
+    await page.evaluate(() => (globalThis as any).document.activeElement.blur());
+    await keyboard.press("Escape");
+    await expect(openFile).toHaveCount(0);
+    await expect(pane(octave)).toBeVisible();
+  });
+
+  await test.step("a program in the terminal keeps Escape for itself", async () => {
+    await button(octave, "Terminal").click();
+    await paneSettled(page);
+    await page.locator(".terminal-screen").click();
+    await keyboard.press("Escape");
+    await expect(openFile).toHaveCount(1);
+    await expect(pane(octave)).toHaveCount(1);
+    await octave.message.press("Escape");
+    await expect(openFile).toHaveCount(0);
+    await expect(pane(octave)).toHaveCount(1);
+  });
+
+  await test.step("findings that arrive while it is closed are there when it opens", async () => {
+    await octave.message.fill("And with a rigid one?");
+    await octave.message.press("ControlOrMeta+Enter");
+    await next("And with a rigid one?");
+    await octave.message.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    answer("A rigid edge costs two seconds.");
+    await expect(button(octave, "Stop")).toBeHidden();
+    await button(octave, "Open latest findings").last().click();
+    await expect(document(octave)).toContainText("A rigid edge costs two seconds.");
+  });
+
+  await test.step("the delivery brief and the implementation close as well, and an edit survives", async () => {
+    await button(octave, "Review delivery brief").click();
+    await button(octave, "Define delivery requirements").click();
+    const requirements = page.getByLabel("Delivery requirements and acceptance checks");
+    await requirements.fill("Use a soft edge.");
+    await requirements.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await button(octave, "Open latest findings").last().click();
+    await button(octave, "Review delivery brief").click();
+    await expect(requirements).toHaveValue("Use a soft edge.");
+    await button(octave, "Save revision").click();
+    await pane(octave).getByRole("button", { name: "Handoff…" }).click();
+    await button(octave, "Start implementation").click();
+    await expect(pane(octave)).toHaveAccessibleName("Implementation");
+    await octave.message.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await button(octave, "Brief").click();
+    await expect(pane(octave)).toHaveAccessibleName("Implementation");
+    await button(octave, "Review").click();
+    await expect(openFile).toHaveCount(1);
+    await octave.message.press("Escape");
+    await expect(openFile).toHaveCount(0);
+    await expect(pane(octave)).toHaveCount(1);
+    await button(octave, "Review").click();
+    await article.focus();
+    await keyboard.press("Escape");
+    await expect(pane(octave)).toHaveCount(0);
+    await expect(openFile).toHaveCount(1);
+    await octave.message.press("Escape");
+    await expect(openFile).toHaveCount(0);
+  });
+  await octave.quit();
 });

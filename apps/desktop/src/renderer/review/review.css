@@ -10,7 +10,6 @@
 .local-snapshot summary { cursor: pointer; margin-top: 5px; }
 .local-snapshot code { display: block; user-select: text; margin-block: 6px; }
 .review-pane { position: relative; container-type: inline-size; background: var(--paper); }
-.review-pane:focus { outline: none; }
 .review-pane .close-review { position: absolute; top: 10px; right: 9px; z-index: 1; }
 .review { --added: #e2f7ea; --removed: #ffe9ec; --marked: #e6e2ff; --code: 12.5px/20px ui-monospace, Menlo, Consolas, monospace; height: 100%; display: flex; flex-direction: column; }
 .review header { flex: none; min-height: 48px; display: flex; align-items: center; gap: 7px; padding: 10px 49px 7px 15px; }

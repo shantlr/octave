@@ -2,6 +2,7 @@
 .stage { flex: 1; min-width: 0; display: flex; position: relative; container: stage / inline-size; }
 .right-pane { flex: 0 1 auto; min-width: 0; display: flex; }
 .right-pane > aside { flex: 0 1 auto; width: var(--width); min-width: 0; }
+.right-pane > aside:focus { outline: none; }
 .message-area { flex: none; display: flex; flex-direction: column; anchor-name: --message-area; }
 
 /* The numbers are in right-pane.tsx as well. */

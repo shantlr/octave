@@ -108,7 +108,7 @@ export function Conversation({ discussion, main = discussion, onThread, project,
   };
 
   const experiment = experimentOf(implementation);
-  return <ExperimentWorkspace work={implementation} open={onPlanning} agent={agent} comments={comments} message={message} coreStopped={coreStopped} onNoteProblem={setFindingsProblem} onFile={(from, target, image) => panes.show(id, { type: "file", target, image, ...(from !== id && { from }) })}>{({ show, close, visible, reveal }) => {
+  return <ExperimentWorkspace work={implementation} open={onPlanning} agent={agent} comments={comments} message={message} coreStopped={coreStopped} onNoteProblem={setFindingsProblem} openedAt={panes.experimentOpenedAt(id)} onOpened={() => panes.experimentOpened(id)} onFile={(from, target, image) => panes.show(id, { type: "file", target, image, ...(from !== id && { from }) })}>{({ show, close, visible, reveal }) => {
   const openComment = (comment: PassageComment) => { if (!reveal(comment)) openInConversation(comment); };
   const actionRow = (end?: ReactNode) => (
     <ConversationTools discussion={discussion} control={ideas} coreStopped={coreStopped} onNewIdea={onNewIdea} onOpenIdea={onOpenIdea} end={end}>

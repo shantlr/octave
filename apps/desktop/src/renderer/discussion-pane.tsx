@@ -110,5 +110,5 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       );
       break;
   }
-  return <PaneMotion value={{ isStill: pane === initial || pane.isSwitch === true, isLeaving: pane.isLeaving === true, onGone: () => panes.gone(id) }}>{content}</PaneMotion>;
+  return <PaneMotion value={{ isStill: pane === initial || pane.isSwitch === true, isLeaving: pane.isLeaving === true, openedAt: pane.openedAt, onGone: () => panes.gone(id) }}>{content}</PaneMotion>;
 }

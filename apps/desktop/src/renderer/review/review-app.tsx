@@ -55,7 +55,7 @@ export function ReviewPane(props: PaneProps) {
 
   return (
     // It takes the focus on a click beside its controls, so its keys work from anywhere in it.
-    <RightPane ref={pane} tabIndex={-1} className="review-pane" label="Review code" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
+    <RightPane ref={pane} className="review-pane" label="Review code" resizeLabel="Resize review" initialWidth={props.initialWidth} limits={{ min: 360, max: 4096 }} onWidth={async (next) => props.onWidth(next)} onClose={props.onClose}>
       <button className="quiet close-review" aria-label="Close review" title="Close review (Esc)" onClick={props.onClose}><Icon name="close" /></button>
       <Opal waiting={!review && !isStopped} label="Loading review" />
       {review && narrow !== undefined ? (
