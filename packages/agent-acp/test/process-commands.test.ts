@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { processes, routine, sensitive } from "../src/diagnostics.ts";
-import { mayInspectProcesses } from "../src/process-commands.ts";
+import { failsInSandbox, mayInspectProcesses } from "../src/process-commands.ts";
 
 const page = "<style>.bar { position: absolute; top:0 } h1 { margin-top: 4px; font-family: system-ui }</style>\n<p>It's $5 (net)</p>";
 const inspect = [...sensitive][0]!;
@@ -55,3 +55,8 @@ test.each([
   // What cannot be read counts as well.
   "echo 'top", "cat <<EOF\ntop", "echo $((1 + 1)) top", "echo top )", "echo $(echo top", `echo top ${"$(echo ".repeat(20_000)}`,
 ])("could run one: %s", (command) => expect(mayInspectProcesses(command)).toBe(true));
+
+test("only a plain ps or top that cannot leave the sandbox needs no question inside of it", () => {
+  for (const command of ["ps aux", "/bin/ps -p 1 -o pid,ucomm", "/usr/bin/top -l 1 -n 5"]) expect(failsInSandbox(command), command).toBe(true);
+  for (const command of [...processes, ...sensitive, "ps aux | head", "ps aux > list.txt", "ps $(id)", "sudo ps aux", "/tmp/ps aux", "./ps", "lsof -i", "ps aux\ntouch a"]) expect(failsInSandbox(command), command).toBe(false);
+});

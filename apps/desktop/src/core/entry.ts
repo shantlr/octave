@@ -178,7 +178,11 @@ function answer(id: number, command: CoreQuestion) {
     return;
   }
   if (simulated && (command.type === "runner.check" || command.type === "runner.setup") && simulated.id === command.id) {
-    if (command.type === "runner.check") return send({ type: "result", id, result: { codex: false, claude: false, ...(simulated.requirements && { requirements: simulated.requirements }) } });
+    if (command.type === "runner.check") {
+      const { requirements, builds } = simulated;
+      const found = builds && builds.length > 1 ? builds.shift() : builds?.[0];
+      return send({ type: "result", id, result: found === null ? null : { codex: false, claude: false, ...(requirements && { requirements }), ...(found && { builds: found }) } });
+    }
     const steps = simulated.steps[command.agent];
     if (command.action === "close") return send({ type: "result", id, result: { state: "closed" } });
     const step = steps?.shift();
@@ -226,7 +230,7 @@ function answer(id: number, command: CoreQuestion) {
   if (command.type === "repository.place") return respond(id, () => getRunning().core.repositoryPlace(command));
   if (!isReviewRead(command) && !isImplementationRead(command) && !isCompletionCommand(command) && !isFeatureCommand(command) && command.type !== "implementation.launch" && !isCommitsCommand(command)) return respond(id, () => getRunning().core.handle(command));
   // Asks Git, and must not hold up anything else.
-  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCommitsCommand(command) ? getRunning().core.commits.handle(command) : isCompletionCommand(command) ? getRunning().core.complete(command) : isFeatureCommand(command) ? getRunning().core.mergeFeature(command) : command.type === "implementation.launch" ? getRunning().core.launch(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
+  new Promise<(FromCore & { type: "result" })["result"]>((resolve) => resolve(isCommitsCommand(command) ? getRunning().core.commits.handle(command) : isCompletionCommand(command) ? getRunning().core.complete(command) : isFeatureCommand(command) ? getRunning().core.handleFeature(command) : command.type === "implementation.launch" ? getRunning().core.launch(command) : isImplementationRead(command) ? getRunning().core.readImplementation(command) : getRunning().core.review.read(command))).then(
     (result) => send({ type: "result", id, result }),
     (error: unknown) => send({ type: "error", id, message: error instanceof Error ? error.message : "Unknown error" }),
   );

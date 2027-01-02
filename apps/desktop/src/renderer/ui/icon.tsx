@@ -2,6 +2,8 @@
 const wide = "M1.75 5Q1.75 3 3.75 3h8.5q2 0 2 2v6q0 2-2 2h-8.5q-2 0-2-2Z";
 const tall = "M3.25 3.75q0-2 2-2h5.5q2 0 2 2v8.5q0 2-2 2h-5.5q-2 0-2-2Z";
 
+const flask = "M6.25 2v4.25L2.9 11.9q-.9 1.6 1 1.6h8.2q1.9 0 1-1.6L9.75 6.25V2M5 2h6M4.6 10h6.8";
+
 /**
  * One drawing for each meaning, on a grid of 16. Things and actions are plain outlines: a wide or a tall frame, corners of 2,
  * and only a few short marks inside.
@@ -11,7 +13,9 @@ const paths = {
   discussion: "M1.75 4.5q0-2 2-2h8.5q2 0 2 2V9q0 2-2 2H8l-2.87 2.43q-.38.32-.38-.18V11h-1.5q-1.5 0-1.5-2Z",
   comment: "M2.1 13.9V8a5.9 5.9 0 1 1 5.9 5.9Z",
   implementation: "M6.59 3.31Q8 1.9 9.41 3.31l3.28 3.28Q14.1 8 12.69 9.41l-3.28 3.28Q8 14.1 6.59 12.69L3.31 9.41Q1.9 8 3.31 6.59Z",
-  experiment: "M6.25 2v4.25L2.9 11.9q-.9 1.6 1 1.6h8.2q1.9 0 1-1.6L9.75 6.25V2M5 2h6M4.6 10h6.8",
+  /** An experiment as a brief, and with a filled base once it has a session. */
+  experiment: flask,
+  experimentSession: flask,
   repository: "M1.75 4.5q0-1.75 2-1.75h8.5q2 0 2 1.75t-2 1.75h-8.5q-2 0-2-1.75ZM3 6.25v5.25q0 2 2 2h6q2 0 2-2V6.25M6.5 9.25h3",
   folder: "M1.75 5q0-2 2-2H5.5q1 0 1.6.8l.3.4q.6.8 1.6.8h3.25q2 0 2 2v4q0 2-2 2h-8.5q-2 0-2-2Z",
   file: "M3.25 3.75q0-2 2-2H8.5q.5 0 .85.35l3.05 3.05q.35.35.35.85v6.25q0 2-2 2h-5.5q-2 0-2-2ZM9 2v1.5q0 2 2 2h1.5",
@@ -78,13 +82,19 @@ const paths = {
   details: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12M8 7.3v3.4M8 5.1h.01",
 };
 
+/** What is solid in a drawing, below its outline. */
+const fills: { [name in keyof typeof paths]?: string } = {
+  experimentSession: "M5 9h6l2 4H3Z",
+};
+
 export type IconName = keyof typeof paths;
 
-/** `small` in rows, chips and beside a label as an arrow. The regular size is for buttons. The line is as thick in both. */
-export function Icon({ name, small = false }: { name: IconName; small?: boolean }) {
+/** `small` in rows, chips and beside a label as an arrow. The regular size is for buttons. The line is as thick in both. `label` is for a drawing that says something the text beside it does not. */
+export function Icon({ name, small = false, label }: { name: IconName; small?: boolean; label?: string }) {
   const size = small ? 13 : 16;
   return (
-    <svg viewBox="0 0 16 16" width={size} height={size} data-icon={name} aria-hidden>
+    <svg viewBox="0 0 16 16" width={size} height={size} data-icon={name} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}>
+      {fills[name] && <path d={fills[name]} fill="currentColor" />}
       <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth={name === "more" || name === "grip" ? 2 : 1.4} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );

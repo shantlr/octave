@@ -1,20 +1,46 @@
-import type { HistoryMatch, HistoryPage } from "@octave/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { plainLine, type HistoryMatch, type HistoryPage } from "@octave/contracts";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { wordsOf } from "../review/message-text.tsx";
-import { plainLine } from "./history-model.ts";
+import type { Work } from "./history-model.ts";
 
-/** The first message of each discussion as one line. `version` changes with the sessions that are listed. */
-export function useOpenings(projectId: string, version: string) {
+/** More than a project has on one screen, and few enough for one answer. */
+const topicsAtOnce = 500;
+
+/** What each of these was about, as one line. The goal of a brief, or else the first message. Each work is asked about once, and again after another part of it was closed. */
+export function useTopics(works: readonly Work[]) {
   const [lines, setLines] = useState<ReadonlyMap<string, string>>(new Map());
+  const asked = useRef(new Map<string, string>());
   useEffect(() => {
-    let isCurrent = true;
-    // Without them, the titles still say what each entry is.
-    window.octave.getHistoryOpenings(projectId).then((openings) => {
-      if (isCurrent) setLines(new Map(openings.map(({ discussionId, text }) => [discussionId, plainLine(wordsOf(text))])));
-    }, () => {});
-    return () => { isCurrent = false; };
-  }, [projectId, version]);
+    const missing = works.filter(({ main, closedAt }) => asked.current.get(main.id) !== closedAt);
+    for (let start = 0; start < missing.length; start += topicsAtOnce) {
+      const part = missing.slice(start, start + topicsAtOnce);
+      for (const { main, closedAt } of part) asked.current.set(main.id, closedAt);
+      window.octave.getHistoryTopics(part.map(({ main }) => main.id)).then((topics) => {
+        setLines((current) => new Map([...current, ...topics.map(({ discussionId, goal, opening }): [string, string] => [discussionId, goal ?? plainLine(wordsOf(opening ?? ""))])]));
+      }, () => {
+        // Without them, the titles still say what each entry is. The next change of the list tries again.
+        for (const { main } of part) asked.current.delete(main.id);
+      });
+    }
+  }, [works]);
   return lines;
+}
+
+/** What an implementation had to do. Only its reader shows all of it. */
+export function useScope(implementationId: string | undefined) {
+  const [scope, setScope] = useState<{ text?: string; hasFailed: boolean }>({ hasFailed: false });
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (implementationId === undefined) return;
+    let isCurrent = true;
+    setScope({ hasFailed: false });
+    window.octave.getHistoryScope(implementationId).then(
+      (text) => { if (isCurrent) setScope(text === null ? { hasFailed: true } : { text, hasFailed: false }); },
+      () => { if (isCurrent) setScope({ hasFailed: true }); },
+    );
+    return () => { isCurrent = false; };
+  }, [implementationId, tries]);
+  return { ...scope, retry: () => setTries((count) => count + 1) };
 }
 
 /** Shorter than the pause between two words, and longer than the one between two letters. */

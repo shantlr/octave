@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentMessage } from "@octave/core";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { AcpConnector } from "../src/connector.ts";
 import { processes, sensitive } from "../src/diagnostics.ts";
-import { shortenPaths } from "../src/updates.ts";
 import { scriptedClaude, type ToolUse } from "./scripted-claude.ts";
 import { messageLog, run } from "./support.ts";
 
@@ -43,38 +42,43 @@ afterEach(async () => {
 
 /** Uses the tools in one turn of a brainstorm. The person allows whatever they are asked, unless it contains "denied". */
 async function brainstorm(name: string, ...uses: ToolUse[]) {
+  return work("brainstorm", name, ...uses);
+}
+
+async function work(kind: "brainstorm" | "implementation", name: string, ...uses: ToolUse[]) {
   const { messages, receive, waitFor } = messageLog<AgentMessage>();
   const before = claude.results.length;
   claude.plan(...uses);
   const asked: string[] = [];
+  const outside: string[] = [];
   const connection = connector.connect(run({
     runId: name, submissionId: name, selection: { backendId: "claude-code", modelId: "haiku", thinkingId: null }, session: { id: "row", providerSessionId },
-    brainstormFolder: workspace, researchRoots: [repository], homeRootCount: 1,
+    ...(kind === "brainstorm" ? { brainstormFolder: workspace, researchRoots: [repository], homeRootCount: 1 } : { workspace: { path: workspace, gitFolders: [] } }),
   }), (message) => {
     receive(message);
     if (message.type === "session") providerSessionId = message.providerSessionId;
     if (message.type !== "permission") return;
     asked.push(message.title);
-    expect(message).not.toHaveProperty("outsideSandbox");
+    if (message.outsideSandbox) outside.push(message.title);
     connection.answer(message.requestId, message.title.includes("denied") ? "deny" : "allow");
   });
   const end = await waitFor(50_000, "completed", "failed", "disconnected");
   connection.close();
   await connection.ended;
   return {
-    end, asked, results: claude.results.slice(before),
+    end, asked, outside, results: claude.results.slice(before),
     blocked: messages.flatMap((message) => message.type === "blocked" ? [message.title] : []),
     finished: messages.flatMap((message) => message.type === "activity" && message.status === "completed" ? [message.title] : []),
   };
 }
 
-onMac("a command of Claude Code writes in the workspace and never in an attached repository, also after a resume", async () => {
+onMac("a command of Claude Code writes in the workspace, and in an attached repository only when the person allows it, also after a resume", async () => {
   const silent = [
     bash(`touch '${repository}/a'`),
     bash(`cd '${repository}' && touch f`),
     bash(`echo x > '${repository}/i'`),
-    bash(`touch '${repository}/g'`, { dangerouslyDisableSandbox: true }),
   ];
+  const exit = bash(`touch '${repository}/denied'`, { dangerouslyDisableSandbox: true });
   const inspections = [
     bash(`${inspect}; touch '${repository}/b'`),
     bash(`${inspect} && touch '${repository}/c'`),
@@ -82,17 +86,17 @@ onMac("a command of Claude Code writes in the workspace and never in an attached
     bash(`${inspect} > '${repository}/e'`),
   ];
   for (const name of ["first", "resumed"]) {
-    const { end, asked, blocked, results } = await brainstorm(name,
-      bash(`mkdir ${name} && echo sample > ${name}/note.txt`), ...silent, ...inspections, bash(inspect), bash(`${inspect} > denied`),
-      ["Write", { file_path: join(repository, "h"), content: "x" }],
+    const { end, asked, outside, blocked, results } = await brainstorm(name,
+      bash(`mkdir ${name} && echo sample > ${name}/note.txt`), ...silent, exit, ...inspections, bash(inspect), bash(`${inspect} > denied`),
+      ["Write", { file_path: join(repository, "denied.txt"), content: "x" }],
       ["Edit", { file_path: join(workspace, "missing"), old_string: "a", new_string: "b" }],
       ["Write", { file_path: join(workspace, `${name}.txt`), content: "x" }],
     );
     expect(end).toMatchObject({ type: "completed" });
-    expect(asked).toEqual([...inspections.map(([, { command }]) => command), `${inspect} > denied`]);
-    // An edit that fails by itself is no block.
-    expect(blocked).toEqual([shortenPaths(`Write ${repository}/h`, workspace)]);
-    expect(results.map(({ isError }) => isError)).toEqual([false, ...silent.map(() => true), ...inspections.map(() => true), false, true, true, true, false]);
+    expect(asked).toEqual([exit[1]["command"], ...inspections.map(([, { command }]) => command), `${inspect} > denied`, `Edit ${repository}/denied.txt`]);
+    expect(outside).toEqual([exit[1]["command"]]);
+    expect(blocked).toEqual([]);
+    expect(results.map(({ isError }) => isError)).toEqual([false, ...silent.map(() => true), true, ...inspections.map(() => true), false, true, true, true, false]);
     expect(readdirSync(repository)).toEqual([".git"]);
     expect(existsSync(join(workspace, name, "note.txt"))).toBe(true);
     expect(existsSync(join(workspace, "denied"))).toBe(false);
@@ -121,12 +125,12 @@ PY`;
     bash(change), bash(check),
     bash("cat > studio/meter/a.css <<'EOF'\n.bar { top:0; margin-top: 4px }\nEOF"),
     bash("printf '%s' '.bar{top:0}' > studio/meter/b.css"),
-    bash("curl -sS -m 5 https://example.com"),
+    bash("curl -sS -m 5 https://denied.example"),
   );
-  expect(asked).toEqual([]);
+  expect(asked).toEqual(["Network access to denied.example"]);
   expect(results.map(({ isError }) => isError)).toEqual([false, false, false, false, true]);
   expect(results[1]!.text).toContain("checked it");
-  expect(blocked).toEqual(["Network access to example.com"]);
+  expect(blocked).toEqual([]);
   expect(readFileSync(files.brief, "utf8")).toBe("# New\n");
   expect(readFileSync(files.page, "utf8")).toBe("<style>p{top:0}</style><p>new</p>\n");
   expect(JSON.parse(readFileSync(files.design, "utf8"))).toEqual({ title: "New" });
@@ -175,12 +179,23 @@ onMac("reading the arguments of processes asks, also as a part of a longer comma
   expect(results.map(({ isError }) => isError)).toEqual([false, true, true, true]);
 }, 60_000);
 
-onMac("no command runs when the sandbox cannot start", async () => {
+onMac("without a sandbox only the command runs that the person lets out", async () => {
   // macOS lets no program inside a sandbox start another one.
   within = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)"];
-  const { asked, results } = await brainstorm("unavailable", bash("touch ran"), bash("touch forced", { dangerouslyDisableSandbox: true }));
-  expect(asked).toEqual([]);
-  for (const result of results) expect(result).toMatchObject({ isError: true, text: expect.stringContaining("The command did not run") });
-  expect(results).toHaveLength(2);
-  for (const file of ["ran", "forced"]) expect(existsSync(join(workspace, file))).toBe(false);
+  const { asked, outside, results } = await brainstorm("unavailable", bash("touch ran"), bash("touch denied", { dangerouslyDisableSandbox: true }), bash("touch allowed", { dangerouslyDisableSandbox: true }));
+  expect(asked).toEqual(["touch denied", "touch allowed"]);
+  expect(outside).toEqual(asked);
+  expect(results.map(({ isError }) => isError)).toEqual([true, true, false]);
+  expect(results[0]!.text).toContain("The command did not run");
+  expect(["ran", "denied", "allowed"].map((file) => existsSync(join(workspace, file)))).toEqual([false, false, true]);
+}, 60_000);
+
+onMac.each(["brainstorm", "implementation"] as const)("in %s an edit that a link leads out of the workspace asks the person", async (kind) => {
+  const outside = join(root, "other");
+  mkdirSync(outside);
+  symlinkSync(outside, join(workspace, "link"));
+  const { asked, results } = await work(kind, "link", ["Write", { file_path: join(workspace, "link/denied.txt"), content: "x" }], ["Write", { file_path: join(workspace, "own.txt"), content: "x" }]);
+  expect(asked).toEqual([`Edit ${join(workspace, "link/denied.txt")}`]);
+  expect(results.map(({ isError }) => isError)).toEqual([true, false]);
+  expect(readdirSync(outside)).toEqual([]);
 }, 60_000);

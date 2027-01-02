@@ -12,6 +12,7 @@ import { Review } from "../src/review/review.ts";
 import { sampleCatalog, sampleSelection } from "../src/sample-catalog.ts";
 import { fixtureIds, scenarios } from "../src/scenarios.ts";
 import { Store } from "../src/store.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { databasePath } from "./support/database.ts";
 
 let folder: string, projects: string, workspace: string, archive: string, store: Store, archives: Archives;
@@ -132,7 +133,7 @@ test("external images load without a click, use their actual format and survive 
 test("the end of a reply saves its external images, and only real ones", async () => {
   const review = new Review(store, () => ({ status: "accepted" }), async () => { throw new Error(); }, projects);
   // A path in plain text ends at a space, which the folder of the test can contain.
-  const outside = mkdtempSync("/tmp/images-");
+  const outside = trackedFolder("/tmp", "images-");
   onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
   const path = (name: string) => join(outside, name);
   for (const name of ["shot (1).png", "plain.png", "code+span.png", "no-extension", "defined.png", "example.png", "earlier.png"]) writeFileSync(path(name), bytes);
@@ -220,4 +221,14 @@ test("external image reads never return arbitrary text or follow remote referenc
   for (const target of ["//example.org/image.png", "https://example.org/image.png", "../sample.png"]) {
     expect(await read(target)).not.toMatchObject({ type: "image" });
   }
+});
+
+test("a missing image says that it was temporary, in the folder of the system and in that of the profile, which agents had before", async () => {
+  const review = new Review(store, () => ({ status: "accepted" }), async () => { throw new Error(); }, projects);
+  const read = (path: string) => review.read({ type: "review.preview", discussionId: "d", entryId: "m", path, image: "inline" });
+  const home = "/Users/you/Library/Application Support";
+  for (const path of [join(tmpdir(), "shot.png"), "/private/tmp/shot.png", "/var/folders/ab/T/shot.png", `${home}/Octave/personal/tmp/shot.png`, `${home}/Octave Development/profiles/sample-1/tmp/shot.png`]) {
+    expect(await read(path), path).toEqual({ type: "temporary-missing" });
+  }
+  for (const path of [`${home}/Octave/personal/data/shot.png`, "/Users/you/work/octave/tmp/shot.png"]) expect(await read(path), path).not.toEqual({ type: "temporary-missing" });
 });

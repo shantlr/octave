@@ -1,5 +1,5 @@
 import { maxMessageLength, type Idea } from "@octave/contracts";
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { isSendShortcut } from "../shortcuts.ts";
 import { ensureSaved, leaveNote, useWrittenNote, writeNote } from "./written-notes.ts";
 
@@ -13,29 +13,20 @@ interface NoteEditorProps {
   label: string;
   placeholder: string;
   disabled: boolean;
-  /** Waits for the last words to be saved. */
-  onSubmit: () => void;
-  children?: (state: { text: string; status: ReactNode; submit: () => void }) => ReactNode;
+  children?: (state: { text: string; status: ReactNode }) => ReactNode;
 }
 
 /** One note that saves itself with every change. Give it the note's ID as its key. */
-export function NoteEditor({ ideaId, projectId, idea, isNew = false, label, placeholder, disabled, onSubmit, children }: NoteEditorProps) {
-  const field = useRef<HTMLTextAreaElement>(null);
+export function NoteEditor({ ideaId, projectId, idea, isNew = false, label, placeholder, disabled, children }: NoteEditorProps) {
   const written = useWrittenNote(ideaId);
   const text = written?.text ?? idea?.text ?? "";
   const state = written?.state ?? (idea ? "saved" : "new");
   const save = (value: string) => void writeNote(ideaId, projectId, value, idea !== undefined, isNew);
   useEffect(() => () => leaveNote(ideaId), [ideaId]);
 
-  const submit = async () => {
-    if (disabled || text.trim() === "") return;
-    if (await ensureSaved(ideaId) && field.current) onSubmit();
-  };
-
   return (
     <>
       <textarea
-        ref={field}
         className="note-text"
         aria-label={label}
         placeholder={placeholder}
@@ -46,12 +37,12 @@ export function NoteEditor({ ideaId, projectId, idea, isNew = false, label, plac
         onKeyDown={(event: KeyboardEvent) => {
           if (!isSendShortcut(event)) return;
           event.preventDefault();
-          if (!event.repeat) void submit();
+          // It saves itself. This only tries again when that failed.
+          if (!event.repeat && !disabled) void ensureSaved(ideaId);
         }}
       />
       {children?.({
         text,
-        submit: () => void submit(),
         status:
           state === "failed" ? (
             <span role="alert">

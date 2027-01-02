@@ -8,7 +8,7 @@ import type { Fixture } from "./vps-fixture.ts";
 // A message with a line `PLAN:[["Bash", {"command": "ls"}]]` makes the model use these tools, one after the other. `wait` in an
 // input are seconds before it does. Its reply says what it was told about each of them.
 const model = String.raw`
-import json, time
+import json, re, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 def plan_of(text):
@@ -36,12 +36,25 @@ class Model(BaseHTTPRequestHandler):
         if starts:
             text = next(part["text"] for part in items[starts[-1]]["content"] if "PLAN:" in part.get("text", ""))
             plan = plan_of(text)
-            results = [item["output"] for item in items[starts[-1]:] if item.get("type") == "function_call_output"]
-            if len(results) < len(plan):
-                item = {"type": "function_call", "id": "fc_%d_%d" % (len(starts), len(results)), "call_id": "call_%d_%d" % (len(starts), len(results)),
-                        "name": "exec_command", "arguments": json.dumps({"cmd": plan[len(results)][1]["command"]})}
+            outputs = [item["output"] if isinstance(item["output"], str) else json.dumps(item["output"]) for item in items[starts[-1]:] if item.get("type") == "function_call_output"]
+            # Codex answers before a long command has ended, and is asked again until it has.
+            results, running = [], None
+            for output in outputs:
+                if running:
+                    results[-1] += output
+                else:
+                    results.append(output)
+                running = re.search(r"Process running with session ID (\d+)", output)
+            call = {"type": "function_call", "id": "fc_%d_%d" % (len(starts), len(outputs)), "call_id": "call_%d_%d" % (len(starts), len(outputs))}
+            if running:
+                item = dict(call, name="write_stdin", arguments=json.dumps({"session_id": int(running[1]), "chars": "", "yield_time_ms": 30000}))
+            elif len(results) < len(plan):
+                # Everything that Codex knows about a command can be in there, such as a request to leave the sandbox.
+                wanted = dict(plan[len(results)][1])
+                wanted.pop("timeout", None)
+                item = dict(call, name="exec_command", arguments=json.dumps({"cmd": wanted.pop("command"), **wanted}))
             else:
-                item["content"][0]["text"] = json.dumps({"told": [[False, result if isinstance(result, str) else json.dumps(result)] for result in results]})
+                item["content"][0]["text"] = json.dumps({"told": [[False, result] for result in results]})
         usage = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2, "input_tokens_details": None, "output_tokens_details": None}
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")

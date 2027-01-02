@@ -1,35 +1,27 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:net";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { TerminalPort } from "@octave/contracts/terminal";
 import { freePort } from "../../src/main/terminal/ports.ts";
 import { readScripts } from "../../src/main/terminal/scripts.ts";
-import { createFolder, createTerminals, createWorld, isAlive, placeOf } from "./support.ts";
+import { cleanup, owner, createFolder, createTerminals, createWorld, isAlive, placeOf } from "./support.ts";
 import { until } from "./terminals-setup.ts";
 
-const servers: Server[] = [];
-const children: ChildProcess[] = [];
-afterEach(() => {
-  for (const server of servers.splice(0)) server.close();
-  for (const child of children.splice(0)) child.kill("SIGKILL");
-});
-
 const portOf = (number: number, more: Partial<TerminalPort> = {}): TerminalPort => ({ number, passes: true, variable: "PORT", mode: "default", busy: "ask", ...more });
-const serverCode = `require("http").createServer((q, s) => s.end("hello")).listen(Number(process.env.PORT || process.argv[1]), "127.0.0.1", () => console.log("LISTENING " + (process.env.PORT || process.argv[1])))`;
-const serve = `'${process.execPath}' -e '${serverCode}'`;
+const serverCode = () => `${owner.node}require("http").createServer((q, s) => s.end("hello")).listen(Number(process.env.PORT || process.argv[1]), "127.0.0.1", () => console.log("LISTENING " + (process.env.PORT || process.argv[1])))`;
+const serve = () => `'${process.execPath}' -e '${serverCode()}'`;
 const answers = (port: number) => fetch(`http://127.0.0.1:${port}`).then(() => true, () => false);
 /** A program that Octave did not start, as in another terminal. */
 async function startOutsider(port: number) {
   // With a shell in between that ends, so it is no child of this process.
-  const child = spawn("/bin/sh", ["-c", `'${process.execPath}' -e '${serverCode}' ${port} >/dev/null 2>&1 & echo $!`], { env: { PATH: process.env["PATH"] }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn("/bin/sh", ["-c", `'${process.execPath}' -e '${serverCode()}' ${port} >/dev/null 2>&1 & echo $!`], { env: { PATH: process.env["PATH"] }, stdio: ["ignore", "pipe", "inherit"] });
   let text = "";
   child.stdout.on("data", (part) => (text += part));
   await until(() => text.includes("\n"));
   await expect.poll(() => answers(port), { timeout: 20_000 }).toBe(true);
   const pid = Number(text);
-  children.push({ kill: () => isAlive(pid) && process.kill(pid, "SIGKILL") } as unknown as ChildProcess);
   return pid;
 }
 
@@ -123,12 +115,12 @@ describe("saved commands", () => {
   test("one that ends before what it started counts as running until that has ended too", async () => {
     const { resolve } = await createWorld();
     const { terminals, show, save, run, tab } = createTerminals(resolve);
-    const id = await save({ name: "Start", command: "nohup sleep 300 >/dev/null 2>&1 & echo PID=$!" });
+    const id = await save({ name: "Start", command: `nohup '${process.execPath}' -e '${owner.node}' >/dev/null 2>&1 & echo PID=$!` });
     const { tabId } = (await run("own", id)) as { tabId: string };
     const view = show(tabId);
     await until(() => view.text().includes("still runs"));
     expect(tab(tabId)?.status).toBe("running");
-    process.kill(Number(/PID=(\d+)/.exec(view.text())![1]));
+    await owner.close();
     await until(() => tab(tabId)?.status === "passed");
     expect(await terminals.running()).toEqual([]);
   });
@@ -138,7 +130,7 @@ describe("ports", () => {
   test("a free port each time, so the same server runs twice, and a restart keeps it", async () => {
     const { resolve } = await createWorld("one", "two");
     const { terminals, save, run, tab } = createTerminals(resolve);
-    const id = await save({ name: "Dev", command: serve, port: portOf(5173, { mode: "free" }) });
+    const id = await save({ name: "Dev", command: serve(), port: portOf(5173, { mode: "free" }) });
     const [one, two] = (await Promise.all([run("one", id), run("two", id)])) as { tabId: string }[];
     await until(() => tab(one!.tabId) && tab(two!.tabId));
     const ports = [tab(one!.tabId)!.port!, tab(two!.tabId)!.port!];
@@ -154,7 +146,7 @@ describe("ports", () => {
     const { resolve } = await createWorld("one", "two");
     const { save, run, show, tab } = createTerminals(resolve);
     const port = await freePort();
-    const id = await save({ name: "Dev server", command: `${serve.replaceAll("process.env.PORT", "process.env.API_PORT")} `, port: portOf(port, { variable: "API_PORT" }) });
+    const id = await save({ name: "Dev server", command: `${serve().replaceAll("process.env.PORT", "process.env.API_PORT")} `, port: portOf(port, { variable: "API_PORT" }) });
     const one = (await run("one", id)) as { tabId: string };
     // Also before it listens.
     const question = await run("two", id);
@@ -176,7 +168,7 @@ describe("ports", () => {
     const { save, run, show, tab } = createTerminals(resolve);
     const port = await freePort();
     const pid = await startOutsider(port);
-    const id = await save({ name: "Dev", command: serve, port: portOf(port) });
+    const id = await save({ name: "Dev", command: serve(), port: portOf(port) });
     const question = await run("own", id);
     expect(question).toMatchObject({ status: "port-in-use", holder: { name: "node", isOurs: false, place: `Not started by Octave · PID ${pid}` } });
     expect(await run("own", id, { type: "stop", holderId: "older" })).toMatchObject({ status: "port-in-use", problem: expect.stringContaining("Nothing was stopped") });
@@ -194,16 +186,16 @@ describe("ports", () => {
     const { save, run, tabsOf } = createTerminals(resolve);
     const port = await freePort();
     const pid = await startOutsider(port);
-    const id = await save({ name: "Dev", command: serve, port: portOf(port) });
+    const id = await save({ name: "Dev", command: serve(), port: portOf(port) });
     const question = await run("own", id);
     if (question.status !== "port-in-use") throw new Error("no question");
     expect(await run("own", id, { type: "stop", holderId: question.holder.id })).toMatchObject({ status: "started" });
     expect(isAlive(pid)).toBe(false);
 
     const own = createServer();
-    servers.push(own);
+    cleanup(() => own[Symbol.asyncDispose]());
     const ownPort = await new Promise<number>((done) => own.listen(0, "127.0.0.1", () => done((own.address() as { port: number }).port)));
-    const blocked = await save({ name: "Blocked", command: serve, port: portOf(ownPort) });
+    const blocked = await save({ name: "Blocked", command: serve(), port: portOf(ownPort) });
     const second = await run("own", blocked);
     expect(second).toMatchObject({ status: "port-in-use", holder: { place: "Part of Octave itself" } });
     if (second.status !== "port-in-use") throw new Error("no question");
@@ -216,10 +208,10 @@ describe("ports", () => {
     const { open, save, run, tab } = createTerminals(resolve);
     const port = await freePort();
     const shell = await open("own");
-    shell.type(`PORT=${port} ${serve}\n`);
+    shell.type(`PORT=${port} ${serve()}\n`);
     await expect.poll(() => answers(port), { timeout: 20_000 }).toBe(true);
     await until(() => tab(shell.tabId)?.status === "running");
-    const id = await save({ name: "Dev", command: serve, port: portOf(port) });
+    const id = await save({ name: "Dev", command: serve(), port: portOf(port) });
     const question = await run("own", id);
     expect(question).toMatchObject({ holder: { name: "node", place: "In “Discussion own” · shop", isOurs: true } });
     if (question.status !== "port-in-use") throw new Error("no question");
@@ -233,7 +225,7 @@ describe("ports", () => {
     const { save, run, show, tab } = createTerminals(resolve);
     const port = await freePort();
     await startOutsider(port);
-    const id = await save({ name: "Fixed", command: `echo "<\${PORT:-unset}>"; ${serve} ${port}`, port: portOf(port, { passes: false }) });
+    const id = await save({ name: "Fixed", command: `echo "<\${PORT:-unset}>"; ${serve()} ${port}`, port: portOf(port, { passes: false }) });
     const { tabId } = (await run("own", id)) as { tabId: string };
     await until(() => tab(tabId)?.status === "failed");
     expect(tab(tabId)!.port).toBe(port);

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { release, temporaryFolder } from "./lifetime.ts";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BackendId, StandIns } from "../../packages/agent-acp/src/index.ts";
 import { outageFile } from "../../packages/agent-acp/src/stand-in.ts";
@@ -19,19 +20,25 @@ export class StandInAgents {
   /** Agents whose next programs never say who is signed in, or work with a key. Can be changed at any time. */
   readonly silent = new Set<BackendId>();
   readonly withKey = new Set<BackendId>();
-  readonly #folder: string;
+  #folder!: Awaited<ReturnType<typeof temporaryFolder>>;
   readonly #closers: (() => Promise<void>)[] = [];
   /** Hears of each new agent, to let it play by itself. */
   onAgent: ((agent: FakeClaude | FakeCodex) => void) | undefined;
   access!: StandIns & { mode: "stand-in" };
 
-  constructor() {
-    // The path of a socket has a limit of about 100 characters, which a test folder can exceed.
-    this.#folder = realpathSync(mkdtempSync("/tmp/octave-agents-"));
+  async open() {
+    // Socket paths must stay short even when the worktree has a long name.
+    this.#folder = await temporaryFolder("sockets");
+    try {
+      return await this.#start();
+    } catch (error) {
+      await release([() => this.close()], [error]);
+      throw error;
+    }
   }
 
-  async open() {
-    const home = join(this.#folder, "home");
+  async #start() {
+    const home = join(this.#folder.root, "home");
     mkdirSync(home);
     const sockets = {
       "claude-code": await this.#listen("claude", () => this.#add(this.claudes, new FakeClaude())),
@@ -69,8 +76,7 @@ export class StandInAgents {
   }
 
   async close() {
-    await Promise.all(this.#closers.map((close) => close()));
-    rmSync(this.#folder, { recursive: true, force: true });
+    await this.#folder.finish(this.#closers.splice(0));
   }
 
   #add<Played extends FakeClaude | FakeCodex>(list: Played[], agent: Played) {
@@ -84,7 +90,7 @@ export class StandInAgents {
   }
 
   async #listen(name: string, play: () => Agent) {
-    const path = join(this.#folder, `${name}.sock`);
+    const path = join(this.#folder.root, `${name}.sock`);
     this.#closers.push(await listen(path, play));
     return path;
   }

@@ -2,6 +2,7 @@ import type { WorkspaceData } from "../workspace-state.ts";
 import { designReference, emptyBrief, renderBrief, withDesign, type Discussion } from "@octave/contracts";
 import { designsOf } from "../studio/studio-state.ts";
 import { briefWorkOf } from "./brief-state.ts";
+import { isUnchanged } from "./unchanged.ts";
 
 /** The brief as an approval would freeze it now, with the design that is approved. */
 export function currentHandoff(workspace: Pick<WorkspaceData, "designs" | "briefs" | "briefWork" | "projects" | "decisions">, discussion: Discussion) {
@@ -24,8 +25,5 @@ export function currentHandoff(workspace: Pick<WorkspaceData, "designs" | "brief
   const work = briefWorkOf(workspace.briefWork, discussion.id);
   const markdown = renderBrief({ discussion, projects: workspace.projects, decisions: workspace.decisions, brief });
   const lastRevision = work.revisions.at(-1);
-  return { ...work, designs, approved, brief, markdown, lastRevision, isApproved: lastRevision?.markdown === markdown && approved.every(page => {
-    const frozen = lastRevision.artifacts.find(ref => ref.revision === page.id);
-    return !page.studio || (frozen?.digest === page.studio.digest && frozen.title === page.title);
-  }) };
+  return { ...work, designs, approved, brief, markdown, lastRevision, isApproved: lastRevision !== undefined && isUnchanged(lastRevision, markdown, approved) };
 }

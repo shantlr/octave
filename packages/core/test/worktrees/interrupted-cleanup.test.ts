@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { git, runWorker } from "./fixture.ts";
-import { adminFolder, asideFolder, binding, fixture, worktrees, write, reopen } from "./cleanup-setup.ts";
+import { adminFolder, asideFolder, binding, fixture, removingRoot, worktrees, write, reopen } from "./cleanup-setup.ts";
 
 test("a cleanup that was killed before Git ran keeps the checkout", async () => {
   const { root, request } = fixture;
@@ -102,4 +102,39 @@ test("a file that appears in a folder set aside before a crash is kept", async (
   expect(readFileSync(late, "utf8")).toBe("late");
   rmSync(asideFolder(), { recursive: true });
   expect((await worktrees.recover(request)).state).toBe("removed");
+});
+
+test("an occupied staging destination keeps both folders until recovery", async () => {
+  const { request } = fixture;
+  const destination = join(removingRoot(), readFileSync(join(adminFolder(), "octave-token"), "utf8").trim());
+  mkdirSync(destination, { recursive: true, mode: 0o700 });
+  await expect(worktrees.cleanup(request)).rejects.toMatchObject({ code: "directory-occupied" });
+  expect((await worktrees.recoverOne(request)).state).toBe("blocked");
+  expect(readFileSync(join(binding.path, "price.txt"), "utf8")).toBe("10\n");
+  rmSync(destination, { recursive: true });
+  expect((await worktrees.recoverOne(request)).state).toBe("ready");
+});
+
+test("a staging root that cannot be created leaves the checkout ready", async () => {
+  writeFileSync(removingRoot(), "occupied");
+  await expect(worktrees.cleanup(fixture.request)).rejects.toThrow();
+  expect(readFileSync(removingRoot(), "utf8")).toBe("occupied");
+  rmSync(removingRoot());
+  expect((await worktrees.recoverOne(fixture.request)).state).toBe("ready");
+});
+
+test.each(["cleanup", "discard"])("%s leaves a replaced staging directory alone", async (operation) => {
+  const { request } = fixture;
+  worktrees.close();
+  reopen({ afterStep(step) {
+    if (step !== "checkout-set-aside") return;
+    const aside = asideFolder();
+    renameSync(aside, join(fixture.folder, "saved"));
+    mkdirSync(aside);
+    writeFileSync(join(aside, "notes"), "keep");
+  } });
+  const result = operation === "cleanup" ? worktrees.cleanup(request) : worktrees.discard(request, { mayRemove: () => true, mayDeleteBranch: () => true });
+  await expect(result).rejects.toMatchObject({ code: "cleanup-leftover" });
+  expect((await worktrees.recoverOne(request)).state).toBe("blocked");
+  expect(readFileSync(join(asideFolder(), "notes"), "utf8")).toBe("keep");
 });

@@ -120,6 +120,24 @@ test("messages and replies leave new discussions first without changing the save
   core.close();
 });
 
+test("projects keep their order across restarts, and new ones come last", () => {
+  const first = start();
+  const create = (projectId: string) => first.handle({ ...newProject, projectId, discussionId: `in-${projectId}` });
+  const order = ({ workspace }: ReturnType<typeof start>) => workspace().projects.map(({ id }) => id);
+  for (const id of ["a", "b", "c"]) create(id);
+  expect(order(first)).toEqual(["a", "b", "c"]);
+  first.handle({ type: "projects.order", projectIds: ["c", "a", "b"] });
+  // One that is unknown stays away, and those that the list misses keep their order.
+  expect(first.handle({ type: "projects.order", projectIds: ["gone", "b"] })).toEqual({ status: "accepted" });
+  expect(first.events.at(-1)).toMatchObject({ type: "projects.ordered", projectIds: ["b", "c", "a"] });
+  create("d");
+  expect(order(first)).toEqual(["b", "c", "a", "d"]);
+  first.core.close();
+  const second = start();
+  expect(order(second)).toEqual(["b", "c", "a", "d"]);
+  second.core.close();
+});
+
 test("closing keeps everything, and reopening brings the same discussion back after a restart", () => {
   const first = start();
   first.handle(newProject);

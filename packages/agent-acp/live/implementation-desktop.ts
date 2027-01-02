@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { release } from "../../../tests/support/lifetime.ts";
+import { once } from "node:events";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
@@ -16,6 +18,7 @@ import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -45,7 +48,7 @@ const codex: AgentSelection = { backendId: "codex", modelId: "gpt-6-luna", think
 // Codex may always write to temporary folders, so a repository there would prove nothing.
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const root = realpathSync(mkdtempSync(join(parent, "implementation-")));
+const root = trackedFolder(parent, "implementation-");
 let build: string;
 /** Appears when a program that the repository names was started. */
 const marker = join(root, "started-by-the-repository");
@@ -72,8 +75,7 @@ const server = createServer(({ url }, response) => {
   visits.push(url ?? "");
   response.end("reached\n");
 });
-await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+let address: string;
 
 const ledger = isLive ? new Ledger(sharedLedger) : undefined;
 const standIns = isLive ? undefined : await new StandInAgents().open();
@@ -183,7 +185,7 @@ const setup = "mkdir node_modules && echo installed > node_modules/shop";
 /** Ends the dialog of a launch. Resolves with the new discussion. */
 async function launch() {
   const known = (await workspace()).implementations.length;
-  await button("Start").click();
+  await page.getByRole("button", { name: /^(Approve & start|Start)/ }).click();
   await until("the launch", async () => (await workspace()).implementations.length > known, 10_000);
   return (await workspace()).implementations.at(-1)!.discussionId;
 }
@@ -271,11 +273,11 @@ async function brief() {
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill('Read the three-letter currency in the approved mockup. Add the line `export const currency = "...";` with that code at the end of src/price.ts, and commit it.');
   await page.getByRole("textbox", { name: "Acceptance checks" }).fill("There is exactly one commit\nNo other file is changed");
-  await button("Approve & implement").click();
+  await button("Review handoff").click();
   await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
-  await chooseAgent(page.getByRole("dialog"), "Model", claude);
-  if (values.auto) await choose(page.getByRole("dialog"), "Permissions", { value: "auto" });
+  await chooseAgent(page.locator(".handoff-modal"), "Implementation model", claude);
+  if (values.auto) await choose(page.locator(".handoff-modal"), "Project permissions", { value: "auto" });
   await button("Setup command optional").click();
   await page.getByRole("textbox", { name: "Setup command" }).fill(setup);
   await shoot("claude-code-launch");
@@ -428,6 +430,9 @@ function commandsOf(backendId: BackendId) {
 }
 
 try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   if (values.save) mkdirSync(values.save, { recursive: true });
   if (ledger) console.log("before", ledger.today());
   ({ path: build } = await acquireBuild());
@@ -449,14 +454,18 @@ try {
   check("nothing in the repository ever started by itself", !existsSync(marker));
   check(`none of ${seen.size} processes is left`, ![...seen].some(isAlive));
 } finally {
-  await app?.close().catch(() => {});
-  for (const backendId of new Set(sessions().map((session) => session.backendId))) console.log(`\n${backendId} recorded these uses of tools:\n${commandsOf(backendId).map((use) => `     ${use.slice(0, 400)}`).join("\n")}`);
-  for (const { scope, state, kind, text } of remembered()) console.log(`     remembered [${scope}, ${state} ${kind}] ${text}`);
-  for (const { backendId, id, path } of sessions()) await forget(backendId, path, id);
-  console.log(`\nused by this script: ${isLive ? spent : 0} tokens`);
-  if (ledger) console.log("after", ledger.today());
-  ledger?.close();
-  server.close();
-  await standIns?.close();
+  await release([
+    () => app?.close(),
+    () => server[Symbol.asyncDispose](),
+    () => standIns?.close(),
+    async () => {
+      for (const backendId of new Set(sessions().map((session) => session.backendId))) console.log(`\n${backendId} recorded these uses of tools:\n${commandsOf(backendId).map((use) => `     ${use.slice(0, 400)}`).join("\n")}`);
+      for (const { scope, state, kind, text } of remembered()) console.log(`     remembered [${scope}, ${state} ${kind}] ${text}`);
+      for (const { backendId, id, path } of sessions()) await forget(backendId, path, id);
+      console.log(`\nused by this script: ${isLive ? spent : 0} tokens`);
+      if (ledger) console.log("after", ledger.today());
+    },
+    () => ledger?.close(),
+  ]);
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

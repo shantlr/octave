@@ -1,5 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { release, temporaryFolder } from "../../../../tests/support/lifetime.ts";
 import { join } from "node:path";
 import type { AnyMessage, Stream } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { expect, vi } from "vitest";
@@ -17,44 +16,50 @@ import { listen, type Agent } from "./listen.ts";
  * Its home is an empty folder, so it cannot reach the settings or the account of a person.
  */
 export async function start(backendId: BackendId, agent: Agent, program = join(import.meta.dirname, "bridge.ts")) {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "octave-steer-")));
-  const socketPath = join(folder, "agent.sock");
-  const stopListening = await listen(socketPath, () => agent);
+  const temporary = await temporaryFolder("sockets");
+  const folder = temporary.root;
+  const cleanup: (() => unknown)[] = [];
+  try {
+    return await setup();
+  } catch (error) {
+    await release([dispose], [error]);
+    throw error;
+  }
 
-  const provider = providers[backendId];
-  const command = installedAdapter(provider.packageName, import.meta.url);
-  const adapter = startAdapter(
-    {
-      ...command,
-      env: {
-        ...command.env,
-        ...provider.env,
-        HOME: folder,
-        OCTAVE_STEERING_SOCKET: socketPath,
-        [backendId === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE"]: program,
+  async function dispose() {
+    await temporary.finish(cleanup);
+  }
+  async function setup() {
+    const socketPath = join(folder, "agent.sock");
+    const stopListening = await listen(socketPath, () => agent);
+
+    cleanup.push(stopListening);
+    const provider = providers[backendId];
+    const command = installedAdapter(provider.packageName, import.meta.url);
+    const adapter = startAdapter(
+      {
+        ...command,
+        env: {
+          ...command.env,
+          ...provider.env,
+          HOME: folder,
+          OCTAVE_STEERING_SOCKET: socketPath,
+          [backendId === "codex" ? "CODEX_PATH" : "CLAUDE_CODE_EXECUTABLE"]: program,
+        },
       },
-    },
-    folder,
-  );
-  const close = async (end: () => Promise<unknown>) => {
-    // There is no real agent that has to end well.
-    try {
-      process.kill(-adapter.pid!, "SIGKILL");
-    } catch {
-      // A test ended it already.
-    }
-    await end();
-    await stopListening();
-    rmSync(folder, { recursive: true, force: true });
-  };
-  return { adapter, provider, folder, close };
+      folder,
+    );
+    cleanup.unshift(() => adapter.stop());
+    const close = (end: () => Promise<unknown>) => release([end, dispose]);
+    return { adapter, provider, folder, close };
+  }
 }
 
 /** A Codex that goes on after its input has ended, until the adapter ends it. The log then has its process and `terminated`. */
 export const stuckCodex = (bridge: string, log: string) => `import { appendFileSync } from "node:fs";
 const exit = process.exit;
 process.exit = () => {};
-setInterval(() => {}, 1000);
+setTimeout(() => exit(1), 120_000);
 appendFileSync(${JSON.stringify(log)}, process.pid + "\\n");
 process.on("SIGTERM", () => { appendFileSync(${JSON.stringify(log)}, "terminated\\n"); exit(0); });
 await import(${JSON.stringify(bridge)});
@@ -68,7 +73,7 @@ export async function open<Played extends Agent>(backendId: BackendId, agent: Pl
   try {
     await client.open();
   } catch (error) {
-    await close();
+    await release([close], [error]);
     throw error;
   }
   return { client, agent, adapter, close };

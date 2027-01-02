@@ -1,3 +1,4 @@
+import { BriefRows, type BriefNavigation } from "./brief/draft-rows.tsx";
 import { ClosedRows } from "./closed-rows.tsx";
 import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -11,8 +12,7 @@ interface Props {
   rowEvents: DOMAttributes<HTMLDivElement>;
   sessionButton: SessionButton;
   actions: (discussion: Discussion) => ReactNode;
-  /** The briefs that nobody started, below the sessions. */
-  drafts: (discussion: Discussion) => ReactNode;
+  briefs: BriefNavigation;
   sessions: Discussion[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
@@ -20,7 +20,7 @@ interface Props {
   children: (selectParent: () => void, collapsed?: boolean, representsSelection?: boolean) => ReactNode;
 }
 
-export function SessionGroup({ parent, rowEvents, actions, drafts, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
+export function SessionGroup({ parent, rowEvents, actions, briefs, sessionButton, sessions, selectedId, onSelect, render, children }: Props) {
   const id = useId();
   const closed = useContext(ClosedRows);
   const replacement = closed(parent);
@@ -52,18 +52,13 @@ export function SessionGroup({ parent, rowEvents, actions, drafts, sessionButton
       </div>
       <div id={id} className="sessions" inert={!open}>
         <ul>
-          {sessions.map(session => (
-            <li className="session-row" key={session.id}>
-              {closed(session) ?? <>
-                <button className="discussion" aria-current={open && selectedId === session.id} {...sessionButton(session.id, () => onSelect(session.id))}>
-                  {render(session)}
-                </button>
-                <span className="session-rail" aria-hidden="true" />
-                {actions(session)}
-              </>}
-            </li>
-          ))}
-          {drafts(parent)}
+          <BriefRows parent={parent} sessions={sessions} {...briefs} render={(session, badge, description) => closed(session) ?? <>
+            <button className="discussion" title={description} aria-description={description} aria-current={open && selectedId === session.id} {...sessionButton(session.id, () => onSelect(session.id))}>
+              {render(session)}
+              {badge}
+            </button>
+            {actions(session)}
+          </>} />
         </ul>
       </div>
     </>

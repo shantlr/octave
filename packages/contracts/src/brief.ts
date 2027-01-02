@@ -1,4 +1,4 @@
-import { parsePlan, type Plan } from "./plan.ts";
+import { parsePlan, type BriefType, type Plan } from "./plan.ts";
 import type { AgentSelection, RunFailure, RunUsage, SelectionProblem } from "./agents.ts";
 import { maxExportLength, parseMarkup, type DesignDocument, type DesignRevision } from "./designs.ts";
 import type { CommandReader } from "./ideas.ts";
@@ -24,6 +24,7 @@ export interface BriefEvidence {
 /** A design or another product of the work. */
 export interface ArtifactReference {
   /** Frozen workspace content at brief approval. */
+  briefType?: "experiment";
   digest?: string;
   title?: string;
   id: string;
@@ -170,7 +171,21 @@ export interface BriefWork {
 
 export type BriefChange = { type: "brief.draft-changed"; draft: BriefDraft } | { type: "brief.approved"; revision: BriefRevision }
   /** `brief` is `null` when a window wrote it, because that window can be further ahead by now. */
-  | { type: "brief.changed"; update: BriefUpdate; brief: Brief | null };
+  | { type: "brief.changed"; update: BriefUpdate; brief: Brief | null }
+  /** Follows every change of a brief, for windows that do not have the brief itself. */
+  | { type: "brief.outlined"; discussionId: string; outline: BriefOutline };
+
+/** As much of the briefs of a discussion as it takes to tell how far they are. */
+export interface BriefOutline {
+  /** Of a plan. Missing for a single brief. */
+  outcomes?: { id: string; type?: BriefType; title: string; requires: string[]; /** Its approved revisions. */ revisionIds: string[] }[];
+  /** Approved ones, oldest first. */
+  revisions: { id: string; title: string }[];
+  /** Something is written in the single brief. */
+  hasText: boolean;
+  /** The last approval has the goal as it is now. */
+  hasApprovedGoal: boolean;
+}
 
 /** Why no draft can start. */
 export type DraftProblem =

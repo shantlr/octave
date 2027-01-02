@@ -1,4 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { expect } from "@playwright/test";
+import { isLeft } from "../../packages/agent-runner/src/keeper.ts";
+import { lifetime, release, stopChild, type Cleanup } from "./lifetime.ts";
+import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { copyFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -11,10 +14,11 @@ import type { AgentControl, AgentStats } from "../../apps/desktop/src/core/proto
 import type { AgentAccess, Launch, UpdateSource } from "../../apps/desktop/src/main/launch.ts";
 import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
 import { launchEnvironment, newId } from "../../tools/launch.ts";
+import { keepEvidence } from "../../tools/run-folders.ts";
 import { holdBuild } from "../../tools/test-build.ts";
-import { expectGone, isAlive, listeners, processTree, stillListening } from "./processes.ts";
+import { expectGone, isAlive, listeners, openFiles, processTree, startOf, stillListening } from "./processes.ts";
 import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
-import { testRun } from "./test-run.ts";
+import { testRun, testRunVariable } from "./test-run.ts";
 
 export const checkoutRun = runIdFor(fixtureIds.checkoutSubmission);
 export const checkoutRequest = `${checkoutRun}-permission-6`;
@@ -22,12 +26,14 @@ export const checkoutRequest = `${checkoutRun}-permission-6`;
 const startTimeout = 20_000;
 
 // A worker can outlive the run that started it, and its build must stay for as long.
-holdBuild(testRun().build);
+if (process.env[testRunVariable]) holdBuild(testRun().build);
 
 interface LaunchOptions {
   /** Octave creates its database itself, through all migrations, as at its first start on a computer. */
   createsDatabase?: boolean;
   home?: string;
+  /** Takes the place of the temporary folder of the system. */
+  temporary?: string;
   scenario?: ScenarioName;
   build?: string;
   kind?: ProfileKind;
@@ -45,6 +51,7 @@ export class Instance {
   readonly launch: Launch;
   electronVersion = "unknown";
   readonly pid: number;
+  readonly #child: import("node:child_process").ChildProcess;
   /** Set once the window exists. */
   page!: Page;
   #seenPids: number[] = [];
@@ -52,7 +59,8 @@ export class Instance {
   constructor(app: ElectronApplication, launch: Launch) {
     this.app = app;
     this.launch = launch;
-    this.pid = app.process().pid!;
+    this.#child = app.process();
+    this.pid = this.#child.pid!;
     this.pids();
   }
 
@@ -79,7 +87,7 @@ export class Instance {
     return this.#seenPids;
   }
 
-  isRunning() { return isAlive(this.pid); }
+  isRunning() { return this.#child.exitCode === null && this.#child.signalCode === null && isAlive(this.pid); }
   diagnostics() { return readDiagnostics(join(this.launch.profile.root, "logs")); }
 
   controlAgent(control: AgentControl): Promise<AgentStats> {
@@ -140,29 +148,41 @@ export class Instance {
     this.crashLocalProcess(runners[0], "execute");
   }
 
+  #uncertain = false;
+
   crashLocalProcess(pid: number, role: "execute" | "supervise") {
-    const command = execFileSync("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="], { encoding: "utf8" });
-    if (!command.includes("runner.js " + role + " " + join(this.launch.profile.root, "data", "runners") + "/")) throw Error("Unexpected runner identity");
+    const directory = join(this.launch.profile.root, "data", "runners");
+    this.#uncertain = true;
+    const suffix = role === "execute" ? ".worker" : ".lease";
+    // Require the specific journal's open SQLite lease, not a matching command line.
+    const started = startOf(pid);
+    const files = openFiles(pid);
+    const owns = readdirSync(directory).filter((name) => name.endsWith(".db")).some((name) => {
+      const file = join(directory, name);
+      if (!files.includes(file + suffix)) return false;
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        return db.prepare("SELECT supervisor, runner FROM state").get()?.[role === "execute" ? "runner" : "supervisor"] === pid;
+      } finally {
+        db.close();
+      }
+    });
+    if (!owns || !started || startOf(pid) !== started) throw Error(`Cannot confirm runner identity in ${directory}`);
     process.kill(pid, "SIGKILL");
+    this.#uncertain = false;
   }
 
   /** Ends only the main process, as a crash would. The rest must notice by itself. */
   async crash() {
     const pids = this.pids();
-    process.kill(this.pid, "SIGKILL");
+    await stopChild(this.#child);
     await expectGone(pids);
   }
 
   /** Last resort during cleanup. Touches only processes this instance started. */
-  kill() {
-    if (!this.isRunning()) return;
-    for (const pid of this.pids()) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
+  async kill() {
+    await stopChild(this.#child);
+    if (this.#uncertain) throw Error(`Uncertain runner ownership. Retained ${this.launch.profile.root}`);
   }
 }
 
@@ -204,7 +224,7 @@ export class Lab {
   async open(profileId: string, options: LaunchOptions = {}) {
     const launch = this.settings(profileId, options);
     if (!options.createsDatabase) this.#giveDatabase(launch);
-    const app = await _electron.launch({ timeout: startTimeout, executablePath: this.run.electron, args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }) } }).catch((error: unknown) => {
+    const app = await _electron.launch({ timeout: startTimeout, executablePath: this.run.electron, args: [join(options.build ?? this.run.build, "main.js")], env: { ...launchEnvironment(launch), ...(options.terminalShell && { BASH_SILENCE_DEPRECATION_WARNING: "1" }), ...(options.home && { HOME: options.home }), ...(options.temporary && { TMPDIR: options.temporary }) } }).catch((error: unknown) => {
       // Playwright has ended the process by now. The report still needs what it logged.
       const { profile, launchId, scenario } = launch;
       this.observed.push({ profileId: profile.id, launchId, scenario, isRunning: () => false, diagnostics: () => readDiagnostics(join(profile.root, "logs")) });
@@ -231,9 +251,46 @@ export class Lab {
     return writeReport(run, info, electronVersion, [...this.instances, ...this.observed]);
   }
 
-  close() {
-    for (const instance of this.instances) instance.kill();
+  readonly cleanup: Cleanup[] = [];
+  #owner?: ReturnType<typeof lifetime>;
+  owner() {
+    if (!this.#owner) {
+      this.#owner = lifetime();
+      this.cleanup.push(async () => (await this.#owner!).close());
+    }
+    return this.#owner;
+  }
+
+  async close() {
+    try {
+      await this.#stop();
+    } catch (error) {
+      // The run removes its own folder at the end, and must not take this with it.
+      keepEvidence(this.root, "a program of this test did not end in order");
+      throw error;
+    }
     rmSync(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+
+  async #stop() {
+    const directories = new Set(this.instances.map(({ launch }) => join(launch.profile.root, "data", "runners")));
+    await release([
+      ...this.instances.map((instance) => () => instance.kill()),
+      ...this.cleanup.reverse(),
+      ...Array.from(directories, (directory) => async () => {
+        if (!existsSync(directory)) return;
+        const files = readdirSync(directory).filter((name) => name.endsWith(".db")).map((name) => join(directory, name));
+        await release(files.map((file) => () => {
+          const db = new DatabaseSync(file);
+          try {
+            db.exec("PRAGMA busy_timeout=3000; UPDATE state SET closed=1");
+          } finally {
+            db.close();
+          }
+        }));
+        await expect.poll(() => files.filter((file) => existsSync(file) && !isLeft(file)), { timeout: 10000 }).toEqual([]);
+      }),
+    ]);
   }
 }
 
@@ -244,8 +301,8 @@ export const test = base.extend<{ lab: Lab }>({
       await use(lab);
       if (info.status !== info.expectedStatus) console.error(`Report: ${lab.report(info)}`);
     } finally {
-      lab.close();
+      await lab.close();
     }
   },
 });
-export { expect } from "@playwright/test";
+export { expect };

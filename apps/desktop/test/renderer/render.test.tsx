@@ -136,10 +136,10 @@ test("concurrent streams, typing and status changes", async () => {
   const switches = [];
   for (let i = 0; i < 5; i++) {
     const start = performance.now();
-    await act(async () => document.querySelectorAll<HTMLButtonElement>(".discussion")[1]!.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>(".projects .discussion")[1]!.click());
     switches.push(performance.now() - start);
     expect(document.querySelector('[data-message="b49agent"] .markdown')?.textContent).toBe("A reply! 0 1 2 3 4 5 6 7 8 9");
-    await act(async () => document.querySelectorAll<HTMLButtonElement>(".discussion")[0]!.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>(".projects .discussion")[0]!.click());
     expect(document.querySelector("textarea")?.value).toBe("0123456789");
   }
   console.log({ streams, typing, status, renderMs, latency: latency / 10, firstMs: switches[0], medianMs: switches.toSorted((a, b) => a - b)[2] });
@@ -190,8 +190,8 @@ test("concurrent streams, typing and status changes", async () => {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(document.querySelector(".composer")?.textContent).toContain("Your last change was not saved.");
-  await act(async () => document.querySelectorAll<HTMLButtonElement>(".discussion")[1]!.click());
-  await act(async () => document.querySelectorAll<HTMLButtonElement>(".discussion")[0]!.click());
+  await act(async () => document.querySelectorAll<HTMLButtonElement>(".projects .discussion")[1]!.click());
+  await act(async () => document.querySelectorAll<HTMLButtonElement>(".projects .discussion")[0]!.click());
   expect(document.querySelector("textarea")?.value).toBe("Keep this");
   // Leaving tried once more.
   expect(disk.get("a")).toBe("Keep this");

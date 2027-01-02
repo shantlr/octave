@@ -1,5 +1,5 @@
-import { claudePackages, machinePackages } from "@octave/contracts";
-import type { OldProgramReason, RunnerAgent, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
+import { buildPackages, claudePackages, machinePackages } from "@octave/contracts";
+import type { BuildGroup, OldProgramReason, RunnerAgent, RunnerBuilds, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
@@ -35,6 +35,15 @@ const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 const installTimeout = 20 * 60_000;
 /** In characters. Longer than the worker, which everything waits for. */
 const largeInput = 256_000;
+
+/** How to see that a package is there. A library has another package name on newer systems, and a compiler can be somebody's own. */
+const signs: Record<typeof buildPackages[BuildGroup][number], string> = {
+  make: "make", "g++": "g++", xvfb: "Xvfb", xauth: "xauth",
+  "libgtk-3-0": "libgtk-3.so.0", libnss3: "libnss3.so", libgbm1: "libgbm.so.1", libasound2: "libasound.so.2",
+};
+const buildSigns = Object.entries(signs).map(([name, sign]) =>
+  sign.startsWith("lib") ? `case "$libraries" in *"${sign} "*) ;; *) echo ${name} ;; esac` : `command -v ${sign} >/dev/null || echo ${name}`).join("\n");
+const groupOf = (name: RunnerPackage) => (Object.keys(buildPackages) as BuildGroup[]).find((group) => (buildPackages[group] as readonly string[]).includes(name));
 
 export interface SshOptions {
   config?: string | undefined;
@@ -162,7 +171,7 @@ export class SshCommands implements CommandRunner, AgentRunner {
   }
 
   // This check must work before Python or the worker exists.
-  async requirements(): Promise<RunnerRequirements> {
+  async #inspect(): Promise<{ requirements: RunnerRequirements; builds: RunnerBuilds }> {
     const result = await this.#ssh(`
       python3 -c 'import sqlite3' >/dev/null 2>&1 || echo python3
       git --version >/dev/null 2>&1 || echo git
@@ -175,37 +184,54 @@ export class SshCommands implements CommandRunner, AgentRunner {
       command -v bwrap >/dev/null || echo bubblewrap
       command -v socat >/dev/null || echo socat
       command -v rg >/dev/null || echo ripgrep
+      libraries=$(/sbin/ldconfig -p 2>/dev/null)
+      ${buildSigns}
+      test -r /etc/os-release && (. /etc/os-release && echo "system $PRETTY_NAME")
       if ! test -x /usr/bin/apt-get; then echo manual
       elif test "$(id -u)" = 0 || test -x /usr/bin/sudo; then echo apt
       else echo no-sudo; fi`, "");
     const lines = result.trim().split("\n");
     const installer = lines.pop();
     if (installer !== "apt" && installer !== "manual" && installer !== "no-sudo") throw Error("Invalid runner check");
-    const missing = machinePackages.filter(name => lines.includes(name));
-    if (missing.length) return { installer, missing };
-    const sandbox = claudePackages.filter(name => lines.includes(name));
-    return sandbox.length ? { installer, missing: sandbox, forClaude: true } : { installer, missing };
+    const isMissing = (name: string) => lines.includes(name);
+    const system = lines.find(line => line.startsWith("system "))?.slice(7, 107).trim();
+    const builds: RunnerBuilds = { installer, missing: { native: buildPackages.native.filter(isMissing), electron: buildPackages.electron.filter(isMissing) }, ...(system && { system }) };
+    const missing = machinePackages.filter(isMissing);
+    const sandbox = claudePackages.filter(isMissing);
+    return { builds, requirements: missing.length || !sandbox.length ? { installer, missing } : { installer, missing: sandbox, forClaude: true } };
   }
 
   async checkMachine(): Promise<RunnerProbe> {
-    const requirements = await this.requirements();
-    if (!requirements.missing.length) return this.probe();
+    const { requirements, builds } = await this.#inspect();
+    if (!requirements.missing.length) return { ...await this.probe(), builds };
     if (requirements.missing.includes("python3") || requirements.missing.includes("git")) {
       return { codex: false, claude: false, requirements };
     }
     // Existing providers remain available even without npm.
-    return { ...await this.probe(), requirements };
+    return { ...await this.probe(), requirements, builds };
   }
 
+  /** Either what every agent needs, or the groups for builds that the person has chosen. Never one because of the other. */
   async installRequirements(approved: RunnerPackage[], active = () => true) {
-    const { installer, missing } = await this.requirements();
+    const { requirements, builds } = await this.#inspect();
+    const groups = new Set(approved.map(groupOf).filter(group => group !== undefined));
+    const { installer } = requirements;
+    const missing = groups.size ? [...groups].flatMap(group => builds.missing[group]) : requirements.missing;
     // Only fixed names from the new check can enter the privileged command.
     if (!active() || installer !== "apt" || !missing.length || !missing.every(name => approved.includes(name))) return;
+    // An installation that was cut off goes on until its current step is over, and apt waits for it. What it left half done keeps
+    // apt from starting, and only dpkg can finish that. Newer systems have the same libraries under a name with t64.
     return this.#terminal(`
       set -e
       if test "$(id -u)" = 0; then admin=""; else admin=/usr/bin/sudo; fi
       $admin /usr/bin/apt-get update
-      $admin /usr/bin/apt-get install --no-install-recommends --no-remove -y ${missing.join(" ")}`);
+      packages=""
+      for name in ${missing.join(" ")}; do
+        case "$name" in lib*) /usr/bin/apt-cache show "$name" 2>/dev/null | grep -q "^Package: $name$" || name="$name"t64 ;; esac
+        packages="$packages $name"
+      done
+      install() { $admin /usr/bin/apt-get install --no-install-recommends --no-remove -y -o DPkg::Lock::Timeout=300 $packages; }
+      install || { ls /var/lib/dpkg/updates/* >/dev/null 2>&1 && $admin /usr/bin/dpkg --configure -a && install; }`);
   }
 
   probe() {

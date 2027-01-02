@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { HistoryMatch, HistoryOpening } from "@octave/contracts";
+import { emptyBrief, readDocument, type Brief, type HistoryMatch } from "@octave/contracts";
 
 /**
  * The sessions of a project, together with the discussions that their work came from and everything that came from those.
@@ -19,12 +19,20 @@ const family = `
     UNION SELECT discussion_id FROM implementations WHERE planning_discussion_id IN (SELECT id FROM origins)
   )`;
 
-export function openings(db: DatabaseSync, projectId: string) {
+/** The first message of each of these discussions. */
+export function openings(db: DatabaseSync, discussionIds: readonly string[]) {
   return db.prepare(`
-    WITH ${family}
-    SELECT e.discussion_id AS discussionId, e.text FROM family f JOIN entries e
-      ON e.position = (SELECT position FROM entries WHERE discussion_id = f.id AND role = 'user' ORDER BY position LIMIT 1)
-  `).all({ projectId }) as unknown as HistoryOpening[];
+    SELECT e.discussion_id AS discussionId, e.text FROM json_each(?) AS asked JOIN entries e
+      ON e.position = (SELECT position FROM entries WHERE discussion_id = asked.value AND role = 'user' ORDER BY position LIMIT 1)
+  `).all(JSON.stringify(discussionIds)) as unknown as { discussionId: string; text: string }[];
+}
+
+/** The text below the heading of the goal in an approved brief. The goal of a quick fix has no headings. */
+export const goalOfScope = (markdown: string) => /^## Goal[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(markdown)?.[1] ?? markdown;
+
+export function goalOfBrief(brief: Brief | undefined) {
+  const document = brief?.plan?.outcomes[0]?.document;
+  return (document !== undefined && readDocument(emptyBrief, document)?.goal) || brief?.goal;
 }
 
 /** The first message of each session that has every word. A word also stands for longer ones that begin with it, because people type while they search. */

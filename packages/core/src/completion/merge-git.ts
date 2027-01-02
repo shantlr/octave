@@ -1,3 +1,4 @@
+import { maxCommits } from "@octave/contracts";
 import { WorktreeError } from "../worktrees/errors.ts";
 import { changeGit, commitOf, git } from "../worktrees/git.ts";
 import type { MergeIntent } from "./store.ts";
@@ -22,6 +23,11 @@ export async function parentsOf(folder: string, commit: string) {
 
 export async function countCommits(folder: string, not: string, of: string) {
   return Number((await git(folder, ["rev-list", "--count", `${not}..${of}`])).output);
+}
+
+/** How many commits `readRange` lists for the same ends. */
+export async function countOwnCommits(folder: string, { start, source, target }: { start: string; source: string; target: string | null }) {
+  return Number((await git(folder, ["rev-list", "--count", `--max-count=${maxCommits}`, source, `^${start}`, ...(target === null ? [] : [`^${target}`])])).output);
 }
 
 /** Undefined when the two have no common commit. */

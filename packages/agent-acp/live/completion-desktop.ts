@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
@@ -13,6 +13,7 @@ import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -37,7 +38,7 @@ type Global = { octave: OctaveBridge };
 
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const root = realpathSync(mkdtempSync(join(parent, "completion-")));
+const root = trackedFolder(parent, "completion-");
 let build: string;
 const shop = createRepository(join(root, "shop"), { "src/price.ts": "export const price = 1;\n", "src/size.ts": "export const size = 1;\n", "README.md": "# Shop\n" });
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(shop, "config", name, value);

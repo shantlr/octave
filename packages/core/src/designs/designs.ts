@@ -101,7 +101,7 @@ export class Designs {
         if (errors.length) store.invalid.set(discussionId, errors);
         else store.invalid.delete(discussionId);
       }
-      return [{ type: "design.synced", designs: store.snapshot() }];
+      return [this.#synced(discussionId)];
     });
   }
 
@@ -126,7 +126,7 @@ export class Designs {
               // The person knows a copy that they made.
               if (this.#isNew(copy)) this.#options.accept(() => {
                 this.#designs.review(copy);
-                return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+                return [this.#synced(discussion.id)];
               });
               return { status: "accepted", revisionId: id };
             }
@@ -154,7 +154,7 @@ export class Designs {
         });
         return this.#options.accept(() => {
           for (const revision of seen) this.#designs.review(revision);
-          return seen.length > 0 ? [{ type: "design.synced", designs: this.#designs.snapshot() }] : [];
+          return [...new Set(seen.map(({ discussionId }) => discussionId))].map((id) => this.#synced(id));
         });
       }
       case "design.answer": {
@@ -162,7 +162,7 @@ export class Designs {
         if (!this.#options.store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         return this.#options.accept(() => {
           for (const question of questions) this.#designs.answer(discussionId, question);
-          return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+          return [this.#synced(discussionId)];
         });
       }
       case "design.get": {
@@ -310,7 +310,7 @@ export class Designs {
     return this.#options.accept(() => {
       designComments.save(saved);
       if (isSeen) this.#designs.review(revision!);
-      return [{ type: "design-comment.changed", comment: saved }, ...(isSeen ? [{ type: "design.synced" as const, designs: this.#designs.snapshot() }] : [])];
+      return [{ type: "design-comment.changed", comment: saved }, ...(isSeen ? [this.#synced(revision!.discussionId)] : [])];
     });
   }
 
@@ -324,11 +324,11 @@ export class Designs {
     const revision = store.find(revisionId);
     const rejected = { status: "rejected", reason: "unknown-revision" } as const;
     if (!revision) return rejected;
-    const { screens, flows, active } = designFlows(store.snapshot(), revision.discussionId);
+    const { screens, flows, active } = designFlows(store.of(revision.discussionId), revision.discussionId);
     const screen = screens.find(s => s.options.some(r => r.id === revisionId))!;
     const save = (work: () => void) => this.#options.accept(() => {
       work();
-      return [{ type: "design.synced", designs: store.snapshot() }];
+      return [this.#synced(revision.discussionId)];
     });
     if (operation === "remove") {
       const approval = active.find(a => a.revisionId === revisionId);
@@ -379,7 +379,7 @@ export class Designs {
     if (isSetAside && store.isApproved(revisionId)) return { status: "rejected", reason: "approved" };
     return this.#options.accept(() => {
       store.setAsideByPerson(revisionId, isSetAside, this.#sharing(revision.discussionId));
-      return [{ type: "design.synced", designs: store.snapshot() }];
+      return [this.#synced(revision.discussionId)];
     });
   }
 
@@ -394,14 +394,16 @@ export class Designs {
   }
 
   #variants(discussionId: string): Variant[] {
-    const { directions, revisions } = this.#designs.snapshot();
+    const { directions, revisions } = this.#designs.of(discussionId);
     const letters = new Map(directions.map(({ id, position }) => [id, directionLetter(position)]));
-    return revisions
-      .filter((revision) => revision.discussionId === discussionId)
-      .map(({ id, directionId, number, title, studio, isSetAside = false }) => {
-        const letter = letters.get(directionId)!;
-        return { id, letter, label: `${letter}${number}`, title, path: studio?.path ?? null, isSetAside, isApproved: this.#designs.isApproved(id), choice: this.#designs.personChoice(id) };
-      });
+    return revisions.map(({ id, directionId, number, title, studio, isSetAside = false }) => {
+      const letter = letters.get(directionId)!;
+      return { id, letter, label: `${letter}${number}`, title, path: studio?.path ?? null, isSetAside, isApproved: this.#designs.isApproved(id), choice: this.#designs.personChoice(id) };
+    });
+  }
+
+  #synced(discussionId: string): WorkspaceChange {
+    return { type: "design.synced", discussionId, designs: this.#designs.of(discussionId) };
   }
 
   /** What an agent has to know about the variants before it answers. Undefined while there is nothing to choose from. */
@@ -418,7 +420,7 @@ export class Designs {
       if (changes.length > 0) {
         this.#options.accept(() => {
           for (const { id, isSetAside } of changes) this.#designs.setAsideByAgent(id, isSetAside);
-          return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+          return [this.#synced(mainId)];
         });
       }
       const now = this.#variants(mainId);
@@ -434,7 +436,7 @@ export class Designs {
     if (existing) return existing.revisionId === revisionId ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
     const { discussionId } = revision;
     // Approving what is approved already would only repeat a line in the discussion.
-    const { screens, active, approvedIds } = designFlows(this.#designs.snapshot(), discussionId);
+    const { screens, active, approvedIds } = designFlows(this.#designs.of(discussionId), discussionId);
     if (approvedIds.has(revisionId)) return { status: "accepted" };
     return this.#options.accept(() => {
       const approval = { id: approvalId, discussionId, revisionId, afterRunId: this.#designs.lastRunId(discussionId), createdAt: new Date().toISOString() };
@@ -446,7 +448,7 @@ export class Designs {
       this.#designs.approve(approval);
       this.#designs.review(revision);
       this.#bringBack(revision);
-      return [{ type: "design.synced", designs: this.#designs.snapshot() }];
+      return [this.#synced(discussionId)];
     });
   }
 }

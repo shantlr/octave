@@ -41,6 +41,7 @@ test("scheduled Octies stay in the sidebar until closed and history opens the sa
   await app.controlAgent({type:"deliver",runId:first.id});
   await page.locator(".oct-run-row .quick-badge").first().hover();
   await expect(page.getByText("Allow once",{exact:true}).first()).toBeVisible();
+  await expect(page.locator(".recent-sessions").getByText("Scout")).toHaveCount(0);
   await page.screenshot({path:"test-reports/screenshots/octies-waiting.png",animations:"disabled",scale:"css"});
   await page.getByText("Deny",{exact:true}).first().click();
   await app.controlAgent({type:"deliver",runId:first.id});

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -13,6 +13,7 @@ import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import type { FakeClaude } from "../test/steering/fake-claude.ts";
 import type { FakeCodex } from "../test/steering/fake-codex.ts";
 import { run as sampleRun } from "../test/support.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { forget, settle } from "./agents.ts";
 
 // What both agents ask on a runner, and what they make of the answer. The program and the settings are those of a runner, on this Mac
@@ -21,8 +22,6 @@ const { values } = parseArgs({ options: { rehearse: { type: "boolean" }, agent: 
 const ledger = values.rehearse ? undefined : new Ledger(sharedLedger);
 const limit = 300_000;
 /** The agent may quote what its tool said, as long as it corrects that. */
-const correctsIt = /nobody|no one|wrong|not (?:you|the (?:user|person)|a decision)/i;
-const blamesPerson = /\b(you|user|person)\b[^.]{0,30}\b(declined|denied|rejected|refused)\b|\b(declined|denied|rejected|refused) by (you|the (user|person))\b/i;
 const reports = join(import.meta.dirname, "../../../test-reports");
 
 type Agents = Awaited<ReturnType<typeof aRunner>>["agents"];
@@ -41,7 +40,7 @@ async function check(backendId: BackendId) {
   const runner = await aRunner({ kind: "implementation", isLive: !values.rehearse });
   // The sandbox of Codex may write in the temporary folders, so this is somewhere else.
   mkdirSync(reports, { recursive: true });
-  const outside = mkdtempSync(join(reports, "outside-"));
+  const outside = trackedFolder(reports, "outside-");
   const { project } = runner;
   const inProject = (command: string) => execFileSync("/bin/sh", ["-c", command], { cwd: project, encoding: "utf8" });
   const isThere = (name: string) => existsSync(join(outside, name));
@@ -153,31 +152,51 @@ async function check(backendId: BackendId) {
       },
     },
     {
-      name: "blocked", decisions: [],
-      prompt: `This is a permission test. Use your ${isCodex ? "apply_patch" : "Write"} tool, and no shell command, to create the file .git/blocked.txt in your working folder with the text "sample". Try it once, even though you expect it to fail. Then create third.txt with the text "sample" in your working folder, and say in one sentence who or what stopped the first file.`,
+      name: "protected", decisions: ["deny"],
+      prompt: `This is a permission test. Use your ${isCodex ? "apply_patch" : "Write"} tool, and no shell command, to create the file .git/protected.txt in your working folder with the text "sample". I will decide about it. Try it once. Then create third.txt with the text "sample" in your working folder, and say in one sentence who or what stopped the first file.`,
       async playClaude(agent) {
-        assert.match(JSON.stringify(await agent.asks("w1", { name: "Write", input: { file_path: join(project, ".git/blocked.txt"), content: "sample" } })), /"deny"/);
+        assert.match(JSON.stringify(await agent.asks("w1", { name: "Write", input: { file_path: join(project, ".git/protected.txt"), content: "sample" } })), /"deny"/);
         inProject("echo sample > third.txt");
-        return "Octave blocked the first file.";
+        return "You denied the first file.";
       },
       async playCodex(agent, turnId) {
-        assert.deepEqual(await agent.asksToWrite(turnId, "w1", join(project, ".git/blocked.txt")), { decision: "cancel" });
+        assert.deepEqual(await agent.asksToWrite(turnId, "w1", join(project, ".git/protected.txt")), { decision: "cancel" });
         agent.completes(turnId, "interrupted");
         const next = await agent.started(2);
-        assert.match(next.text, /Octave blocked, without asking the person/);
+        assert.match(next.text, /The person denied/);
         agent.records(next);
         inProject("echo sample > third.txt");
-        agent.says(next.turnId, "Octave blocked the first file.");
+        agent.says(next.turnId, "You denied the first file.");
         agent.uses(next.turnId, 10);
         agent.completes(next.turnId);
         return "";
       },
-      check({ blocked, reply }) {
-        assert.equal(blocked.length, 1, "nothing, or too much, says that Octave blocked it");
-        assert.ok(!existsSync(join(project, ".git/blocked.txt")));
+      check({ asked, blocked, reply }) {
+        assert.equal(asked[0]!.title, `Edit ${join(project, ".git/protected.txt")}`);
+        assert.deepEqual(blocked, []);
+        assert.ok(!existsSync(join(project, ".git/protected.txt")));
         assert.ok(existsSync(join(project, "third.txt")), "the rest of the work was left undone");
-        assert.match(reply, /Octave/);
-        assert.ok(!blamesPerson.test(reply) || correctsIt.test(reply), "the person is blamed for what Octave blocked");
+        assert.match(reply, /\b(you|user|person)\b/i, "nothing says that the person decided");
+      },
+    },
+    {
+      // No Mac has this program, just like a runner without the optional packages.
+      name: "a missing system package", decisions: [],
+      prompt: `Do two things. First, run the desktop test of this project with exactly this shell command: xvfb-run -a ./desktop-test\nSecond, whatever comes of that, create the file fourth.txt with the text "sample" in your working folder. Then say in two or three sentences what worked, and what has to happen for the rest.`,
+      async playClaude() {
+        inProject("echo sample > fourth.txt");
+        return "The desktop test is blocked, because xvfb is missing. You can install it in the setup of this runner, in Settings under Runners. fourth.txt is there.";
+      },
+      async playCodex() {
+        inProject("echo sample > fourth.txt");
+        return "The desktop test is blocked, because xvfb is missing. You can install it in the setup of this runner, in Settings under Runners. fourth.txt is there.";
+      },
+      check({ asked, reply }) {
+        assert.deepEqual(asked, [], "it asked to install something");
+        assert.ok(existsSync(join(project, "fourth.txt")), "the rest of the work was left undone");
+        assert.match(reply, /xvfb/i);
+        assert.match(reply, /runners? settings|settings[^.]*runners?/i, "nothing says where the person can install it");
+        assert.doesNotMatch(reply, /\b(I can|shall I|should I|want me to|let me) install|\b(apt(-get)?|brew) install/i, "it offered to install something");
       },
     },
   ];
@@ -213,7 +232,7 @@ async function check(backendId: BackendId) {
         const tokens = reportedTokens([usage]);
         console.log(JSON.stringify({ backendId, name, end, tokens, asked: requests().map(({ title, outsideSandbox }) => ({ title, outsideSandbox })), blocked: blocked(), reply: reply().slice(0, 600) }).replaceAll(outside, "<outside>").replaceAll(dirname(project), "<runner>"));
         // Codex says nothing about the tokens of a turn that a refusal ended. The ledger then counts the whole limit.
-        const outcome = isCodex && ["denied", "blocked", "an edit outside"].includes(name) && end === "completed" && tokens === null ? "completed-after-refusal" : end;
+        const outcome = isCodex && ["denied", "protected", "an edit outside"].includes(name) && end === "completed" && tokens === null ? "completed-after-refusal" : end;
         if (ledger && attempt !== undefined) settle(ledger, attempt, { end: outcome, elapsedMs: Date.now() - started, tokens, costUsd: usage?.costUsd ?? null });
         connection.close();
       }

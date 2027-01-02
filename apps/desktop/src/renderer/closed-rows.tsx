@@ -2,6 +2,7 @@ import { Button } from "./ui/button.tsx";
 import type { Discussion } from "@octave/contracts";
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { closeSession } from "./session-close.tsx";
+import { SessionIcon } from "./session-label.tsx";
 
 interface Held {
   family: { parent: string };
@@ -121,6 +122,7 @@ export function useClosedRows(sessions: Discussion[], selectedId: string | undef
     if (closedAt === null) return null;
     const problem = held.get(id)?.problem;
     return <div className="closed-row">
+      <SessionIcon id={id} />
       <span className="title">{title}</span>
       <span role={problem ? "alert" : "status"}>{problem ? "Could not reopen" : "Closed"}</span>
       <Button data-undo={id} disabled={stopped} onClick={() => undo(id)}>Undo</Button>

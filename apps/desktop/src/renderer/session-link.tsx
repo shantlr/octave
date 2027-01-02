@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { Discussion } from "@octave/contracts";
 import { createPortal } from "react-dom";
 import { wordsOf } from "./review/message-text.tsx";
 import { useWorkspaceStore } from "./workspace.ts";
@@ -7,6 +8,15 @@ import "./session-link.css";
 // Only one link can own the preview, including during the delay crossing the gap.
 let dismissCurrent: (() => void) | undefined;
 
+/** The session in the pane beside the discussion. Its links are marked. */
+export const PreviewedSession = createContext<string | undefined>(undefined);
+
+/** Back to the link without its tooltip, which would say again what was just read. */
+export function returnToLink(link: HTMLElement) {
+  link.focus({ preventScroll: true });
+  dismissCurrent?.();
+}
+
 export function SessionLink({ id, open, children }: { id: string; open: (id: string) => void; children: ReactNode }) {
   const link = useRef<HTMLAnchorElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -14,7 +24,7 @@ export function SessionLink({ id, open, children }: { id: string; open: (id: str
   const timer = useRef<number | undefined>(undefined);
   const [visible, setVisible] = useState(false);
   const session = useWorkspaceStore(state => state.workspace?.discussions.find(item => item.id === id));
-  const implementation = useWorkspaceStore(state => visible && state.workspace?.implementations.some(item => item.discussionId === id));
+  const isPreviewed = useContext(PreviewedSession) === id;
   const [hide] = useState(() => function dismiss() {
     window.clearTimeout(timer.current);
     if (dismissCurrent === dismiss) dismissCurrent = undefined;
@@ -73,7 +83,7 @@ export function SessionLink({ id, open, children }: { id: string; open: (id: str
   }, [visible, hide]);
 
   return <>
-    <a ref={link} href={`#session-${id}`} draggable={false} aria-describedby={visible ? description : undefined}
+    <a ref={link} href={`#session-${id}`} draggable={false} data-previewed={isPreviewed || undefined} aria-describedby={visible ? description : undefined}
       onMouseEnter={() => {
         // Layout changes can fire mouseenter beneath a stationary pointer after Tab.
         if (!document.activeElement?.matches("a:focus-visible")) show(300);
@@ -96,12 +106,19 @@ export function SessionLink({ id, open, children }: { id: string; open: (id: str
       <div className="session-preview" role="tooltip" id={description} ref={tip}
         onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={leave}>
         {session ? <>
-          <span>{implementation ? "Implementation" : session.focus ? "Thread" : "Brainstorm"} session</span>
-          {session.closedAt !== null && <> <span className="closed">Closed</span></>}
+          <SessionKind session={session} />
           <b>{session.title}</b>
           <FirstPrompt id={id} />
         </> : "Session unavailable"}
       </div>, document.body)}
+  </>;
+}
+
+export function SessionKind({ session }: { session: Discussion }) {
+  const implementation = useWorkspaceStore(state => state.workspace?.implementations.some(item => item.discussionId === session.id));
+  return <>
+    <span>{implementation ? "Implementation" : session.focus ? "Thread" : "Brainstorm"} session</span>
+    {session.closedAt !== null && <> <span className="closed">Closed</span></>}
   </>;
 }
 

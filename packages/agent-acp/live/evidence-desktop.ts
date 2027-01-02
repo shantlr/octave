@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
@@ -12,6 +12,7 @@ import { createShop, implementAlone } from "../../../tests/support/implementers.
 import { StandInAgents } from "../../../tests/support/stand-ins.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { forget, settle } from "./agents.ts";
@@ -32,7 +33,7 @@ const title = "Add a currency";
 
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const root = realpathSync(mkdtempSync(join(parent, "evidence-")));
+const root = trackedFolder(parent, "evidence-");
 const shop = createShop(join(root, "shop"));
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(shop, "config", name, value);
 let build: string;

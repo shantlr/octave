@@ -14,6 +14,7 @@ import { implementationsMigration, projectToolsMigration } from "./implementatio
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
 import { memoryMigration } from "./memory/capture/migration.ts";
 import { memorySettingsMigration } from "./memory/capture/settings-migration.ts";
+import { recentSessionsMigration } from "./recent-sessions.ts";
 import { groupsMigration } from "./memory/capture/groups-migration.ts";
 import { resolvedMigration } from "./memory/capture/resolved-migration.ts";
 import { reviewMigration } from "./review/migration.ts";
@@ -495,6 +496,11 @@ export const migrations: readonly string[] = [
    ALTER TABLE permission_requests ADD COLUMN call_id TEXT;
    ALTER TABLE runs ADD COLUMN legacy_runner INTEGER;`,
   `ALTER TABLE squash_message_requests ADD COLUMN started_ms INTEGER;`,
+  recentSessionsMigration,
+  `CREATE TABLE experiment_settings (
+     only_row INTEGER PRIMARY KEY CHECK (only_row = 1),
+     pane_width INTEGER NOT NULL
+   ) STRICT;`,
   `CREATE TABLE octie_templates (id TEXT PRIMARY KEY, data TEXT NOT NULL);
    CREATE TABLE octie_assignments (
      project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -535,6 +541,15 @@ export function migrate(database: DatabaseSync, list: readonly string[] = migrat
   if (first >= 0 && current > first && current <= events &&
       database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='run_events'").get()) {
     list = [...list.slice(0, first), eventsMigration, ...list.slice(first, events), ...list.slice(events + 1)];
+  }
+
+  // Octies builds used the same versions as recent sessions and experiment settings.
+  // Keep their original order through the last Octie step, including after a restart.
+  const recent = list.indexOf(recentSessionsMigration);
+  if (recent >= 0 && current > recent && current <= recent + 4 &&
+      database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='octie_templates'").get() &&
+      !database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='experiment_settings'").get()) {
+    list = [...list.slice(0, recent), ...list.slice(recent + 2, recent + 5), ...list.slice(recent, recent + 2), ...list.slice(recent + 5)];
   }
 
   // Replacing a table that others refer to needs this off, and SQLite ignores the switch inside a transaction.

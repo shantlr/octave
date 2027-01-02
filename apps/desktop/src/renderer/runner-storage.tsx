@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isRunnerFolder, lowRunnerSpace, type OldProgram, type RunnerDisk, type RunnerStorage, type RunnerStorageAnswer } from "@octave/contracts";
 import { Button } from "./ui/button.tsx";
+import { reveal } from "./ui/fold.tsx";
 import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 
 const other = "other";
+const revealInput = (input: HTMLInputElement | null) => input ? reveal(input) : undefined;
 const nameOf = (mount: string | null) => mount ?? "System disk";
 
 /** Rounded down, so a warning never names the space at which it would not be there. */
@@ -140,6 +142,7 @@ export function RunnerStorageSetting({ id, name, saved }: { id: string; name: st
             <input type="radio" name={"disk-" + id} checked={choice === other} onChange={() => { choose(other); setStatus(""); }} />
             <span><b>Other folder…</b>
               {choice === other && <input className="disk-path" aria-label={"Folder on " + name} placeholder="/mnt/work/octave" autoFocus spellCheck={false}
+                ref={revealInput}
                 value={path} onChange={event => setPath(event.target.value)} />}
             </span>
           </label>

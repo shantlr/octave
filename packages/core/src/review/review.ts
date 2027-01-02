@@ -14,6 +14,9 @@ import { Repository } from "./repository.ts";
 import type { ReviewStore } from "./store.ts";
 import type { Turns } from "../turns/turns.ts";
 
+/** Agents worked with the `tmp` folder of the profile before they got that of the system, and older messages still name it. */
+const isTemporary = (path: string) => path.startsWith(`${tmpdir()}/`) || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\/|\/Octave(?: Development\/profiles)?\/[^/]+\/tmp\//.test(path);
+
 /** Repositories that are kept ready for the next look. */
 const maxOpen = 8;
 
@@ -126,7 +129,7 @@ export class Review {
       if (!absolute) return content;
       // Outside the project, only the content decides. Anything but an image stays unread by the window.
       content = await localImage(full);
-      if (content.type === "absent" && (full.startsWith(tmpdir() + "/") || /^\/(?:private\/)?(?:tmp|var\/tmp|var\/folders)\//.test(full))) {
+      if (content.type === "absent" && isTemporary(full)) {
         return { type: "temporary-missing" };
       }
     }
@@ -209,7 +212,7 @@ export class Review {
     if (command.type === "review.check") return this.#check(command.discussionId);
     const { discussionId, repositoryId, runId } = command;
     const scope = this.#store.implementations.findByDiscussion(discussionId)?.scope;
-    if (scope?.type === "goal" && scope.experiment?.started === false) return { status: "rejected", reason: "unknown-repository" };
+    if (scope?.experiment?.started === false) return { status: "rejected", reason: "unknown-repository" };
     const repository = this.#find(discussionId, repositoryId);
     if (!repository) return { status: "rejected", reason: "unknown-repository" };
     if (runId !== undefined) return this.#turns?.read({ discussionId, runId, ...(command.type === "review.file" && { path: command.path }) }) ?? { status: "rejected", reason: "unknown-turn" };

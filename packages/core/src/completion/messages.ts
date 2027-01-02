@@ -11,8 +11,9 @@ export function askForCommit({ files, count }: { files: readonly string[]; count
 ${list(files, count)}`;
 }
 
-export function askForResolution(commit: string) {
-  return `Merge commit ${commit} into this branch only. Resolve the conflicts preserving both changes, run the relevant checks, and commit. Do not push or switch branches.`;
+/** `source`: what to merge, such as `commit 1a2b3c`. */
+export function askForResolution(source: string) {
+  return `Merge ${source} into this branch only. Resolve the conflicts preserving both changes, run the relevant checks, and commit. Do not push or switch branches.`;
 }
 
 export function askForCheck(commonDir: string, checkout: string) {

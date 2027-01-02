@@ -46,6 +46,10 @@ Use `Button` from `./button.tsx` for every button whose click starts something t
 - Buttons that navigate, open, select or toggle stay plain `<button>`.
 - Do not draw another loading sign in a button. `BorderLight` from `./border-light.tsx` is the one light, also for `GenerationField`.
 
+# Parts that fold
+
+`Fold` from `./fold.tsx` opens and closes what belongs to a row, and grows or shrinks with it when it changes. Put margins and borders inside of it, so that nothing is left when it is closed. Call `reveal` instead of `scrollIntoView` for something new in there, because its end cannot be reached before the fold has grown.
+
 # Icons
 
 Use `Icon` from `../controls.tsx`. All drawings are in `./icon.tsx`, one for each meaning.

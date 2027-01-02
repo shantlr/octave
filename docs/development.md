@@ -74,7 +74,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, history, experiment, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, files, comments, ideas, memory, reply-sources, studio, map, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, history, experiment, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, files, comments, ideas, memory, reply-sources, studio, map, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, handoff-modal, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk
@@ -84,15 +84,40 @@ Individual commands are also available.
     node --disable-warning=ExperimentalWarning tools/check-runner-programs.ts   # what is installed on a runner and removed again, with real packages, or one part: incomplete, storage, arm64, x64
     node --disable-warning=ExperimentalWarning tools/check-old-programs.ts   # when old programs leave a runner and what keeps them, or one part: login, agents
     node --disable-warning=ExperimentalWarning tools/check-runner-tools.ts   # Node and package manager of a repository, with the real mise, or one part: installs, agents, octave, arm64, x64
+    node --disable-warning=ExperimentalWarning tools/check-machine-setup.ts   # required and optional system packages in a runner's setup, with the real apt
+    node --disable-warning=ExperimentalWarning tools/check-runner-builds.ts   # builds and desktop tests in the sandboxes of the real agents, or one part: sandbox, claude, codex
     node --disable-warning=ExperimentalWarning tools/check-runner-permissions.ts   # which commands of the real Claude Code run or ask on a Linux runner, `--show` prints its results
     pnpm baseline                                 # start time and memory of one and three instances
     pnpm measure:resize                           # frames, renders, layout and paint while each divider moves, see docs/resize-performance.md
 
-`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. Electron runs can overlap because each has its own temporary folder. Runs in one checkout, including the live tests, share the last finished build and say whether they reused it. They build again when the content of the source, a copied file, a dependency or the build script has changed, or the Node version. At the end, a run lists its slowest tests and writes the time of every test to `test-reports/<run>/times.txt`. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Runs enter in queue order, so later Electron jobs wait behind a queued full suite. All participating worktrees need the queue update for this ordering. The runner reports [queue and execution times](test-timing.md) separately. Fast and targeted Vitest checks can run at any time. When the Mac slept during a run, the run says so at its end, see [sleep during a run](test-timing.md#sleep-during-a-run). A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
+`pnpm test:e2e` also takes `--grep <title>`, `--repeat <count>` and `--headed`. Hidden runs use a copy of Electron that macOS keeps out of the Dock. On Linux the windows are always shown, because hidden ones draw almost no frames there. Start the command with `xvfb-run -a` for a virtual display. Electron runs can overlap because each has its own temporary folder. Runs in one checkout, including the live tests, share the last finished build and say whether they reused it. They build again when the content of the source, a copied file, a dependency or the build script has changed, or the Node version. At the end, a run lists its slowest tests and writes the time of every test to `test-reports/<run>/times.txt`. A full `pnpm test` or `pnpm test:integration` runs alone across worktrees. Runs enter in queue order, so later Electron jobs wait behind a queued full suite. All participating worktrees need the queue update for this ordering. The runner reports [queue and execution times](test-timing.md) separately. Fast and targeted Vitest checks can run at any time. When the Mac slept during a run, the run says so at its end, see [sleep during a run](test-timing.md#sleep-during-a-run). A failed test leaves `test-reports/<run>/…/report.json` with the instances, their latest events and the command that repeats it. It has no message text or private paths. Set `OCTAVE_SCREENSHOTS` to a folder to keep a picture of each step of the `workspace`, `review` and `terminal` scenarios.
 
-The Docker checks play the agents on this Mac, below the real adapters in the container. Two parts differ: `refusals` starts the real agents with an invented account and broken settings, and `check-runner-programs.ts` downloads the real packages, once more for x64, which Docker emulates on a Mac with Apple silicon. `check-remote-access.ts`, `check-runner-permissions.ts` and `check-runner-tools.ts` use the real Claude Code with a scripted model, and the last one also the real Codex with an invented account. The last two take the restrictions of Docker off their containers, because the sandbox of an agent cannot start inside of them. `check-runner-tools.ts` downloads its tools each time, and its part `octave` runs typecheck, lint and the fast tests of the last commit in the sandbox of an agent. None of them needs an account. The volume `octave-test-runtime` keeps Node and the adapters for later checks, about 1 GB. `docker volume rm octave-test-runtime` removes it.
+The Docker checks play the agents on this Mac, below the real adapters in the container. Two parts differ: `refusals` starts the real agents with an invented account and broken settings, and `check-runner-programs.ts` downloads the real packages, once more for x64, which Docker emulates on a Mac with Apple silicon. `check-remote-access.ts`, `check-runner-permissions.ts` and `check-runner-tools.ts` use the real Claude Code with a scripted model, and the last one also the real Codex with an invented account. The last two take the restrictions of Docker off their containers, because the sandbox of an agent cannot start inside of them. `check-runner-tools.ts` downloads its tools each time, and its part `octave` runs typecheck, lint and the fast tests of the last commit in the sandbox of an agent. `check-runner-builds.ts` does the same with the working tree of this repository. Its parts `claude` and `codex` install it with build scripts, load `node-pty`, start Electron, and run the steering tests and the `implementation` and `completion` scenarios on a virtual display. Their screenshots are in `test-reports/screenshots/runner-<agent>`. `failOnLinux` names the tests that also fail on Linux without a sandbox. None of them needs an account. The volume `octave-test-runtime` keeps Node and the adapters for later checks, about 1 GB. `docker volume rm octave-test-runtime` removes it.
 
 `tools/record-claude.ts` and `tools/record-codex.ts` test real agents on a runner in a disposable container. Both need a sign-in in the browser, so only a person can run them live: `--live --smoke`, `--live --decision` with a correction during the reply, or `--live --workflow`. Use `--rehearse` with the same option first.
+
+### Temporary files
+
+Electron keeps its temporary folder in the profile. Agents, their commands and setup commands get the one of the system, the same as in a terminal. It is whatever `TMPDIR` says when Octave starts.
+
+Each run of `pnpm test`, `pnpm test:e2e`, `pnpm baseline`, a `measure:` script or a `live` script makes a private folder in there before it starts anything else. Use `node tools/disposable.ts <script>` to give another script the same.
+
+| What | Where | Until |
+| --- | --- | --- |
+| Profiles, fixtures, worktrees, Playwright artifacts and browser profiles, and all that uses `TMPDIR` | `octave-run-<random>` in the temporary folder. On Linux in `/tmp` when the path of the temporary folder is long, as in the sandbox of an agent, because Chromium puts its socket there | The run ends |
+| The socket that Chromium makes for each Electron on macOS | `/tmp/octave-run-<random>`, because its path has to be short and Chromium does not read `TMPDIR` | The run ends |
+| Sockets of stand-in agents | `/tmp/octave-fixture-<random>` | The fixture ends, or the run |
+| Folders that an agent must not be able to write to without a question | `live-worktrees` beside the development profiles, or `node_modules` | The run ends |
+| Compiled test files of Playwright | `apps/desktop/out/test-transforms` | The checkout goes, or there are more than 128 MB |
+| Reports, times and screenshots, and the logs of `pnpm live:all` in `live-<run>` | `test-reports` | The checkout goes |
+
+A small helper process removes the private folders, also when the run was killed. It first gives the programs of the run 5.5 seconds to notice, then looks up to five times within 15 seconds whether something still uses the folders, and then ends. It removes a folder only when its device, its number and a secret in it are those of this run. Links are removed, and never what they lead to.
+
+What it cannot be sure about stays. So does the folder of a fixture that did not end in order, which is worth a look. Both have a record in `test-reports/recovery`. The next run of the checkout tries each record once more, and `pnpm test:leftovers` does that at any time and lists what is kept for a look. Delete that by hand afterwards. Nothing ever searches a temporary folder for old files, so what older versions left there is yours to delete.
+
+Use `trackedFolder` from `tools/run-folders.ts` for a folder that cannot be below `TMPDIR`. The run then removes it as well.
+
+All tests together need about 24 MB of compiled files, so the limit is rarely reached. Only the end of a run removes the oldest ones, and only when no other run of the checkout uses them. Otherwise the last of these runs does it. Playwright compiles again what is missing.
 
 For changes to agent behavior, choose the relevant real agents as described in [AGENTS.md](../AGENTS.md). `pnpm live` and the `live:` scripts use your subscription. Together they may use 50 million tokens in 24 hours, in any number of tests, at most three at the same time, and they delete their sessions afterwards. A test that cannot say all that it used counts as its whole token limit, and fails if it completed:
 
@@ -100,7 +125,8 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:desktop                                          # four short messages in a hidden Octave
     pnpm live:steering                                         # three replies, with a message in the middle of each
     pnpm live:runner                                           # both agents with the program and settings of a remote runner, on this Mac
-    pnpm live:runner-permissions                               # what both agents ask there, and what they say about a denial and about what Octave blocked, supports --rehearse
+    pnpm live:temporary                                        # which temporary folder the commands of both agents get, supports --rehearse
+    pnpm live:runner-permissions                               # what both agents ask there, and what they say about a denial, supports --rehearse
     pnpm live:all desktop memory "implementation --auto"       # several of these side by side, `--rehearse` uses nothing
     pnpm live:research                                         # both agents read a fresh sample value in chat and drafts, and Claude Code uses the web, `--only web` does that part, supports --rehearse
     pnpm live:brief <scenario>                                 # one draft of a brief, `settled --save` records it
@@ -112,6 +138,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:capture --quality                                # a choice among suggestions, and a problem until it is solved, `--rehearse` uses nothing
     pnpm live:evidence                                         # what agents know about merged and reverted work, `--rehearse` uses nothing
     pnpm live:squash                                           # both agents prepare squash messages by themselves, `--rehearse` uses nothing
+    pnpm live:conflict                                         # both agents bring main into a shared branch that conflicts with it, `--rehearse` uses nothing
     pnpm live:inventory                                        # the list of tools and skills beside both agents in both roles, `--rehearse` uses nothing
     pnpm live:living-brief                                     # when both agents write and update the brief of a discussion, `--only codex` asks one, `--rehearse` uses nothing
     pnpm live:living-brief --coordination                      # when work stays in one brief, gets one of its own or is merged again, `--rehearse` uses nothing
@@ -120,7 +147,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing
     pnpm live:outage                                           # both agents lose their provider, and are ended in the middle, `--rehearse` uses nothing
-    pnpm live:permissions                                      # what both agents may run in Brainstorm, and whom they name after a refusal, `--rehearse` uses nothing
+    pnpm live:permissions                                      # what both agents ask in Brainstorm and Implementation, and how they go on when their sandbox stopped a command, `--rehearse` uses nothing
     pnpm live:review                                           # comments on code for both agents, `--rehearse` uses nothing
     pnpm live:implementation --auto                           # switch modes while both agents work and resume in Ask
     pnpm live:implementation                                  # both agents implement something small, `--rehearse` uses nothing

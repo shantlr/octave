@@ -14,7 +14,7 @@ await withVps(async (fixture) => {
     const isOver = () => !["streaming", "waiting", "stopping"].includes(app.lastRun(id)?.status ?? "streaming");
     await app.until(isOver, "the first reply", 180);
     const requests = () => app.view().requests.filter(({ runId }) => runId === app.lastRun(id).id);
-    const asked = () => requests().filter(({ status }) => status !== "blocked");
+    const asked = requests;
     const send = (...uses: Use[]) => app.submit(id, `PLAN:${JSON.stringify(uses)}`);
     const answer = (decision: "allow" | "deny") => app.core().handle({ type: "request.answer", runId: app.lastRun(id).id, requestId: asked().at(-1)!.id, decision }).status;
     const isAsked = () => app.until(() => app.lastRun(id).status === "waiting", "a question", 60);
@@ -33,14 +33,27 @@ await withVps(async (fixture) => {
       bash("mkdir -p parts && touch parts/a.txt parts/b.txt && for file in parts/*.txt; do echo loop >> \"$file\"; done"),
       bash("sed -i s/script/changed/ sample.txt"),
     ];
-    send(...edits, bash("echo no > ~/outside.txt"), ["Bash", { command: "echo no > ~/outside.txt", dangerouslyDisableSandbox: true }], ["Write", { file_path: ".claude/settings.json", content: "no" }], ["Write", { file_path: ".claude/settings.json", content: "no" }]);
-    assert.deepEqual((await results()).map(({ isError }) => isError), [...edits.map(() => false), true, true, true, true]);
-    assert.deepEqual(asked(), []);
-    assert.deepEqual(requests().map(({ status, title }) => [status, title]), [["blocked", "Edit .claude/settings.json"]]);
+    const leaves: Use = ["Bash", { command: "echo no > ~/outside.txt", dangerouslyDisableSandbox: true }];
+    send(...edits, bash("echo no > ~/outside.txt"), leaves, ["Write", { file_path: ".claude/settings.json", content: "no" }]);
+    for (const [index, title] of [/^echo no > ~\/outside\.txt$/, /^Edit .*\/\.claude\/settings\.json$/].entries()) {
+      await app.until(() => asked().length === index + 1, String(title), 60);
+      assert.match(asked()[index]!.title, title);
+      assert.equal(asked()[index]!.outsideSandbox === true, index === 0);
+      assert.equal(answer("deny"), "accepted");
+    }
+    assert.deepEqual((await results()).map(({ isError }) => isError), [...edits.map(() => false), true, true, true]);
+    assert.deepEqual(requests().map(({ status }) => status), ["denied", "denied"]);
     assert.equal(admin("ls /home/runner/outside.txt 2>/dev/null || true"), "");
     assert.equal(admin("cat $(ls -d /home/runner/.octave-runner/session-*)/sample.txt"), "changed");
     assert.equal(admin("cat $(ls -d /home/runner/.octave-runner/session-*)/parts/*.txt | sort -u"), "loop");
-    console.log("Scripts and shell edits in the checkout ran without a question. Nothing left the sandbox, and one note says that Octave blocked the edit of a protected file.");
+    console.log("Scripts and shell edits in the checkout ran without a question. A command outside the sandbox and the edit of a protected file asked, and after a denial neither happened.");
+
+    send(["Bash", { command: "echo yes > ~/allowed.txt", dangerouslyDisableSandbox: true }]);
+    await isAsked();
+    assert.equal(answer("allow"), "accepted");
+    assert.deepEqual((await results()).map(({ isError }) => isError), [false]);
+    assert.equal(admin("cat /home/runner/allowed.txt"), "yes");
+    console.log("The person let one command out of the sandbox.");
 
     // Each of them asks, also the second edit of the same file.
     const write = (content: string): Use => ["Write", { file_path: "/home/runner/outside.txt", content }];

@@ -4,6 +4,7 @@ import {
   branchNameOf,
   defaultDelivery,
   destinationOf,
+  mergeMethodFor,
   resolveAgent,
   type AgentCatalog,
   type AgentSelection,
@@ -33,7 +34,7 @@ import { inodeOf } from "../worktrees/paths.ts";
 import { isInArguments } from "../worktrees/processes.ts";
 import { commitEdits, pendingEdits } from "./commit-edits.ts";
 import { lookAtDestination, type Block, type Destination } from "./destination.ts";
-import { combine, countCommits, findIdentity, isAncestor, isIntegrated, makeCommit, markOf, mergeBase, moveDestination, parentsOf, treeOf, type Combined } from "./merge-git.ts";
+import { combine, countCommits, countOwnCommits, findIdentity, isAncestor, isIntegrated, makeCommit, markOf, mergeBase, moveDestination, parentsOf, treeOf, type Combined } from "./merge-git.ts";
 import { nameChanges, type SquashMessages } from "./squash-messages.ts";
 import { askForCheck, askForCommit, askForResolution } from "./messages.ts";
 import { runnerUnreachable, type MergeIntent, type StoredCompletion } from "./store.ts";
@@ -89,6 +90,8 @@ export class Completions {
   readonly #work = new Set<Promise<unknown>>();
   /** By implementation, so a second click does not start a second one. */
   readonly #cleanups = new Map<string, Promise<void>>();
+  /** By implementation: how many commits there are between the two ends of the last look. */
+  readonly #counts = new Map<string, { key: string; count: number }>();
   /** What was on screen last, by implementation. */
   readonly #shown = new Map<string, { source: string; target: string; tree: string }>();
   /** Two commits always give the same result, and a window asks again and again. */
@@ -120,7 +123,7 @@ export class Completions {
   async handle(command: CompletionCommand): Promise<CompletionResults[CompletionCommand["type"]]> {
     if (command.type === "delivery.save") return this.#saveDelivery(command.repositoryId, command.delivery);
     const implementation = this.#host.implementations.find(command.discussionId);
-    if (implementation?.scope.type === "goal" && implementation.scope.experiment?.started === false) return { status: "rejected", reason: "unknown-implementation" };
+    if (implementation?.scope.experiment?.started === false) return { status: "rejected", reason: "unknown-implementation" };
     if (command.type === "completion.files" || command.type === "completion.file") return this.#readChanges(implementation, command);
     if (!implementation) return { status: "rejected", reason: "unknown-implementation" };
     switch (command.type) {
@@ -200,7 +203,9 @@ export class Completions {
     return "found" in branches && branches.found.some((branch) => branch.ref === ref && branch.canReceive);
   }
 
-  #plannedTarget({ planningDiscussionId, scope }: StoredImplementation) {
+  /** Undefined when the person can choose. */
+  #plannedTarget({ planningDiscussionId, scope, targetRef }: StoredImplementation) {
+    if (scope.type === "goal" && scope.conflict) return targetRef!;
     if (!planningDiscussionId || scope.type !== "brief") return undefined;
     const plan = this.#host.store.briefs.find(planningDiscussionId)?.plan;
     return plan && destinationOf(plan, this.#host.store.features.find(planningDiscussionId));
@@ -244,7 +249,7 @@ export class Completions {
     const targetRef = planned ?? implementation.targetRef ?? baseRef;
     const targetName = branchNameOf(targetRef);
     const delivery = store.completions.delivery(repositoryId);
-    const { method } = delivery ?? defaultDelivery;
+    const method = mergeMethodFor(implementation.scope, delivery);
     const path = "remote" in inspection ? commonDir : inspection.binding.path;
     const own = "remote" in inspection ? await this.#host.implementations.ownBranches(implementation.repositoryPath) : store.implementations.branchRefs(inspection.binding.repository.id);
     if (!own) throw new WorktreeError("records-unreadable", "Octave cannot confirm which branches belong to implementations.");
@@ -258,6 +263,7 @@ export class Completions {
       branches: planned ? branches.filter(ref => ref === planned) : branches,
       delivery,
       method,
+      commits: head === null || !isReachable ? null : await this.#countOwn(id, commonDir, { start: implementation.base, source: head, target: target ?? null }),
       result: null,
       blocked: null,
       token: null,
@@ -328,6 +334,16 @@ export class Completions {
     }
     if (!preview.blocked && outcome && destination) preview.token = tokenOf([id, path, inodeOf(path), binding.branch, targetRef, outcome, destination]);
     return { preview, outcome, destination };
+  }
+
+  /** The look repeats itself, and two commits always have the same ones between them. */
+  async #countOwn(id: string, commonDir: string, ends: { start: string; source: string; target: string | null }) {
+    const key = JSON.stringify(ends);
+    const known = this.#counts.get(id);
+    if (known?.key === key) return known.count;
+    const count = await countOwnCommits(commonDir, ends).catch(() => null);
+    if (count !== null) this.#counts.set(id, { key, count });
+    return count;
   }
 
   async #examineCheckout({ path }: WorktreeBinding, preview: MergePreview, block: (found: Block) => void) {
@@ -725,7 +741,7 @@ export class Completions {
       if (blocked?.code !== "conflicts" || !target.commit) return notApplicable;
       if (preview.conflict?.version !== version) return { status: "rejected", reason: "stale" };
       if ("remote" in inspection && !(await inspection.remote.sendTarget(inspection.head, target.commit))) return { status: "rejected", reason: "stale" };
-      text = askForResolution(target.commit);
+      text = askForResolution(`commit ${target.commit}`);
     }
     this.#requireOpen();
     const discussion = store.findDiscussion(discussionId)!;

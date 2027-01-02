@@ -145,3 +145,82 @@ test("a pane below follows the pointer and the keys up and down", async () => {
   await press("ArrowLeft");
   expect(save.mock.calls).toEqual([[270], [286], [270]]);
 });
+
+/** The styles of this pane show `chosen`, or 360 pixels without one, as far as the room allows. */
+async function showFitted(chosen: number | null, room: number) {
+  const size = { room };
+  const save = vi.fn(async () => {});
+  const clear = vi.fn(async () => {});
+  let notify = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  function Owner() {
+    const width = useRef(chosen);
+    const pane = useRef<HTMLDivElement>(null);
+    return (
+      <div ref={pane} className="pane" style={{ width: width.current ?? undefined }}>
+        <ResizeHandle label="Resize" width={width} pane={pane} limits={{ min: 280, max: 4096 }} side="right" room={() => size.room} clear={clear} save={save} />
+      </div>
+    );
+  }
+  await act(async () => root.render(<Owner />));
+  const pane = host.querySelector<HTMLElement>(".pane")!;
+  const handle = host.querySelector<HTMLElement>("[role=separator]")!;
+  const onScreen = () => Math.max(280, Math.min(size.room, parseFloat(pane.style.width) || 360));
+  pane.getBoundingClientRect = () => new DOMRect(1000 - onScreen(), 0, onScreen(), 500);
+  handle.getBoundingClientRect = () => new DOMRect(1000 - onScreen(), 0, 1, 500);
+  const look = () => act(async () => notify());
+  await look();
+  const pointer = (type: string, clientX: number) => act(async () => void handle.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX }), { pointerId: 1 })));
+  return {
+    save, clear, pointer, onScreen,
+    chosen: () => pane.style.width,
+    told: () => ["aria-valuenow", "aria-valuemax"].map((name) => Number(handle.getAttribute(name))),
+    press: (key: string) => act(async () => void handle.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))),
+    doubleClick: () => act(async () => void handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))),
+    fit: (next: number) => { size.room = next; return look(); },
+  };
+}
+
+test("a width that does not fit right now stays chosen until someone chooses another", async () => {
+  const { save, pointer, press, chosen, told, fit } = await showFitted(700, 900);
+  expect(told()).toEqual([700, 900]);
+  await fit(400);
+  expect(told()).toEqual([400, 400]);
+  // A click and a move against the edge of the room change nothing on screen.
+  await pointer("pointerdown", 600);
+  await pointer("pointermove", 500);
+  await pointer("lostpointercapture", 500);
+  for (const key of ["ArrowLeft", "End"]) await press(key);
+  expect(chosen()).toBe("700px");
+  expect(new Set(save.mock.calls.flat())).toEqual(new Set([700]));
+  await press("ArrowRight");
+  expect(chosen()).toBe("384px");
+  expect(save).toHaveBeenLastCalledWith(384);
+});
+
+test("without a chosen width, the styles decide until the first change, and again after Enter or a double-click", async () => {
+  const { save, clear, pointer, press, doubleClick, chosen, told, fit } = await showFitted(null, 900);
+  expect(told()).toEqual([360, 900]);
+  await pointer("pointerdown", 640);
+  await pointer("lostpointercapture", 640);
+  expect(save).not.toHaveBeenCalled();
+  for (const reset of [() => press("Enter"), doubleClick]) {
+    await pointer("pointerdown", 640);
+    await pointer("pointermove", 540);
+    await pointer("lostpointercapture", 540);
+    expect(chosen()).toBe("460px");
+    expect(save).toHaveBeenLastCalledWith(460);
+    clear.mockClear();
+    await reset();
+    expect(chosen()).toBe("");
+    expect(clear).toHaveBeenCalledOnce();
+  }
+  await fit(320);
+  expect(told()).toEqual([320, 320]);
+  await press("Home");
+  expect(chosen()).toBe("280px");
+});

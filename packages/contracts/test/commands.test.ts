@@ -5,7 +5,10 @@ test("runner installation accepts only named prerequisites and keeps terminal in
   const request = { type: "runner.setup", id: "host", session: "setup", agent: "system", action: "install" };
   const install = { ...request, packages: ["python3", "git", "npm"] };
   expect(parseCommand(install)).toEqual(install);
-  for (const invalid of [request, { ...install, packages: ["other"] }, { ...install, input: "yes" },
+  const builds = { ...request, packages: ["make", "g++", "xvfb"] };
+  expect(parseCommand(builds)).toEqual(builds);
+  // Nobody approves the optional packages together with the required ones.
+  for (const invalid of [request, { ...install, packages: ["git", "make"] }, { ...install, packages: ["other"] }, { ...install, input: "yes" },
     { ...install, agent: "codex" }, { ...request, action: "login" }]) {
     expect(() => parseCommand(invalid)).toThrow(InvalidCommandError);
   }
@@ -83,10 +86,13 @@ test.each<[{ type: string; [field: string]: unknown }, ...object[]]>([
   [{ type: "usage.get", runId: "r" }, { runId: undefined }, { scope: "everything" }],
   [{ type: "inventory.get", discussionId: "d", backendId: "codex" }, { backendId: undefined }],
   [{ type: "sidebar.order", projectId: "p", discussionIds: ["b", "a"] }, { discussionIds: ["a", ""] }],
+  [{ type: "projects.order", projectIds: ["b", "a"] }, { projectIds: ["a", ""] }, { projectIds: "a" }],
   [{ type: "sidebar.resize", width: 200 }, { width: 199 }, { width: 250.5 }],
   [{ type: "commit-details.resize", width: 242 }, { width: 241 }, { width: 1201 }, { width: 300.5 }],
   [{ type: "file-pane.resize", part: "pane", width: 280 }, { width: 279 }, { part: "other" }],
   [{ type: "file-pane.resize", part: "tree", width: 480 }, { width: 481 }],
+  [{ type: "experiment-pane.resize", width: 280 }, { width: 279 }, { width: 4097 }, { width: 300.5 }, { width: "300" }],
+  [{ type: "experiment-pane.resize", width: null }, { width: undefined }],
   [{ type: "review.locate", discussionId: "d", path: "src/a.ts" }, { path: "" }],
   [{ type: "review.folder", discussionId: "d", path: "src" }, { path: "a\0b" }],
   [{ type: "idea.save", ideaId: "i", projectId: "p", text: "", source: { discussionId: "d", entryId: null, quote: "", start: null } },

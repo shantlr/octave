@@ -5,15 +5,15 @@ import type { Store } from "../store.ts";
 export function planningContext(store: Store, id: string, notCarriedOver?: ReturnType<typeof leftBehind>) {
   const saved = store.briefs.find(id);
   const runs = store.implementations.snapshot();
-  const revisions = store.briefs.snapshot().revisions.filter(r => r.discussionId === id);
+  const revisions = store.briefs.revisions(id);
   const history = revisions.map(r => ({
     outcome: outcomeId(r) ?? saved?.plan?.outcomes.find(node => saved.plan?.history?.[node.id]?.originalRevision === r.id)?.id ?? "ready-" + r.number, title: r.title, revision: r.number,
     implementations: runs.filter(i => i.scope.type === "brief" && i.scope.revisionId === r.id).map(i => ({
       status: i.isDropped ? "dropped" : i.completion?.status ?? i.status, target: i.targetRef, agent: i.agent.backendId,
     })),
   }));
-  const designs = store.designs.snapshot();
-  const mockups = designs.revisions.filter(d => d.discussionId === id).map(d => ({
+  const designs = store.designs.of(id);
+  const mockups = designs.revisions.map(d => ({
     id: d.directionId, title: d.title, approved: designs.approvals.some(a => a.revisionId === d.id && !a.ended),
   }));
   return JSON.stringify({
@@ -52,13 +52,13 @@ export function preparePlan(store: Store, id: string, plan: Plan, byPerson = fal
     delete plan.destination;
     if (old?.destination && old.branch === plan.branch) plan.destination = old.destination;
   }
-  const directions = new Set(store.designs.snapshot().directions.filter(d => d.discussionId === id).map(d => d.id));
+  const directions = new Set(store.designs.directions(id).map(d => d.id));
   for (const node of plan.outcomes) {
     const unknown = node.mockups.filter(link => !directions.has(link));
     if (unknown.length) return `Brief "${node.title}" links mockups that this discussion does not have: ${unknown.join(", ")}. Use the IDs under mockups.`;
     if (!readDocument(emptyBrief, node.document)) return `The document of brief "${node.title}" has a section that is too long. Shorten it.`;
   }
-  const revisions = store.briefs.snapshot().revisions.filter(r => r.discussionId === id);
+  const revisions = store.briefs.revisions(id);
   const runs = store.implementations.snapshot().filter(i => i.planningDiscussionId === id && !i.isDropped);
   const history: NonNullable<Plan["history"]> = Object.create(null);
   for (const node of plan.outcomes) {
@@ -102,7 +102,7 @@ export function planningTool(store: Store, id: string, save: (plan: Plan, versio
   return {
     name: "coordinate_briefs", title: "Coordinate briefs",
     description: "Read with no arguments. A null plan means you can create one now. An empty original means no draft exists yet. Create the first draft yourself in brief/brief.md, or submit version and plan here to create it. " + splittingRule + " Replace the whole plan with stable IDs and current version. Include the original brief too. To merge briefs that were not launched, submit the plan once with one brief in their place and leave the others out. Carry over their content, open questions and mockup links. If the result has notCarriedOver, it lists open questions and mockups of removed briefs that no brief has now. Add them in another update unless the person settled or dropped them. A brief is launched when history lists an implementation for it that is not dropped. For a launched brief use its exact outcome ID from history and keep the original destination. Update dependencies and affected drafts whenever they change. Use brief.md headings for each document. Link Studio direction IDs under mockups. Preserve user links. Leave launched outcomes unchanged. " + branchRule + " Never starts work.",
-    inputSchema: { type: "object", properties: { version: { type: "integer" }, plan: { type: "object", properties: { branch: { type: "string" }, outcomes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, document: { type: "string" }, requires: { type: "array", items: { type: "string" } }, mockups: { type: "array", items: { type: "string" } } }, required: ["id","title","document","requires","mockups"], additionalProperties: false } } }, required: ["branch","outcomes"], additionalProperties: false } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { version: { type: "integer" }, plan: { type: "object", properties: { branch: { type: "string" }, outcomes: { type: "array", items: { type: "object", properties: { type: { type: "string", enum: ["implementation", "experiment"] }, id: { type: "string" }, title: { type: "string" }, document: { type: "string" }, requires: { type: "array", items: { type: "string" } }, mockups: { type: "array", items: { type: "string" } } }, required: ["id","title","document","requires","mockups"], additionalProperties: false } } }, required: ["branch","outcomes"], additionalProperties: false } }, additionalProperties: false },
     onOffered() {},
     call(input) {
       try {

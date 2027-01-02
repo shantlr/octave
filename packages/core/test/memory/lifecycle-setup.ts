@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { AgentConnector, AgentMessage, AgentRun } from "../../src/agent.ts";
 import { Core } from "../../src/core.ts";
 import { sampleCatalog, sampleSelection } from "../../src/sample-catalog.ts";
+import type { WatchFolder } from "../../src/memory/lifecycle/branch-monitor.ts";
 import type { SampleKnowledge } from "../../src/memory/capture/store.ts";
 import type { SteerableConnection, SteerableMessage } from "../../src/steering.ts";
 import { createRepository, git, write } from "../support/repository.ts";
@@ -58,11 +59,11 @@ const scenario = { projects: [project("shop"), project("depot"), project("garden
 
 export const until = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 20_000, interval: 20 });
 
-export function start({ knowledge }: { knowledge?: SampleKnowledge[] } = {}) {
+export function start({ knowledge, watchBranches }: { knowledge?: SampleKnowledge[]; watchBranches?: WatchFolder } = {}) {
   const agent = new Agent();
   const events: WorkspaceEvent[] = [];
   const records: string[] = [];
-  const core = Core.start({ databasePath: databasePath(folder), implementationFolder: join(folder, "implementations"), scenario: { ...scenario, ...(knowledge && { knowledge }) }, agent, record: (name, details) => records.push(`${name}:${details?.reason ?? ""}`), onEvent: (event) => events.push(event) });
+  const core = Core.start({ databasePath: databasePath(folder), implementationFolder: join(folder, "implementations"), scenario: { ...scenario, ...(knowledge && { knowledge }) }, agent, ...(watchBranches && { watchBranches }), record: (name, details) => records.push(`${name}:${details?.reason ?? ""}`), onEvent: (event) => events.push(event) });
   cores.push(core);
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });

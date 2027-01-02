@@ -83,7 +83,7 @@ export class DroppedImplementations {
     return (
       store.implementations.all().some((other) => other.id !== id && (other.baseRef === ref || other.targetRef === ref) && !isOver(other)) ||
       [...store.features.snapshot(), ...store.features.unfinished()].some((feature) => feature.ref === ref) ||
-      Object.values(store.briefs.briefs()).some(({ plan }) => plan && `refs/heads/${plan.branch}` === ref)
+      store.briefs.plannedBranches().some(({ branch }) => `refs/heads/${branch}` === ref)
     );
   }
 

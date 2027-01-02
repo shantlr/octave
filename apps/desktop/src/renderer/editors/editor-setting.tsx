@@ -8,7 +8,13 @@ import "./editors.css";
 export function EditorSetting() {
   const settings = useEditors((state) => state.settings);
   const [error, setError] = useState("");
-  useEffect(() => void lookForEditors(), []);
+  // Somebody who sees that an editor is missing installs it in another app, and then comes back to this page.
+  useEffect(() => {
+    const look = () => void lookForEditors();
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
   if (!settings) return null;
 
   const { current, installed } = settings;

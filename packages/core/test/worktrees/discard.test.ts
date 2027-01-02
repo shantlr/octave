@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, sy
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { DiscardChecks } from "../../src/worktrees/index.ts";
-import { adminFolder, asideFolder, binding, fixture, reopen, worktrees, write } from "./cleanup-setup.ts";
+import { adminFolder, asideFolder, binding, fixture, removingRoot, reopen, worktrees, write } from "./cleanup-setup.ts";
 import { commitAll, git, makeDirty, recoverAll, runWorker, stateOf } from "./fixture.ts";
 
 const always: DiscardChecks = { mayRemove: () => true, mayDeleteBranch: () => true };
@@ -13,7 +13,7 @@ const hasBranch = () => git(fixture.repository, "for-each-ref", `refs/heads/${bi
 function expectGone() {
   expect(existsSync(binding.path)).toBe(false);
   expect(existsSync(adminFolder())).toBe(false);
-  expect(readdirSync(join(fixture.root, "removing"))).toEqual([]);
+  expect(readdirSync(removingRoot())).toEqual([]);
   expect(git(fixture.repository, "worktree", "list").split("\n")).toHaveLength(1);
   expect(hasBranch()).toBe(false);
   expect(worktrees.leftOf(fixture.request)).toBe("nothing");

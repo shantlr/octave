@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import os from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findUnsavedWork } from "./cleanup-checks.ts";
@@ -99,6 +100,9 @@ export interface DiscardChecks {
 
 /** Name of a step to whoever follows the current operation. */
 type Report = (step: WorktreeStep) => Promise<void>;
+
+const standard = { checkouts: "checkouts", removing: "removing" };
+const excluded = { checkouts: "checkouts.noindex", removing: "removing.noindex" };
 
 /** Gives each implementation its own branch and checkout, and never touches the person's. */
 export class Worktrees {
@@ -379,7 +383,8 @@ export class Worktrees {
   async #plan({ repositoryId, implementationId }: PrepareRequest, { baseRef, commonDir, location }: { baseRef: string; commonDir: string; location: string }): Promise<WorktreeRecord> {
     const base = await resolveBase(location, baseRef);
     const branch = `octave/${nameFor({ repositoryId, implementationId })}`;
-    const path = join(this.#root, "checkouts", repositoryNameFor(repositoryId), nameFor({ repositoryId, implementationId }));
+    const layout = os.platform() === "darwin" ? excluded : standard;
+    const path = join(this.#root, layout.checkouts, repositoryNameFor(repositoryId), nameFor({ repositoryId, implementationId }));
     const record: WorktreeRecord = {
       repositoryId,
       implementationId,
@@ -437,7 +442,7 @@ export class Worktrees {
       if (isPresent(path)) throw problem("directory-occupied", record);
       if ((await commitOf(commonDir, refOf(record))) === undefined) throw problem("branch-missing", record);
       if ((await listWorktrees(commonDir)).some((worktree) => worktree.branch === refOf(record))) throw problem("branch-in-use", record);
-      privateFolder(privateFolder(this.#root, "checkouts"), repositoryNameFor(record.repositoryId));
+      privateFolder(privateFolder(this.#root, this.#layout(record).checkouts), repositoryNameFor(record.repositoryId));
       // Git writes the lock before anything else, so even a half-made worktree can be recognized.
       await changeGit(commonDir, ["worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason", mark(record), path, branch]);
       admin = folderFor(record);
@@ -448,7 +453,7 @@ export class Worktrees {
       throw problem("directory-occupied", record);
     } else if (!isPresent(path)) {
       if (record.state !== "restoring") throw problem("checkout-missing", record);
-      privateFolder(privateFolder(this.#root, "checkouts"), repositoryNameFor(record.repositoryId));
+      privateFolder(privateFolder(this.#root, this.#layout(record).checkouts), repositoryNameFor(record.repositoryId));
       mkdirSync(path, { mode: 0o700 });
       isNew = true;
     }
@@ -693,8 +698,7 @@ export class Worktrees {
     const place = isAside ? aside : path;
     if (own?.lockReason !== undefined && own.lockReason !== mark(record)) throw refuseCleanup([lockedByOthers]);
     if (isAside) {
-      // Only Octave puts something there, and it notes the folder before.
-      if (!isRealFolder(aside) || record.inode !== inodeOf(aside)) throw problem("cleanup-leftover", { ...record, path: aside });
+      this.#checkAside(record, aside);
     } else if (own?.checkout !== undefined && !isSamePath(own.checkout, path) && isPresent(own.checkout)) {
       throw problem("checkout-moved", record);
     } else if (isPresent(path)) {
@@ -709,10 +713,10 @@ export class Worktrees {
     if (!mayRemove()) return false;
     // No wait from here until the folder is out of the way, so nobody can come back to half a checkout.
     const before = record;
-    record = this.#records.update(record, { state: "removing", ...(own && { gitInode: inodeOf(own.folder) }), ...(!isAside && isPresent(path) && { inode: inodeOf(path) }) });
+    record = this.#records.update(record, { state: "removing", ...(own && { gitInode: inodeOf(own.folder) }), ...(!isAside && isPresent(path) && { inode: record.inode ?? inodeOf(path) }) });
     if (!isAside && isPresent(path)) {
       try {
-        privateFolder(this.#root, "removing");
+        this.#prepareMove(record, aside);
         // Not with Git, which moves no checkout with submodules.
         renameSync(path, aside);
       } catch (error) {
@@ -722,10 +726,13 @@ export class Worktrees {
       writeFileSync(join(own!.folder, "gitdir"), `${join(aside, ".git")}\n`, { flush: true });
     }
     await report("checkout-set-aside");
-    try {
-      await rm(aside, { recursive: true, force: true, maxRetries: 3 });
-    } catch {
-      throw problem("cleanup-leftover", { ...record, path: aside });
+    if (isPresent(aside)) {
+      this.#checkAside(record, aside);
+      try {
+        await rm(aside, { recursive: true, force: true, maxRetries: 3 });
+      } catch {
+        throw problem("cleanup-leftover", { ...record, path: aside });
+      }
     }
     await this.#finishRemoval(record, report);
     return true;
@@ -748,9 +755,32 @@ export class Worktrees {
     return [...blockers, ...(await findUnsavedWork(record.path, admin.folder))].map(({ code, message, count }) => ({ code, message, ...(count !== undefined && { count }) }));
   }
 
+  // A restart or an upgrade must never change where we resume a recorded operation.
+  #layout({ path }: WorktreeRecord) {
+    return isSamePath(dirname(dirname(path)), join(this.#root, excluded.checkouts)) ? excluded : standard;
+  }
+
   /** Where a checkout goes before it is deleted. A stopped deletion then never leaves half a checkout at the real path. */
-  #asideFor({ token }: WorktreeRecord) {
-    return join(this.#root, "removing", token);
+  #asideFor(record: WorktreeRecord) {
+    return join(this.#root, this.#layout(record).removing, record.token);
+  }
+
+  #checkAside(record: WorktreeRecord, aside: string) {
+    privateFolder(this.#root, this.#layout(record).removing);
+    const admin = this.#ownFolder(record);
+    if (record.state !== "removing" || !admin || inodeOf(admin.folder) !== record.gitInode ||
+        !isRealFolder(aside) || inodeOf(aside) !== record.inode ||
+        (admin.checkout && !isSamePath(admin.checkout, aside) && !isSamePath(admin.checkout, record.path)) ||
+        (isPresent(join(aside, ".git")) && !isLinked({ ...record, path: aside }, admin))) {
+      throw problem("cleanup-leftover", { ...record, path: aside });
+    }
+  }
+
+  #prepareMove(record: WorktreeRecord, aside: string) {
+    privateFolder(this.#root, this.#layout(record).removing);
+    if (isPresent(aside)) throw problem("directory-occupied", { ...record, path: aside });
+    const admin = this.#ownFolder(record);
+    if (!admin || inodeOf(admin.folder) !== record.gitInode || !isLinked(record, admin) || inodeOf(record.path) !== record.inode) throw problem("checkout-replaced", record);
   }
 
   async #remove(record: WorktreeRecord, admin: AdminFolder, report: Report) {
@@ -759,19 +789,21 @@ export class Worktrees {
     record = this.#records.update(record, { state: "removing", gitInode: inodeOf(admin.folder) });
     await report("removal-recorded");
     try {
-      privateFolder(this.#root, "removing");
+      this.#prepareMove(record, aside);
       await changeGit(commonDir, ["worktree", "move", path, aside]);
     } catch (error) {
       if (isPresent(path) && !isPresent(aside)) this.#records.update(record, { state: "ready" });
       throw error;
     }
     await report("checkout-set-aside");
+    this.#checkAside(record, aside);
     try {
       // Without --force, so Git checks for edits once more.
       await changeGit(commonDir, ["worktree", "remove", aside]);
     } catch (error) {
       // Git deletes its own folder even when it could not delete every file. If that folder is there, nothing was deleted.
-      if (!this.#ownFolder(record)) throw problem("cleanup-leftover", { ...record, path: aside }, error instanceof WorktreeError ? error.gitOutput : undefined);
+      if (isPresent(path) || !this.#ownFolder(record)) throw problem("cleanup-leftover", { ...record, path: aside }, error instanceof WorktreeError ? error.gitOutput : undefined);
+      this.#checkAside(record, aside);
       await changeGit(commonDir, ["worktree", "move", aside, path]);
       this.#records.update(record, { state: "ready" });
       throw error;
@@ -785,7 +817,8 @@ export class Worktrees {
     const own = this.#ownFolder(record);
     if (isPresent(aside.path)) {
       const leftover = problem("cleanup-leftover", aside);
-      if (!own || !isRealFolder(aside.path) || record.inode !== inodeOf(aside.path)) throw leftover;
+      if (!own) throw leftover;
+      this.#checkAside(record, aside.path);
       // Git can have been stopped between moving the folder and noting its new place.
       writeFileSync(join(own.folder, "gitdir"), `${join(aside.path, ".git")}\n`, { flush: true });
       if (!isPresent(join(aside.path, ".git"))) link(aside.path, own);
@@ -797,6 +830,7 @@ export class Worktrees {
         throw error instanceof WorktreeError && error.code === "files-uncertain" ? leftover : error;
       }
       if ((await findUnsavedWork(aside.path, own.folder)).length > 0) throw leftover;
+      this.#checkAside(record, aside.path);
       await changeGit(record.commonDir, ["worktree", "remove", aside.path]);
     } else {
       if (own?.checkout !== undefined && isPresent(own.checkout)) throw problem("checkout-moved", record);

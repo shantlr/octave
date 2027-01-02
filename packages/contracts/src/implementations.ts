@@ -23,14 +23,14 @@ export type ExperimentRequest = {
 };
 
 export function experimentOf(work?: Pick<Implementation, "scope">) {
-  return work?.scope.type === "goal" ? work.scope.experiment : undefined;
+  return work?.scope.experiment;
 }
 
 export type ImplementationScope =
   /** An approved brief, word for word as it was approved. */
-  | { type: "brief"; revisionId: string; number: number; title: string; markdown: string }
-  /** A quick fix. The goal is all there is. */
-  | { type: "goal"; experiment?: Experiment; title: string; markdown: string };
+  | { type: "brief"; experiment?: Experiment; revisionId: string; number: number; title: string; markdown: string }
+  /** A quick fix. The goal is all there is. With `conflict`, Octave wrote the goal: bring this commit of main into the shared branch of a plan. */
+  | { type: "goal"; experiment?: Experiment; conflict?: { commit: string }; title: string; markdown: string };
 
 /**
  * The first three work by themselves, and the next five wait for the person.
@@ -86,6 +86,8 @@ export interface Implementation {
   planningDiscussionId: string | null;
   repositoryId: string;
   repositoryName: string;
+  /** The same for all checkouts of one Git repository, whichever project names them. Missing until its own checkout is there. */
+  sharedRepositoryId?: string;
   scope: ImplementationScope;
   /** The full name of the local branch that it starts from. */
   baseRef: string;
@@ -188,7 +190,7 @@ export interface LaunchBase {
   setupCommand: string | null;
 }
 
-export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal"; experiment?: true; goal: string; /** Where the wish came from. */ discussionId: string | null };
+export type LaunchSource = { type: "brief"; revisionId: string } | { type: "goal"; experiment?: true; /** Only from the core, never from a window. */ conflict?: { commit: string }; goal: string; /** Where the wish came from. */ discussionId: string | null };
 
 export interface LaunchRequest {
   runner?: string;

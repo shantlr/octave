@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentRun } from "@octave/core";
 import { expect, test, vi } from "vitest";
 import { run as sampleRun } from "../../agent-acp/test/support.ts";
@@ -139,7 +141,7 @@ test.concurrent("a request of an agent that is gone expires, and a late answer n
   expect(await answer).toMatchObject({ decision: "cancel" });
 }));
 
-test.concurrent("Claude Code on a runner asks about a command and an edit outside the checkout, and Octave refuses protected files", inside("implementation", async (runner) => {
+test.concurrent("Claude Code on a runner asks about a command, an edit outside the checkout and a protected file, and Octave refuses only what is unclear", inside("implementation", async (runner) => {
   const run = sampleRun({ connectionId: randomUUID(), selection: { backendId: "claude-code", modelId: null, thinkingId: null } });
   const followed = runner.start(run);
   const agent = await runner.agents.claude("Hello");
@@ -157,11 +159,23 @@ test.concurrent("Claude Code on a runner asks about a command and an edit outsid
   expect(requestsIn(followed)[1]).toMatchObject({ title: "Edit /srv/note.txt" });
   followed.connection.answer(requestsIn(followed)[1]!.requestId, "allow");
   expect(JSON.stringify(await edit)).toContain('"allow"');
-  for (const id of ["t3", "t4"]) expect(JSON.stringify(await agent.asks(id, { name: "Write", input: { file_path: ".git/config", content: "x" } }))).toContain('"deny"');
+  const guarded = agent.asks("t3", { name: "Write", input: { file_path: ".git/config", content: "x" } });
+  await soon(() => expect(requestsIn(followed)).toHaveLength(3));
+  expect(requestsIn(followed)[2]).toMatchObject({ title: expect.stringMatching(/^Edit .*\/\.git\/config$/), detail: expect.stringContaining("a protected file of the workspace") });
+  followed.connection.answer(requestsIn(followed)[2]!.requestId, "deny");
+  expect(JSON.stringify(await guarded)).toContain('"deny"');
+  const outside = agent.asks("t4", { name: "Bash", input: { command: "ps -A -o pid", dangerouslyDisableSandbox: true } });
+  await soon(() => expect(requestsIn(followed)).toHaveLength(4));
+  expect(requestsIn(followed)[3]).toMatchObject({ title: "ps -A -o pid", outsideSandbox: true });
+  followed.connection.answer(requestsIn(followed)[3]!.requestId, "allow");
+  expect(JSON.stringify(await outside)).toContain('"allow"');
+  // Nobody can tell what this would create.
+  symlinkSync("/nowhere/sample", join(runner.project, "broken"));
+  for (const id of ["t5", "t6"]) expect(JSON.stringify(await agent.asks(id, { name: "Write", input: { file_path: "broken", content: "x" } }))).toContain('"deny"');
   agent.says("Done.");
   agent.result([first], 100);
   agent.idle();
   await soon(() => expect(typesIn(followed)).toContain("completed"));
-  expect(followed.said.filter(({ type }) => type === "blocked")).toMatchObject([{ title: "Write .git/config" }]);
-  expect(requestsIn(followed)).toHaveLength(2);
+  expect(followed.said.filter(({ type }) => type === "blocked")).toMatchObject([{ title: "Write broken" }]);
+  expect(requestsIn(followed)).toHaveLength(4);
 }));

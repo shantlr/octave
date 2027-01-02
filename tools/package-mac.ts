@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { installedAdapter } from "../packages/agent-acp/src/adapter.ts";
 import { providers } from "../packages/agent-acp/src/providers.ts";
 import { buildDesktop } from "./build.ts";
+import { deployRuntime } from "./deploy-runtime.ts";
 import { giveOwnUuid } from "./executable-id.ts";
 import { electronPath, repositoryRoot } from "./launch.ts";
 
@@ -39,10 +40,8 @@ try {
   // The app builds its next version from the same checkout.
   writeFileSync(join(payload, "package.json"), JSON.stringify({ name: "Octave", main: "main.js", type: "module", version: "0.0.0+" + revision, checkout: repositoryRoot }));
   // The ACP adapters and native terminal helper resolve their dependencies at runtime.
-  const deploy = join(staging, "runtime");
-  run("pnpm", "--filter", "@octave/desktop", "deploy", "--legacy", "--prod", "--offline", deploy);
   const modules = join(payload, "node_modules");
-  run("cp", "-Rc", join(deploy, "node_modules"), modules);
+  run("cp", "-Rc", deployRuntime(repositoryRoot, staging), modules);
   // pnpm patches one of the adapters. The app has to bring the same code that the tests ran.
   for (const { packageName } of Object.values(providers)) {
     const [tested, packaged] = [join(repositoryRoot, "packages/agent-acp/package.json"), join(realpathSync(join(modules, "@octave/agent-acp")), "package.json")].map((from) => readFileSync(installedAdapter(packageName, from).args[0]!, "utf8"));

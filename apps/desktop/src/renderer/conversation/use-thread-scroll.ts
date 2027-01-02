@@ -13,7 +13,7 @@ interface ThreadScrollOptions {
 }
 
 /** The first complete block in view and its distance from the top. It stays right when text around it is added or wraps differently. */
-interface ReadingPlace {
+export interface ReadingPlace {
   runId: string;
   index: number;
   top: number;
@@ -24,7 +24,7 @@ const readingPlaces = new Map<string, ReadingPlace>();
 
 const blocksOf = (article: Element) => [...article.querySelectorAll(".bubble, .markdown > *, .permission")];
 
-function findPlace(thread: Element): ReadingPlace | undefined {
+export function findPlace(thread: Element): ReadingPlace | undefined {
   const edge = thread.getBoundingClientRect().top;
   let place: ReadingPlace | undefined;
   for (const article of thread.querySelectorAll<HTMLElement>("article")) {
@@ -40,7 +40,7 @@ function findPlace(thread: Element): ReadingPlace | undefined {
   return place;
 }
 
-function returnTo(thread: Element, { runId, index, top }: ReadingPlace) {
+export function returnTo(thread: Element, { runId, index, top }: ReadingPlace) {
   const article = [...thread.querySelectorAll<HTMLElement>("article")].find(({ dataset }) => dataset["run"] === runId);
   const block = article && blocksOf(article)[index];
   if (!block) return;
@@ -48,7 +48,7 @@ function returnTo(thread: Element, { runId, index, top }: ReadingPlace) {
   if (Math.abs(moved) >= 0.5) thread.scrollTop += moved;
 }
 
-const sizeOf = ({ clientWidth, clientHeight }: Element) => `${clientWidth} ${clientHeight}`;
+export const sizeOf = ({ clientWidth, clientHeight }: Element) => `${clientWidth} ${clientHeight}`;
 
 /**
  * Tells the style sheet how much text is hidden on each side, for the fades. A scroll timeline in CSS would be simpler,

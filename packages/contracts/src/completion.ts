@@ -1,5 +1,6 @@
 import type { SubmitResult } from "./index.ts";
 import type { CommandReader } from "./ideas.ts";
+import type { ImplementationScope } from "./implementations.ts";
 import type { RepositoryChanges, RepositoryProblem, ReviewFile } from "./review.ts";
 
 /** `local`: Octave merges into a branch on this computer when the person says so. `manual`: only the person does, for example with a pull request. */
@@ -23,6 +24,9 @@ export interface RepositoryDelivery {
 
 /** For a new repository, until the person has chosen something else. Those from before there was a choice keep all commits. */
 export const defaultDelivery: Readonly<RepositoryDelivery> = { mode: null, targetRef: null, removesCheckout: true, method: "squash" };
+
+/** A squash would lose the link to main, and the conflicts that were just resolved would come back. */
+export const mergeMethodFor = (scope: ImplementationScope, delivery: RepositoryDelivery | null) => (scope.type === "goal" && scope.conflict ? "merge" : (delivery ?? defaultDelivery).method);
 
 /** Far above a useful commit message. */
 export const maxSquashMessageLength = 20_000;
@@ -100,6 +104,8 @@ export interface MergePreview {
   branches: string[];
   delivery: RepositoryDelivery | null;
   method: MergeMethod;
+  /** As many as the list of its commits has, also while there is no result. `null` when Git cannot tell. */
+  commits: number | null;
   /** `null` while there is no result. */
   result: {
     kind: MergeKind;

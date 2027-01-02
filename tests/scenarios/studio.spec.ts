@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -296,7 +297,13 @@ test("nothing in a design runs, loads, leaves or reaches Octave", async ({ lab }
     requests.push(request.url ?? "");
     response.end("x");
   }).on("connection", () => (connections += 1));
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  lab.cleanup.push(async () => {
+    const closed = server[Symbol.asyncDispose]();
+    server.closeAllConnections();
+    await closed;
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
   const outside = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const secret = join(lab.root, "secret.svg");
   writeFileSync(secret, '<svg xmlns="http://www.w3.org/2000/svg" width="77" height="55"/>');
@@ -376,7 +383,6 @@ test("nothing in a design runs, loads, leaves or reaches Octave", async ({ lab }
   expect(octave.app.windows()).toHaveLength(1);
   await expect(octave.message).toHaveValue("Keep the last few events before a disconnect, ");
   await octave.quit();
-  await new Promise((resolve) => server.close(resolve));
 });
 
 test("the smallest window has room for the chat and the preview", async ({ lab }) => {
@@ -808,10 +814,11 @@ test("a request says which page it means, and a passage in a long page can be fo
     await resize(octave, 840, 480);
     await button(octave, "Octave menu").click();
     await window.locator(".sidebar").getByRole("button", { name: "Ideas", exact: true }).click();
-    await button(octave, "Back to chat").click();
+    await window.keyboard.press("Escape");
+    await expect(window.locator("dialog")).toHaveCount(0);
     await expect(studio(octave)).toBeVisible();
     await button(octave, "Octave ideas").click();
-    await window.getByRole("button", { name: /Rules/, expanded: false }).click();
+    await window.getByRole("dialog", { name: "Ideas" }).getByRole("button", { name: /^Rules/ }).click();
     await window.getByRole("region", { name: "Where it came from" }).getByRole("button", { name: "Agent diagnostics" }).click();
     const isSeen = `(() => {
       const [range] = CSS.highlights.get("source") ?? [];

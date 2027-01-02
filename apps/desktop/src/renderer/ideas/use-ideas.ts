@@ -47,8 +47,10 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
   const attempts = useRef(new Map<string, { ideaId: string; text: string }>());
   const [unsent, setUnsent] = useState<ReadonlySet<string>>(new Set());
   const [paneWidth, setPaneWidth] = useState<number>();
+  /** Of the editor in the Ideas dialog, until the window closes. */
+  const editorWidth = useRef<number>(undefined);
   const isStarting = useRef(false);
-  /** By project, until the window closes. Nothing on screen depends on it while a page is open. */
+  /** By project, until the window closes. Nothing on screen depends on it while the dialog is open. */
   const views = useRef(new Map<string, PageView>());
 
   const flip = (change: typeof setChecked) => (id: string) => change((current) => (current.has(id) ? without(current, [id]) : new Set(current).add(id)));
@@ -89,6 +91,7 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
   return {
     viewOf: (projectId: string) => views.current.get(projectId),
     keepView: (view: PageView) => void views.current.set(view.place.projectId, view),
+    editorWidth,
     checked,
     toggle: flip(setChecked),
     clearChecked: () => setChecked(new Set()),

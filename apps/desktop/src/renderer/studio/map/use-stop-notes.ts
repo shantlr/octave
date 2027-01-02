@@ -24,22 +24,24 @@ export const isNoteOf = ({ revision, spot }: Pick<NotePlace, "revision" | "spot"
 
 /** The notes that someone writes at the stops of a review. They are comments like any other, and save themselves. */
 export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
-  /** Words that are not saved yet, by discussion and screen. */
-  const [written, setWritten] = useState<Readonly<Record<string, string | undefined>>>({});
+  /** Keep the exact input while pending, then only while it represents the same saved note. */
+  type Edit = { words: string; savedId?: string | null };
+  const [written, setWritten] = useState<Readonly<Record<string, Edit | undefined>>>({});
   const latest = useRef(written);
   const waiting = useRef(new Map<string, { place: NotePlace; timer: number }>());
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const keyOf = ({ discussionId, screenId, revision }: NotePlace) => `${threadOf(discussionId)} ${screenId} ${revision.id}`;
-  const put = (key: string, words: string | undefined) => {
-    latest.current = { ...latest.current, [key]: words };
+  const put = (key: string, edit: Edit | undefined) => {
+    latest.current = { ...latest.current, [key]: edit };
     setWritten(latest.current);
   };
   const saved = (place: NotePlace, all = comments) => all?.find((comment) => comment.discussionId === threadOf(place.discussionId) && isNoteOf(place, comment));
 
   const save = async (place: NotePlace, thread: string) => {
     const key = keyOf(place);
-    const words = latest.current[key];
-    if (words === undefined) return true;
+    const edit = latest.current[key];
+    if (!edit || edit.savedId !== undefined) return true;
+    const { words } = edit;
     const existing = useWorkspaceStore.getState().workspace?.designComments.find((comment) => comment.discussionId === thread && isNoteOf(place, comment));
     const text = words.trim();
     let isSaved = text === (existing?.text ?? "");
@@ -49,7 +51,10 @@ export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
       const result = await window.octave.designs.saveComment({ id: existing?.id ?? `design-comment-${crypto.randomUUID()}`, discussionId: thread, revisionId: id, digest: existing?.digest ?? studio?.digest ?? null, target: existing?.target ?? place.spot ?? wholeScreen, text, ...(existing && { previousTarget: existing.target }) }).catch(() => undefined);
       isSaved = result?.status === "accepted";
     }
-    if (isSaved && latest.current[key] === words) put(key, undefined);
+    if (isSaved && latest.current[key] === edit) {
+      const comment = saved(place, useWorkspaceStore.getState().workspace?.designComments);
+      put(key, words === text ? undefined : { words, savedId: comment?.id ?? null });
+    }
     return isSaved;
   };
   /** One after the other, so that the first save of a note is over before the second one looks for it. */
@@ -71,15 +76,21 @@ export function useStopNotes({ comments, threadOf }: StopNotesOptions) {
       if (!await run(keyOf(place))) return;
       return saved(place, useWorkspaceStore.getState().workspace?.designComments);
     },
-    textOf: (place: NotePlace) => written[keyOf(place)] ?? saved(place)?.text ?? "",
+    textOf: (place: NotePlace) => {
+      const edit = written[keyOf(place)];
+      const comment = saved(place);
+      const text = comment?.text ?? "";
+      if (edit && (edit.savedId === undefined || (edit.savedId === (comment?.id ?? null) && edit.words.trim() === text))) return edit.words;
+      return text;
+    },
     write: (place: NotePlace, words: string) => {
       const key = keyOf(place);
       clearTimeout(waiting.current.get(key)?.timer);
-      put(key, words);
+      put(key, { words });
       waiting.current.set(key, { place, timer: window.setTimeout(() => void run(key), patience) });
     },
     /** Notes that are only in this window: still being written, or not saved because something failed. */
-    unsaved: (discussionId: string) => [...waiting.current].filter(([key, { place }]) => key.startsWith(`${threadOf(discussionId)} `) && written[key]?.trim() && !saved(place)).length,
+    unsaved: (discussionId: string) => [...waiting.current].filter(([key, { place }]) => key.startsWith(`${threadOf(discussionId)} `) && written[key]?.words.trim() && !saved(place)).length,
     /** Saves everything that is written in a discussion. False when some of it could not be saved. */
     flush: async (discussionId: string) => {
       const own = [...waiting.current.keys()].filter((key) => key.startsWith(`${threadOf(discussionId)} `));

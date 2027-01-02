@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RequestPermissionRequest, ToolCallUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { runnerQuestion } from "../src/runner-question.ts";
+import { permissionQuestion } from "../src/permission-question.ts";
 
 // The shapes are those of the adapters.
 let root: string;
@@ -22,38 +22,40 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const request = (title: string, toolCall: Partial<ToolCallUpdate>) => ({ sessionId: "s", title, options: [], subject: { type: "tool_call", toolCall: { toolCallId: "t", ...toolCall } } }) as RequestPermissionRequest;
-const cardOf = (backend: "claude-code" | "codex", title: string, call: Partial<ToolCallUpdate>, readOnly?: string) => runnerQuestion(request(title, call), backend, checkout, readOnly)?.card;
+const cardOf = (backend: "claude-code" | "codex", title: string, call: Partial<ToolCallUpdate>, readOnly?: string) => permissionQuestion(request(title, call), backend, checkout, readOnly === undefined ? [] : [readOnly])?.card;
 const claude = (name: string, rawInput: unknown, readOnly?: string) => cardOf("claude-code", name, { name, rawInput }, readOnly);
 const edits = (paths: string[], readOnly?: string) => cardOf("codex", "Make edits?", { kind: "edit", title: "Edit files", ...(paths.length > 0 && { locations: paths.map((path) => ({ path })) }) }, readOnly);
 const grant = (permissions: unknown, readOnly?: string) => cardOf("codex", "Grant permissions?", { name: "request_permissions", kind: "other", rawInput: { permissions, cwd: checkout, environmentId: null } }, readOnly);
 
-test("an edit outside the checkout asks with every path, and shows where a link leads", () => {
-  expect(claude("Write", { file_path: join(outside, "a.txt") })).toEqual({ title: `Edit ${outside}/a.txt`, detail: "Warning: outside the checkout. Only for this one edit." });
+test("an edit outside the workspace asks with every path, and shows where a link leads", () => {
+  expect(claude("Write", { file_path: join(outside, "a.txt") })).toEqual({ title: `Edit ${outside}/a.txt`, detail: "Warning: outside the workspace. Only for this one edit." });
   expect(claude("Edit", { file_path: join(checkout, "link/a.txt") })?.detail).toContain(`Leads to ${outside}/a.txt`);
   const several = edits([join(checkout, "a.txt"), join(outside, "new/b.txt")]);
   expect(several?.title).toBe("Edit 2 files");
   expect(several?.detail).toContain(`${checkout}/a.txt\n${outside}/new/b.txt`);
 });
 
-test("protected files, the project of a discussion and edits without a clear target stay blocked", () => {
-  expect(claude("Edit", { file_path: join(checkout, ".git/config") })).toBeUndefined();
+const readOnlyNote = "This changes a project that the session otherwise only reads.";
+
+test("protected files and the project of a discussion ask with a warning, and only an edit without a clear target stays blocked", () => {
+  expect(claude("Edit", { file_path: join(checkout, ".git/config") })).toEqual({ title: `Edit ${checkout}/.git/config`, detail: "Warning: a protected file of the workspace. Only for this one edit." });
+  for (const paths of [[join(project, "a.ts")], [join(outside, "to-project/a.ts")], [join(outside, "a.ts"), join(project, "a.ts")]]) expect(edits(paths, project)?.detail).toContain(readOnlyNote);
+  expect(edits([join(outside, "a.ts")], project)?.detail).not.toContain(readOnlyNote);
   expect(claude("Write", { file_path: join(checkout, "broken") })).toBeUndefined();
   expect(claude("Write", {})).toBeUndefined();
   expect(edits([])).toBeUndefined();
-  expect(edits([join(project, "a.ts")], project)).toBeUndefined();
-  expect(edits([join(outside, "to-project/a.ts")], project)).toBeUndefined();
-  expect(edits([join(outside, "a.ts"), join(project, "a.ts")], project)).toBeUndefined();
-  expect(edits([join(outside, "a.ts")], project)).toBeDefined();
 });
 
-test("a read or search outside the checkout asks, and other tools stay blocked", () => {
+test("a read or search outside the workspace asks, and another tool asks with all of its input", () => {
   expect(claude("Read", { file_path: "/etc/hosts" })?.title).toBe("Read /etc/hosts");
-  expect(claude("Grep", { path: outside, pattern: "key", glob: "*.ts" })).toEqual({ title: `Search in ${outside}`, detail: "Outside the checkout. Only for this one search.\nGrep: key\nFiles: *.ts" });
+  expect(claude("Grep", { path: outside, pattern: "key", glob: "*.ts" })).toEqual({ title: `Search in ${outside}`, detail: "Outside the workspace. Only for this one search.\nGrep: key\nFiles: *.ts" });
   expect(claude("Glob", { pattern: "/etc/**" })?.detail).toContain("Glob: /etc/**");
   expect(claude("Glob", { pattern: "../*" })).toBeDefined();
   expect(claude("Read", { file_path: join(checkout, "a.ts") })).toBeUndefined();
   expect(claude("Grep", { pattern: "../" })).toBeUndefined();
-  expect(claude("WebFetch", { url: "https://example.com" })).toBeUndefined();
+  expect(claude("WebFetch", { url: "https://example.com" })).toEqual({ title: "WebFetch", detail: 'Only for this one request.\nWebFetch\n{\n "url": "https://example.com"\n}' });
+  for (const unclear of [{}, { text: "x".repeat(5000) }]) expect(claude("Other", unclear)).toBeUndefined();
+  expect(claude("Read", {})).toBeUndefined();
 });
 
 test("Codex asks about an address for one request", () => {
@@ -81,11 +83,11 @@ test.each([
   ["no list", { network: null, fileSystem: { read: "/etc" } }],
 ])("a request for %s stays blocked", (_, permissions) => expect(grant(permissions)).toBeUndefined());
 
-test("no permission can open the project of a discussion for edits", () => {
+test("a permission that opens the project of a discussion for edits says so", () => {
   const entry = (path: unknown, access = "write") => ({ fileSystem: { entries: [{ access, path }] } });
-  for (const path of [project, join(project, "src"), root, join(outside, "to-project")]) expect(grant({ fileSystem: { write: [path] } }, project)).toBeUndefined();
-  expect(grant(entry({ type: "special", value: { kind: "root" } }), project)).toBeUndefined();
-  expect(grant(entry({ type: "glob_pattern", pattern: `${root}/*/a` }), project)).toBeUndefined();
-  expect(grant(entry({ type: "special", value: { kind: "root" } }, "read"), project)).toBeDefined();
-  expect(grant({ fileSystem: { read: [project], write: [join(root, "outside")] } }, project)).toBeDefined();
+  for (const path of [project, join(project, "src"), root, join(outside, "to-project")]) expect(grant({ fileSystem: { write: [path] } }, project)?.detail).toContain(readOnlyNote);
+  const maybe = "This can include a project that the session otherwise only reads.";
+  expect(grant(entry({ type: "special", value: { kind: "root" } }), project)?.detail).toContain(maybe);
+  expect(grant(entry({ type: "glob_pattern", pattern: `${root}/*/a` }), project)?.detail).toContain(maybe);
+  for (const harmless of [entry({ type: "special", value: { kind: "root" } }, "read"), { fileSystem: { read: [project], write: [join(root, "outside")] } }]) expect(grant(harmless, project)?.detail).not.toMatch(/otherwise only reads/);
 });

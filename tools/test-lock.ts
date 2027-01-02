@@ -1,9 +1,21 @@
-import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
-import { availableParallelism, totalmem } from "node:os";
+import { accessSync, constants, mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { developmentFolder } from "./launch.ts";
+
+/** The sandbox of an agent on a runner keeps the home folder closed. Its tests then have a queue of their own, which nobody else sees. */
+export function queueFolder(usual = developmentFolder(), own = join(tmpdir(), "octave-tests"), platform = process.platform) {
+  if (platform === "darwin") return usual;
+  try {
+    mkdirSync(usual, { recursive: true, mode: 0o700 });
+    accessSync(usual, constants.W_OK);
+    return usual;
+  } catch {
+    return own;
+  }
+}
 
 /** SQLite releases the file lock even on SIGKILL. The databases contain no data. */
 export function tryTestLock(kind: "unit" | "e2e", folder: string) {
@@ -23,6 +35,26 @@ export function tryLock(path: string, kind: "unit" | "e2e") {
     if (error instanceof Error && "errcode" in error && error.errcode === 5) return undefined; // SQLITE_BUSY
     throw error;
   }
+}
+
+/** A lock that nobody refers to would be collected, and opened by that. */
+const held = new Set<() => void>();
+
+/** Shares a lock until it is given back or the process ends. SQLite lets go of it even when the process is killed. */
+export function holdLock(path: string) {
+  // Another run that asks whether it is in use is in the way for a moment.
+  for (let count = 0; count < 40; count += 1) {
+    const close = tryLock(path, "e2e");
+    if (close) {
+      held.add(close);
+      return () => {
+        held.delete(close);
+        close();
+      };
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  }
+  return undefined;
 }
 
 // Serialize only ticket allocation and admission. Keep the original run lock
@@ -47,7 +79,7 @@ export function electronWorkers(requested?: string, capacity = electronCapacity(
   return Math.min(6, capacity, Number(requested ?? 6));
 }
 
-export function acquireElectronSlot(folder = developmentFolder(), capacity = electronCapacity()) {
+export function acquireElectronSlot(folder = queueFolder(), capacity = electronCapacity()) {
   // Keep this queue independent. A full suite may already be waiting for
   // the parent Electron run to finish and must never block its workers.
   const queue = join(folder, "electron-slots");
@@ -106,7 +138,7 @@ async function acquireQueued(queue: string, attempt: () => (() => void) | undefi
   return release;
 }
 
-export async function acquireTestLock(kind: "unit" | "e2e", folder = developmentFolder()) {
+export async function acquireTestLock(kind: "unit" | "e2e", folder = queueFolder()) {
   const start = performance.now();
   const release = await acquireQueued(
     join(folder, "test-queue"),

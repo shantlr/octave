@@ -18,6 +18,8 @@ test.each([
 
 test("a range that looks the same on both ends is one price, and unknown is not zero", () => {
   expect(formatPrice({ lowUsd: 0.12, highUsd: 0.15 })).toBe("$0.12 – $0.15");
+  expect(formatPrice({ lowUsd: 438.6287077, highUsd: 665.5332595 })).toBe("$438.63 – $665.53");
+  expect(formatPrice({ lowUsd: 1581.615367, highUsd: 2418.5013412 })).toBe("$1,581.62 – $2,418.50");
   expect(formatPrice({ lowUsd: 0.1201, highUsd: 0.1202 })).toBe("$0.12");
   expect(formatCount(null)).toBe("Unknown");
   expect(formatCount(0)).toBe("0");

@@ -1,22 +1,25 @@
-import { activeThread, type ProjectPlace, type WorkspaceData } from "./workspace-state.ts";
+import { activeThread, hasContent, ideasKey, type ProjectPlace, type WorkspaceData } from "./workspace-state.ts";
 import { useProjectChanges } from "./project-changes.ts";
 import { ProjectPage } from "./project-page.tsx";
 import { NewProjectPage, useNewProject } from "./new-project-page.tsx";
 import { newIdeaKey, settingsKey } from "./shortcuts.ts";
 import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
+import { PreviewedSession } from "./session-link.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
-import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { type BriefRevision, resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
 import { NewDiscussionDialog } from "./new-discussion.tsx";
 import { Conversation } from "./conversation/conversation.tsx";
-import { DialogPresence } from "./controls.tsx";
+import { Dialog, DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
-import { useEditorLooks } from "./editors/editors.ts";
 import { Handoff } from "./handoff.tsx";
+import { ApprovedHandoff } from "./handoff/approved.tsx";
+import { PlannedHandoff } from "./handoff/planned.tsx";
 import "./ideas/ideas.css";
+import type { IdeasPlace } from "./ideas/ideas-state.ts";
 import { IdeasView } from "./ideas/ideas-view.tsx";
 import { PassingNotice } from "./ideas/idea-notice.tsx";
 import { QuickIdea } from "./ideas/quick-idea.tsx";
@@ -42,15 +45,18 @@ import "./updates/updates.css";
 import { useUpdateNotice } from "./updates/use-update-notice.ts";
 import { updateHint } from "./updates/update-words.ts";
 import { useUpdates } from "./updates/use-updates.ts";
-import { useWorkspace, useWorkspaceStore } from "./workspace.ts";
+import { useContent, useProjectIdeas, useWorkspace, useWorkspaceStore } from "./workspace.ts";
 
 /** One dialog at a time. */
 type Panel =
   | { type: "discussion"; projectId: string }
   | { type: "settings"; page: SettingsPage }
   | { type: "links" }
+  | { type: "ideas"; place: IdeasPlace }
   | { type: "idea"; projectId: string; discussionId: string | null }
-  | { type: "handoff" | "records" }
+  /** With `briefId`, one brief of a plan. With `revision`, a version that was approved before. */
+  | { type: "handoff"; briefId?: string | undefined; revision?: BriefRevision | undefined }
+  | { type: "records" }
   | { type: "launch"; intent: LaunchIntent }
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
@@ -84,20 +90,25 @@ export function App() {
   const [problem, setProblem] = useState("");
   /** Why the first prompt of a discussion is still a draft. */
   const [unsentPrompts, setUnsentPrompts] = useState<ReadonlyMap<string, { prompt: string; warning: string }>>(new Map());
-  const { workspace, selectedId, ideasAt, newProjectVisit, coreStopped } = state;
-  const detail = useWorkspaceStore(store => octies || usage || opened.length || state.projectAt || ideasAt || newProjectVisit !== undefined ? store.workspace : undefined);
+  const { workspace, selectedId, newProjectVisit, coreStopped } = state;
+  const detail = useWorkspaceStore(store => octies || usage || opened.length || state.projectAt || newProjectVisit !== undefined ? store.workspace : undefined);
   const isReady = instance !== undefined && (workspace !== undefined || coreStopped);
+  const isCovered = !!octies || usage || state.projectAt !== undefined || newProjectVisit !== undefined;
+  const shownId = isCovered ? undefined : activeThread(state)?.id ?? selectedId;
+  const content = useContent(shownId);
+  const hasMain = useWorkspaceStore((store) => selectedId !== undefined && hasContent(store.workspace, selectedId));
 
   useEffect(() => {
     void window.octave.getInstance().then(setInstance);
   }, []);
 
-  useEditorLooks();
-
   // The window appears only after its first complete screen has been drawn. An error is a screen as well, but nobody can work there.
-  const shows = !isReady ? undefined : workspace && !coreStopped ? "workspace" : "error";
+  const hasShown = useRef(false);
+  const shows = !isReady || (content === "loading" && !hasShown.current && !coreStopped) ? undefined : workspace && !coreStopped ? "workspace" : "error";
   useEffect(() => {
-    if (shows) void window.octave.reportReady(shows);
+    if (!shows) return;
+    hasShown.current = true;
+    void window.octave.reportReady(shows);
   }, [shows]);
 
   const openSettings = () => {
@@ -143,11 +154,8 @@ export function App() {
   };
 
   const openIdeas = (projectId: string, ideaId?: string) => {
-    setUsage(false);
     setProblem("");
-    ideas.clearJump();
-    dispatch({ type: "ideas-opened", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
-    close();
+    setPanel({ type: "ideas", place: { projectId, ...(ideaId !== undefined && { ideaId }) } });
   };
 
   /** An idea can be in another project than the one on screen. */
@@ -161,9 +169,9 @@ export function App() {
     setPanel({ type: "discussion", projectId });
   };
   const newDiscussion = async (projectId: string, prompt: string, agent: AgentDefault, explicit: boolean, runner: string) => {
-    const { workspace: current, clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
-    const unused = current && runner === "local" ? await findUnused(current, projectId) : undefined;
-    const discussionId = unused?.id ?? `discussion-${crypto.randomUUID()}`;
+    const { clearSubmitted, editDraft, holdDraft } = useWorkspaceStore.getState();
+    const unused = runner === "local" ? await findUnused(projectId) : undefined;
+    const discussionId = unused ?? `discussion-${crypto.randomUUID()}`;
     if (!unused && !(await attempt(() => window.octave.createDiscussion(discussionId, projectId, undefined, undefined, runner)))) return false;
     if (explicit && agent && !(await attempt(() => window.octave.chooseAgent(discussionId, agent)))) return false;
     if (prompt) {
@@ -190,11 +198,6 @@ export function App() {
   };
   const reopen = async (discussionId: string) => {
     if (!workspace?.discussions.find(d=>d.id===discussionId)?.octie && !(await attempt(() => window.octave.reopenDiscussion(discussionId)))) return false;
-    if (useWorkspaceStore.getState().workspace?.older[discussionId] === undefined) {
-      const result = await window.octave.getHistory(discussionId, null).catch(() => undefined);
-      if (result?.status === "loaded") dispatch({ type: "history", discussionId, before: null, page: result.page });
-      else if (result?.reason === "unreadable") dispatch({ type: "history-unreadable", discussionId });
-    }
     // A thread shows in a tab of its discussion, and has no place of its own.
     const { discussions } = useWorkspaceStore.getState().workspace!;
     const mainId = discussions.find(({ id }) => id === discussionId)?.focus?.mainId;
@@ -250,30 +253,35 @@ export function App() {
   const discussion = workspace?.discussions.find(({ id }) => id === selectedId);
   const project = workspace?.projects.find(({ id }) => id === discussion?.homeProjectId);
   const pageProject = workspace?.projects.find(({ id }) => id === state.projectAt?.projectId);
-  const ideasProject = ideasAt && workspace?.projects.find(({ id }) => id === ideasAt.projectId);
-  const page = octies ? "octies" : usage ? "usage" : newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : ideasProject ? "ideas" : undefined;
-  const shownProjectId = (pageProject ?? ideasProject ?? project)?.id;
+  const page = octies ? "octies" : usage ? "usage" : newProjectVisit !== undefined ? "new-project" : pageProject ? "project" : undefined;
+  const shownProjectId = (pageProject ?? project)?.id;
 
   const openQuickIdea = (projectId: string) => {
     ideas.clearNotice();
     setPanel({ type: "idea", projectId, discussionId: page ? null : (active ?? discussion)?.id ?? null });
   };
-  // The Ideas page has the same key for its list. A new project has no ideas yet.
-  const canAddIdea = !usage && shownProjectId !== undefined && page !== "ideas" && page !== "new-project";
+  // Ideas has the same key for its list. A new project has no ideas yet.
+  const canAddIdea = !usage && shownProjectId !== undefined && page !== "new-project";
   useShortcuts("workspace", canAddIdea ? [{ ...newIdeaKey, editing: true, disabled: coreStopped, run: () => openQuickIdea(shownProjectId) }] : []);
 
   if (!isReady) return null;
 
   const quickFix = (projectIds: string[], discussionId: string | null) => {
     setProblem("");
-    setPanel({ type: "launch", intent: { type: "goal", discussionId, projectIds } });
+    setPanel({ type: "launch", intent: { discussionId, projectIds } });
+  };
+  /** A plan has several briefs, so the person picks one in its pane. */
+  const handOff = (discussionId: string) => {
+    if (!useWorkspaceStore.getState().workspace?.briefs[discussionId]?.plan) return setPanel({ type: "handoff" });
+    close();
+    brief.open(discussionId);
   };
   /** Also from a project whose list is closed. */
   const openDiscussion = (discussionId: string) => {
     ideas.clearJump();
     close();
-    if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) void reopen(discussionId);
-    else select(discussionId);
+    if (workspace?.discussions.find(({ id }) => id === discussionId)?.closedAt != null) return reopen(discussionId);
+    select(discussionId);
   };
 
   return (
@@ -291,6 +299,7 @@ export function App() {
         selectedId={page ? undefined : selectedId}
         projectId={shownProjectId}
         coreStopped={coreStopped}
+        covered={!page && selectedId !== undefined && studio.isWide(selectedId)}
         onSelect={(discussionId) => {
           ideas.clearJump();
           select(discussionId);
@@ -343,84 +352,82 @@ export function App() {
           onReopen={id => ideas.show(id)}
           onOpen={openDiscussion}
         />
-      ) : detail && ideasAt && ideasProject ? (
-        <IdeasView
-          key={ideasProject.id}
-          project={ideasProject}
-          place={ideasAt}
-          workspace={detail}
-          control={ideas}
-          coreStopped={coreStopped}
-          problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
-          onBack={discussion && (() => dispatch({ type: "ideas-closed" }))}
-        />
       ) : workspace && discussion && project ? (
-        <div key={discussion.id} className="stage">
-          <Conversation
-            key={active?.id ?? discussion.id}
-            main={discussion}
-            onThread={id => dispatch({ type: "thread", mainId: discussion.id, id })}
-            discussion={active ?? discussion}
-            project={project}
-            coreStopped={coreStopped}
-            isNew={discussion.id === createdId}
-            selectProblem={state => {
-              const unsent = unsentPrompts.get(discussion.id);
-              if (problem) return problem;
-              if (unsent && state.drafts[discussion.id] === unsent.prompt) return unsent.warning;
-              return ideas.unsentProblem(discussion.id, state);
-            }}
-            ideas={ideas}
-            studio={studio}
-            replyKnowledge={replyKnowledge}
-            brief={brief}
-            panes={panes}
-            onOpenIdea={openIdea}
-            onPlanning={openDiscussion}
-            onNewIdea={openQuickIdea}
-            actions={{
-              onOctieSettings: cap => {
-                if (cap && discussion.octie && !discussion.octie.global) {
-                  setUsage(false);
-                  dispatch({type:"project-opened",place:{projectId:project.id,tab:"Octies",octieId:discussion.octie.templateId}});
-                  close();
-                }
-                else showOcties(cap && discussion.octie ? { initialTab:"Global Octies",templateId:discussion.octie.templateId } : {initialTab:"Settings"});
-              },
-              onTemplate: openOcties,
-              onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
-              onClose: () => {
-                if (!askBeforeClosing(discussion.id)) void attempt(() => window.octave.closeDiscussion(discussion.id));
-              },
-              onLinks: () => setPanel({ type: "links" }),
-              onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
-              onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
-              onExperiment: experiment => setPanel({ type: "launch", intent: { type: "goal", experiment, discussionId: discussion.id, projectIds: [project.id, ...discussion.linkedProjectIds] } }),
-              onScope: () => panes.toggle(discussion.id, "scope"),
-              onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
-              onRecords: () => setPanel({ type: "records" }),
-              onHandoff: () => useWorkspaceStore.getState().workspace?.briefs[discussion.id]?.plan ? brief.open(discussion.id) : setPanel({ type: "handoff" }),
-            }}
-          />
-          <DiscussionPane
-            discussion={discussion}
-            project={project}
-            coreStopped={coreStopped}
-            memoryVersion={state.memoryVersion}
-            panes={panes}
-            ideas={ideas}
-            studio={studio}
-            brief={brief}
-            onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
-            onHandoff={(revision) => setPanel(revision
-              ? { type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } }
-              : { type: "handoff" })}
-            knowledge={knowledge}
-            onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
-            replyKnowledge={replyKnowledge}
-            onOpenIdea={openIdea}
-          />
+        // A link beside a discussion shows its session in the pane first, so that nobody loses their place.
+        <OpenSession key={discussion.id} value={(sessionId) => panes.show(discussion.id, { type: "session", sessionId })}>
+        <PreviewedSession value={panes.sessionOf(discussion.id)}>
+        <div className="stage">
+          {content ? <NotLoaded id={shownId!} status={content} what="This discussion" /> : (
+            <Conversation
+              key={active?.id ?? discussion.id}
+              main={discussion}
+              onThread={id => dispatch({ type: "thread", mainId: discussion.id, id })}
+              discussion={active ?? discussion}
+              project={project}
+              coreStopped={coreStopped}
+              isNew={discussion.id === createdId}
+              selectProblem={state => {
+                const unsent = unsentPrompts.get(discussion.id);
+                // Ideas says itself what did not work in it.
+                if (problem && panel?.type !== "ideas") return problem;
+                if (unsent && state.drafts[discussion.id] === unsent.prompt) return unsent.warning;
+                return ideas.unsentProblem(discussion.id, state);
+              }}
+              ideas={ideas}
+              studio={studio}
+              replyKnowledge={replyKnowledge}
+              brief={brief}
+              panes={panes}
+              onOpenIdea={openIdea}
+              onPlanning={openDiscussion}
+              onNewIdea={openQuickIdea}
+              actions={{
+                onOctieSettings: cap => {
+                  if (cap && discussion.octie && !discussion.octie.global) {
+                    setUsage(false);
+                    dispatch({type:"project-opened",place:{projectId:project.id,tab:"Octies",octieId:discussion.octie.templateId}});
+                    close();
+                  }
+                  else showOcties(cap && discussion.octie ? { initialTab:"Global Octies",templateId:discussion.octie.templateId } : {initialTab:"Settings"});
+                },
+                onTemplate: openOcties,
+                onRename: (title) => void attempt(() => window.octave.renameDiscussion(discussion.id, title)),
+                onClose: () => {
+                  if (!askBeforeClosing(discussion.id)) void attempt(() => window.octave.closeDiscussion(discussion.id));
+                },
+                onLinks: () => setPanel({ type: "links" }),
+                onDrop: (work) => void attempt(() => window.octave.implementations.drop(work.id, !work.isDropped)),
+                onQuickFix: () => quickFix([project.id, ...discussion.linkedProjectIds], discussion.id),
+
+                onScope: () => panes.toggle(discussion.id, "scope"),
+                onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
+                onRecords: () => setPanel({ type: "records" }),
+                onHandoff: () => handOff(discussion.id),
+              }}
+            />
+          )}
+          {hasMain && (
+            <DiscussionPane
+              discussion={discussion}
+              project={project}
+              coreStopped={coreStopped}
+              memoryVersion={state.memoryVersion}
+              panes={panes}
+              ideas={ideas}
+              studio={studio}
+              brief={brief}
+              onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
+              onHandoff={(briefId) => setPanel({ type: "handoff", briefId })}
+              knowledge={knowledge}
+              onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
+              replyKnowledge={replyKnowledge}
+              onOpenIdea={openIdea}
+              onOpenSession={openDiscussion}
+            />
+          )}
         </div>
+        </PreviewedSession>
+        </OpenSession>
       ) : (
         <Blank workspace={workspace} coreStopped={coreStopped} onNewProject={openNewProject} onProjects={() => setPanel({ type: "settings", page: { section: "projects" } })} />
       )}
@@ -466,6 +473,23 @@ export function App() {
               onClose={close}
             />
           )}
+          {detail && panel.type === "ideas" && detail.projects.filter(({ id }) => id === panel.place.projectId).map((owner) => (
+            <IdeasPanel
+              key={owner.id}
+              project={owner}
+              place={panel.place}
+              workspace={detail}
+              control={ideas}
+              coreStopped={coreStopped}
+              problem={coreStopped ? "Octave stopped working. Quit and start it again." : problem}
+              onNewDiscussion={() => openNewDiscussion(owner.id)}
+              onClose={() => {
+                // What did not work in here says nothing about the page behind it.
+                setProblem("");
+                close();
+              }}
+            />
+          ))}
           {detail && discussion && panel.type === "links" && (
             <LinksDialog
               discussion={discussion}
@@ -477,7 +501,16 @@ export function App() {
               onClose={close}
             />
           )}
-          {detail && discussion && project && (panel.type === "handoff" || panel.type === "records") && (
+          {detail && discussion && project && panel.type === "handoff" && (panel.briefId || panel.revision) && <LaterHandoff
+            panel={panel}
+            discussion={discussion}
+            workspace={detail}
+            agent={unlessOff(detail.catalog, resolveAgent(detail, project, discussion))}
+            disabled={coreStopped}
+            onOpen={openDiscussion}
+            onClose={close}
+          />}
+          {detail && discussion && project && (panel.type === "records" || (panel.type === "handoff" && !panel.briefId && !panel.revision)) && (
             <Handoff
               records={panel.type === "records"}
               disabled={coreStopped}
@@ -493,9 +526,10 @@ export function App() {
                 close();
                 void ideas.goTo({ discussionId: discussion.id, entryId, quote: "", start: null });
               }}
-              onImplement={(revision) => {
+              onHandoff={(revision) => {
                 setProblem("");
-                setPanel({ type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } });
+                if (revision) setPanel({ type: "handoff", revision });
+                else handOff(discussion.id);
               }}
               onOpen={openDiscussion}
               onClose={close}
@@ -528,26 +562,77 @@ export function App() {
   );
 }
 
+type LaterProps = Omit<ComponentProps<typeof PlannedHandoff>, "plan" | "briefId"> & { panel: Extract<Panel, { type: "handoff" }> };
+
+/** What is handed off after the single brief of a discussion: a brief of its plan, or an approved version. */
+function LaterHandoff({ panel: { briefId, revision }, ...props }: LaterProps) {
+  const plan = props.workspace.briefs[props.discussion.id]?.plan;
+  if (revision) return <ApprovedHandoff {...props} revision={revision} />;
+  return plan && briefId ? <PlannedHandoff key={briefId} {...props} plan={plan} briefId={briefId} /> : null;
+}
+
 /** The agent of the discussion where the work comes from, or that of its project. New work never starts with one that is off. */
 function launchAgent(workspace: WorkspaceData, intent: LaunchIntent) {
   const { catalog, projects, discussions } = workspace;
-  const originId = intent.type === "brief" ? intent.revision.discussionId : intent.discussionId;
-  return unlessOff(catalog, resolveAgent(workspace, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === originId) ?? { agent: null }));
+  return unlessOff(catalog, resolveAgent(workspace, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === intent.discussionId) ?? { agent: null }));
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */
-async function findUnused({ discussions, codeComments, designComments, ideas, designs, implementations, briefs, briefWork, decisions }: WorkspaceData, projectId: string) {
-  const { runs, readDraft } = useWorkspaceStore.getState();
-  const candidates = discussions.filter(({ id, homeProjectId, closedAt, isTitleProvisional, agent, linkedProjectIds, runnerId }) => {
-    if (runnerId) return false;
-    if (homeProjectId !== projectId || closedAt !== null || !isTitleProvisional || agent || linkedProjectIds.length) return false;
-    if (briefs[id]) return false;
-    const belongsToDiscussion = (item: { discussionId: string }) => item.discussionId === id;
-    return ![runs, codeComments, designComments, decisions, ideas.links, designs.revisions, implementations, briefWork.drafts, briefWork.revisions].some((items) => items.some(belongsToDiscussion));
-  });
+async function findUnused(projectId: string) {
+  const { readDraft } = useWorkspaceStore.getState();
   // One whose draft cannot be read is not known to be empty.
-  for (const candidate of candidates) if ((await readDraft(candidate.id).catch(() => undefined)) === "") return candidate;
+  for (const id of await window.octave.findUnused(projectId).catch(() => [])) if ((await readDraft(id).catch(() => undefined)) === "") return id;
   return undefined;
+}
+
+/** Nobody notices a wait that is shorter. */
+const unseenWait = 200;
+
+/** The Ideas of a project come when they are opened. A frame takes their place only when that takes a while. */
+function IdeasPanel(props: Omit<ComponentProps<typeof IdeasView>, "isContinued">) {
+  const { project, onClose } = props;
+  const status = useProjectIdeas(project.id);
+  const [isSeen, setIsSeen] = useState(false);
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setIsSeen(true), unseenWait);
+    return () => clearTimeout(timer);
+  }, [status]);
+  if (!status) return <IdeasView {...props} isContinued={isSeen} />;
+  return (
+    <Dialog label="Ideas" className={status === "loading" && !isSeen ? "ideas ideas-unseen" : "ideas"} onClose={onClose}>
+      <header>
+        <h2>Ideas</h2>
+        <span aria-hidden>/</span>
+        <span className="home">{project.name}</span>
+      </header>
+      <div className="blank not-loaded" aria-busy={status === "loading"}>
+        <LoadStatus id={ideasKey(project.id)} status={status} what="These ideas" />
+      </div>
+    </Dialog>
+  );
+}
+
+interface LoadStatusProps {
+  id: string;
+  status: "loading" | "failed";
+  what: string;
+}
+
+/** Takes the place of something that the window asks the core for. */
+function NotLoaded(props: LoadStatusProps) {
+  return <main className="blank not-loaded" aria-busy={props.status === "loading"}><LoadStatus {...props} /></main>;
+}
+
+function LoadStatus({ id, status, what }: LoadStatusProps) {
+  const dispatch = useWorkspaceStore((state) => state.dispatch);
+  if (status === "loading") return <p role="status">Loading…</p>;
+  return (
+    <>
+      <p role="alert">{what} could not be loaded. Everything is still saved.</p>
+      <button type="button" className="outline" onClick={() => dispatch({ type: "load-retried", key: id })}>Try again</button>
+    </>
+  );
 }
 
 function Blank({ workspace, coreStopped, onNewProject, onProjects }: { workspace: Pick<WorkspaceData, "projects"> | undefined; coreStopped: boolean; onNewProject: () => void; onProjects: () => void }) {

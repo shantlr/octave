@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { defaultDelivery, emptyBrief, type AgentSelection, type Implementation, type OctaveBridge } from "@octave/contracts";
@@ -17,6 +17,7 @@ import { drawn } from "../support/studio.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 import { checkCopy, copyReply } from "../support/copy-block.ts";
+import { expectPrimary } from "../support/button-colors.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -56,20 +57,17 @@ const hint = (octave: Instance) => octave.page.locator(".composer [role=status]"
 /** The row of an implementation, with the status in it. */
 const row = (octave: Instance, title: string) => octave.row("Octave", title);
 
-test("experiment findings and reviewed delivery continue in the same checkout", async ({ lab, agents }) => {
+import { openLegacyExperiment } from "../support/implementers.ts";
+
+test("legacy experiment findings and reviewed delivery continue in the same checkout", async ({ lab, agents }) => {
   const octave = await open(lab, agents, "experiment", createApp(lab));
   const { page } = octave;
   const capture = async (state: string) => {
     await page.screenshot({ path: `test-reports/screenshots/experiment-${state}.png`, animations: "disabled", scale: "css" });
   };
-  await button(octave, "Experiment Handoff…").click();
   const question = "Can the kite turn smoothly?";
-  await page.getByLabel("Experiment question").fill(question);
-  await page.getByLabel("What to judge").fill("Keep the fabric soft at small sizes.");
-  await capture("G1");
   const pane = page.locator(".experiment-pane");
-  await pane.getByRole("button", { name: "Handoff…" }).click();
-  await button(octave, "Start experiment").click();
+  await openLegacyExperiment(octave, claudeCode, { question, criteria: "Keep the fabric soft at small sizes." });
   const work = await implementationOf(octave, question);
   const claude = await agents.claude(work.scope.markdown);
   const first = await claude.message(1);
@@ -473,28 +471,28 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   const { page } = octave;
   const title = "Agent diagnostics";
 
-  await test.step("the approved brief starts it, and only what is missing is asked", async () => {
+  await test.step("the brief starts it, and only what is missing is asked", async () => {
     await button(octave, "Discussion menu").click();
     await button(octave, "Decisions & brief history").click();
     await octave.page.getByRole("button", { name: "Edit brief" }).click();
     await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
     await page.getByRole("textbox", { name: "Acceptance checks" }).fill("The price is in euros");
-    await button(octave, "Approve & implement").click();
-    expect((await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("Prices have a currency.");
+    await button(octave, "Review handoff").click();
+    const launch = page.locator(".handoff-modal");
+    await expect(launch).toContainText("Prices have a currency.");
+    expect((await workspace(octave)).briefWork.revisions).toEqual([]);
     expect((await workspace(octave)).implementations).toEqual([]);
-    await expect(dialog(octave, "Implement now")).toContainText("Ready 1");
-    await expect(button(octave, "Start")).toBeDisabled();
+    await expect(button(octave, "Approve & start")).toBeDisabled();
     await pick(octave, root);
     await button(octave, "Choose repository…").click();
-    await expect(field(page, "Start from")).toContainText(`main · ${before.head.slice(0, 7)}`);
-    await expect(dialog(octave, "Implement now")).toContainText("3 files in shop have changes that are not committed. They stay there");
-    await expect(field(page, "Model")).toContainText("Haiku");
-    const launch = dialog(octave, "Implement now");
+    await expect(field(page, "Start from")).toHaveText("main");
+    await expect(launch).toContainText("3 files in shop have changes that are not committed. They stay there");
+    await expect(field(page, "Implementation model")).toContainText("Haiku");
     await octave.screenshot("B2-ready");
-    await field(page, "Model").press("ArrowDown");
+    await field(page, "Implementation model").press("ArrowDown");
     await octave.screenshot("B2-model");
     await page.keyboard.press("Escape");
-    await expect(field(page, "Model")).toBeFocused();
+    await expect(field(page, "Implementation model")).toBeFocused();
     await page.evaluate(async () => {
       const bridge = (globalThis as unknown as Window).octave;
       await bridge.pinModel({ backendId: "claude-code", modelId: "haiku" }, true);
@@ -502,17 +500,17 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     });
     await page.keyboard.press("ControlOrMeta+Shift+m");
     await expect(launch.locator(".pinned-strip")).toBeVisible();
-    await expect(field(page, "Model")).toContainText("Luna");
+    await expect(field(page, "Implementation model")).toContainText("Luna");
     await page.keyboard.press("ControlOrMeta+Shift+m");
-    await expect(field(page, "Model")).toContainText("Haiku");
-    const labels = launch.locator(".select > span, .launch-base p[title]");
+    await expect(field(page, "Implementation model")).toContainText("Haiku");
+    const labels = launch.locator(".select > span");
     const originals = await labels.evaluateAll(nodes => nodes.map(node => node.firstChild!.textContent!));
     await labels.evaluateAll(nodes => nodes.forEach(node => node.firstChild!.textContent = "long-branch-or-subject".repeat(12)));
     for (const width of [468, 360]) {
       await launch.evaluate((el, width) => { el.style.width = width + "px"; el.style.maxHeight = "330px"; }, width);
       expect(await launch.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await button(octave, "Start").scrollIntoViewIfNeeded();
-      await expect(button(octave, "Start")).toBeInViewport();
+      await button(octave, "Approve & start").scrollIntoViewIfNeeded();
+      await expect(button(octave, "Approve & start")).toBeInViewport();
       expect(await launch.locator(".select").evaluateAll(nodes => nodes.every(node => {
         const dialog = node.closest("dialog")!.getBoundingClientRect();
         const box = node.getBoundingClientRect();
@@ -717,7 +715,7 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     await review.getByRole("button", { name: "Close review" }).click();
     await expect(octave.page.getByRole("button", { name: "Open comment on price.ts, line 1: Keep the old price." })).toBeVisible();
     await octave.row("Octave", "Agent diagnostics").first().click();
-    await octave.page.getByRole("button", { name: /^Agent diagnostics/ }).last().click();
+    await octave.page.getByRole("button", { name: /^Implementation Agent diagnostics/ }).last().click();
     await octave.message.fill("One thing.");
     await octave.message.press("ControlOrMeta+Enter");
     const next = await agents.claude("One thing.");
@@ -929,7 +927,7 @@ test("two agents implement in one repository at the same time, and a double clic
     await sidebar("both");
     const sources = new Set<string | null>();
     for (const [title, agent] of [["Add a currency", "Claude Code"], ["Remove what is old", "Codex"]] as const) {
-      const session = page.locator(".sessions").getByRole("button", { name: `${title} Working ${agent}`, exact: true });
+      const session = page.locator(".sessions").getByRole("button", { name: `Implementation ${title} Working ${agent}`, exact: true });
       const logo = session.getByRole("img", { name: agent, exact: true });
       const name = session.locator(".agent-name");
       await expect(session.locator('[data-status="Working"] > svg')).toBeVisible();
@@ -1147,6 +1145,61 @@ test("refocusing Quick fix prevents launch until the current branch list arrives
   await expect(button(octave, "Start")).toBeDisabled();
   expect((await workspace(octave)).implementations).toHaveLength(0);
   await octave.quit();
+});
+
+/** The message, Cancel and the main button share one line, and the two buttons stay at its end. */
+async function expectFooterAligned(launch: Locator) {
+  const footer = (await launch.locator("footer").boundingBox())!;
+  const cancel = (await launch.getByRole("button", { name: "Cancel", exact: true }).boundingBox())!;
+  const main = (await launch.locator("footer .primary").boundingBox())!;
+  const message = (await launch.locator("footer > [role=alert]").boundingBox())!;
+  expectNear(main.x + main.width, footer.x + footer.width);
+  expectNear(cancel.x + cancel.width + 8, main.x);
+  expectNear(cancel.y + cancel.height / 2, main.y + main.height / 2);
+  expect(message.x).toBeGreaterThanOrEqual(footer.x - 1);
+  expect(message.x + message.width).toBeLessThanOrEqual(cancel.x);
+  return { cancel, main };
+}
+
+test("the main button of a quick fix stays readable and in place beside a long message", async ({ lab, agents }) => {
+  const root = createApp(lab);
+  const long = "release-of-the-orchard-with-a-name-that-needs-several-lines";
+  git(root, "branch", long);
+  const octave = await open(lab, agents, "launch-button", root);
+  const { page } = octave;
+  const capture = (name: string) => page.screenshot({ path: `test-reports/screenshots/launch-${name}.png`, animations: "disabled", scale: "css" });
+  const startIn = (launch: Locator) => launch.locator("footer .primary");
+
+  await test.step("a quick fix: a long message keeps the buttons where they are", async () => {
+    await openQuickFix(octave, "Check the label");
+    const launch = dialog(octave, "Quick fix");
+    await expectPrimary(startIn(launch), (state) => state === "ready" ? capture("quick-fix-ready") : Promise.resolve());
+    const idle = await expectFooterAligned(launch);
+    await choose(page, "Start from", { value: `refs/heads/${long}` });
+    git(root, "branch", "-m", long, "renamed");
+    await page.evaluate(() => (globalThis as any).dispatchEvent(new Event("focus")));
+    await expect(launch.locator("footer > [role=alert]")).toContainText(long);
+    await expect(launch.locator("footer > [role=alert]")).toHaveCSS("color", await warning(page));
+    await expect(startIn(launch)).toBeDisabled();
+    await expect(startIn(launch)).toHaveCSS("opacity", "0.45");
+    const blocked = await expectFooterAligned(launch);
+    expect([blocked.cancel.x, blocked.main.x, blocked.main.width]).toEqual([idle.cancel.x, idle.main.x, idle.main.width]);
+    await launch.locator("footer > [role=alert]").scrollIntoViewIfNeeded();
+    await capture("quick-fix-long-message");
+    await choose(page, "Start from", { value: "refs/heads/renamed" });
+    await expectPrimary(startIn(launch));
+  });
+  await octave.quit();
+});
+
+/** As the browser computes it. */
+const warning = (page: Page) => page.evaluate(() => {
+  const { document, getComputedStyle } = globalThis as any;
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = "var(--warning)";
+  const { color } = getComputedStyle(probe);
+  probe.remove();
+  return color as string;
 });
 
 test("returning to a repository waits for its new branch list", async ({ lab, agents }) => {
@@ -1999,14 +2052,15 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await openHandoff(octave.page);
   await button(octave, "Edit brief").click();
   await page.getByRole("textbox", { name: "Brief" }).fill("Show the currency next to each price. Keep the amount and its currency together.\n\n## Acceptance checks\n- Show a currency for each price.\n- Keep the original precision.\n- Use the selected currency.\n- Preserve the sort order.\n\n## Ruled out\n- Converting amounts.");
-  await page.keyboard.press("Meta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
   await expect(button(octave, "Approve & start")).toBeEnabled();
-  await expect(page.getByText("shop / main")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Destination" })).toContainText("shop");
+  await expect(field(page, "Merge into")).toHaveText("main");
   await expect(page.getByText("Approved mockup")).toHaveCount(0);
   await chooseModel(page, "Implementation model", longName);
   await octave.screenshot("compact-configured");
   const footer = dialog(octave, "Handoff").locator("footer");
-  await expect(footer.locator("kbd:visible")).toHaveCount(2);
+  await expect(footer.locator("kbd:visible")).toHaveCount(1);
   const centers = await footer.getByRole("region", { name: "Implementation settings" }).locator("button:visible").evaluateAll((buttons) => buttons.map((button) => {
     const rect = button.getBoundingClientRect();
     return rect.y + rect.height / 2;
@@ -2022,7 +2076,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   expect(await footer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await octave.screenshot("compact-narrow");
   await chooseModel(page, "Implementation model", "Haiku 5.5");
-  await page.keyboard.press("Meta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
   const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
   await claude.message(1);
   expect(claude.folder).not.toBe(root);
@@ -2039,7 +2093,7 @@ for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(button(octave, "Approve & start")).toBeEnabled();
 
-    const handoff = page.locator("dialog.compact-brief");
+    const handoff = page.locator("dialog.handoff-modal");
     const scrolled = await handoff.locator("article").evaluate((article) => {
       article.scrollTop = 200;
       return article.scrollTop;
@@ -2048,11 +2102,11 @@ for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
     // Offsets leave out the scale of the fade.
     const layout = () => handoff.evaluate((element) => ({
       size: [element.offsetWidth, element.offsetHeight],
-      parts: [...element.querySelectorAll(":scope > :is(header, article, footer)")].map((part: any) => [part.localName, part.offsetLeft, part.offsetTop, part.offsetWidth, part.offsetHeight]),
+      parts: [...element.querySelectorAll(":scope > :is(header, article, section, footer)")].map((part: any) => [part.localName, part.offsetLeft, part.offsetTop, part.offsetWidth, part.offsetHeight]),
       scrolled: element.querySelector("article")!.scrollTop,
     }));
     const before = await layout();
-    expect(before.parts.map(([name]) => name)).toEqual(["header", "article", "footer"]);
+    expect(before.parts.map(([name]) => name)).toEqual(["header", "article", "section", "footer"]);
     await octave.screenshot(`handoff-${size}-open`);
 
     // The parts of the brief once fell on each other as soon as it began to fade out (6135571a). This holds the fade from
@@ -2110,6 +2164,71 @@ test("reopening an active implementation keeps its checkout until the runner rel
   expect(next.folder).toBe(claude.folder);
   expect(next.resumed).toBe(claude.sessionId);
   await again.quit();
+});
+
+test("agents work with the temporary folder of the system, and a run goes on after its disposable files are gone", async ({ lab, agents }) => {
+  // The long name is what a person has in the profile of the installed app.
+  const temporary = join(lab.root, "the temporary folder of the system");
+  mkdirSync(temporary);
+  const before = await open(lab, agents, "temporary", createApp(lab));
+  await before.quit();
+  const launch = { scenario: "busy-workspace", agents: agents.access, temporary } as const;
+  let octave = await lab.open("temporary", launch);
+  const { root } = octave.launch.profile;
+  // Electron keeps its own. Its socket goes where the path is short, and with the run.
+  expect(await octave.app.evaluate(({ app }) => app.getPath("temp"))).toBe(join(root, "tmp"));
+  if (process.platform === "darwin") expect(readlinkSync(join(root, "user-data", "SingletonSocket")).startsWith(`${process.env["MAC_CHROMIUM_TMPDIR"]}/`)).toBe(true);
+
+  await octave.row("Octave", "Agent diagnostics").click();
+  for (const [agent, text] of [[claudeCode, "Ask Claude"], [codexAgent, "Ask Codex"]] as const) {
+    await octave.page.evaluate(([discussion, choice]) => (globalThis as unknown as Window).octave.chooseAgent(discussion, choice), [fixtureIds.diagnostics, agent] as const);
+    await octave.message.fill(text);
+    await octave.message.press("ControlOrMeta+Enter");
+    const played = agent === claudeCode ? await agents.claude(text) : await agents.codex(text);
+    expect(played.temporary).toBe(temporary);
+    await button(octave, "Stop").click();
+    await expect(button(octave, "Stop")).toBeHidden();
+  }
+
+  // The discussion still has Codex.
+  await openQuickFix(octave, "Check the rounding");
+  await setUp(octave, `printenv TMPDIR > '${join(lab.root, "setup.txt")}'`);
+  await start(octave);
+  const codex = await agents.codex((await implementationOf(octave, "Check the rounding")).scope.markdown);
+  expect(codex.temporary).toBe(temporary);
+  expect(readFileSync(join(lab.root, "setup.txt"), "utf8").trim()).toBe(temporary);
+  await button(octave, "Stop").click();
+  await expect(button(octave, "Stop")).toBeHidden();
+
+  await octave.row("Octave", "Agent diagnostics").click();
+  await octave.page.evaluate(([discussion, choice]) => (globalThis as unknown as Window).octave.chooseAgent(discussion, choice), [fixtureIds.diagnostics, claudeCode] as const);
+  await openQuickFix(octave, "Check the currency");
+  await start(octave);
+  const claude = await agents.claude((await implementationOf(octave, "Check the currency")).scope.markdown);
+  expect(claude.temporary).toBe(temporary);
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  const finish = claude.startReply("Checking");
+  await expect(octave.reply.last()).toHaveText("Checking");
+  await octave.app.close();
+  // As macOS does after some days, and a person who cleans up.
+  for (const path of [temporary, join(root, "tmp")]) rmSync(path, { recursive: true });
+  mkdirSync(temporary);
+  finish(" the price.");
+
+  octave = await lab.open("temporary", launch);
+  await row(octave, "Check the currency").click();
+  await expect(octave.reply.last()).toHaveText("Checking the price.");
+  await expect(issue(octave)).toHaveCount(0);
+  claude.result([first], 100);
+  claude.idle();
+  await expect(button(octave, "Stop")).toBeHidden();
+  await octave.message.fill("Check tax too");
+  await octave.message.press("ControlOrMeta+Enter");
+  const next = await agents.claude("Check tax too");
+  expect([next.folder, next.resumed, next.temporary]).toEqual([claude.folder, claude.sessionId, temporary]);
+  await octave.quit();
 });
 
 test("Stop reaches a runner while the agent is silent about a permission mode change", async ({ lab, agents }) => {
@@ -2205,7 +2324,6 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
   const { page } = octave;
   const handoff = dialog(octave, "Handoff");
   const notice = handoff.getByRole("region", { name: "Mockup inclusion" });
-  const summary = handoff.getByRole("status", { name: "Goes to Implementation" });
   const approvals = async () => (await workspace(octave)).designs.approvals.filter(({ ended }) => !ended).length;
   const reopen = async () => {
     await page.reload();
@@ -2218,19 +2336,16 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
     await reopen();
     await expect(button(octave, "Approve & start")).toBeEnabled();
     await expect(notice).toHaveCount(0);
-    await expect(summary).toHaveCount(0);
   });
 
-  await test.step("a mockup that the brief names is reported as left out", async () => {
+  await test.step("mockups without an approval are reported as left out", async () => {
     await page.evaluate(async (discussionId) => {
       const { designs } = (globalThis as unknown as Window).octave;
       for (const title of ["Price table", "Price cards"]) await designs.add({ revisionId: title.replace(" ", "-"), discussionId, title, html: `<style>body{padding:40px;font:24px system-ui}</style><h1>${title}</h1>`, source: { kind: "paste" }, place: { type: "separate" } });
     }, fixtureIds.diagnostics);
     await reopen();
-    await expect(notice).toContainText("A1 is mentioned in the brief but won’t be sent");
+    await expect(notice).toContainText("A1 and B1 aren’t approved and won’t be sent");
     await expect(notice).toContainText("Price table");
-    await expect(notice).not.toContainText("B1");
-    await expect(summary).toHaveText("Brief only");
     await expect(button(octave, "Start with brief only")).toBeEnabled();
     await octave.screenshot("handoff-reminder");
   });
@@ -2243,22 +2358,19 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
     // The keys of the handoff wait until the preview is closed.
     await page.keyboard.press("ControlOrMeta+Enter");
     await handoff.getByRole("dialog", { name: "A1 preview" }).getByRole("button", { name: "Close" }).click();
-    await expect(summary).toHaveText("Brief only");
     expect(await approvals()).toBe(0);
     expect((await workspace(octave)).implementations).toHaveLength(0);
   });
 
-  await test.step("an approval changes the summary at once, and undoing it brings the reminder back", async () => {
+  await test.step("an approval counts at once, and undoing it brings the reminder back", async () => {
     await notice.getByRole("button", { name: "Approve A1" }).click();
-    await expect(notice).toContainText("A1 will be included");
-    await expect(summary).toHaveText("Brief + 1 mockup");
+    await expect(notice).toContainText("A1 will be included, but B1 won’t be sent");
     await expect(button(octave, "Approve & start")).toBeEnabled();
     await expect(handoff.getByText("Approved mockup")).toHaveCount(0);
     expect(await approvals()).toBe(1);
     await octave.screenshot("handoff-included");
     await notice.getByRole("button", { name: "Undo approval" }).click();
-    await expect(notice).toContainText("A1 is mentioned in the brief but won’t be sent");
-    await expect(summary).toHaveText("Brief only");
+    await expect(notice).toContainText("A1 and B1 aren’t approved and won’t be sent");
     expect(await approvals()).toBe(0);
   });
 
@@ -2271,7 +2383,6 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
     });
     await notice.getByRole("button", { name: "Approve A1" }).click();
     await expect(notice.getByRole("alert")).toHaveText("The approval was not saved. Try again.");
-    await expect(summary).toHaveText("Brief only");
     await expect(button(octave, "Start with brief only")).toBeEnabled();
   });
 

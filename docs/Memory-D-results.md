@@ -44,7 +44,7 @@ More: [no known merge](previews/memory-d/evidence-01-not-merged.png), [reverted]
 
 - Each implementation is one repository with its own entry, in the project of that repository. Two repositories of one brief can have different outcomes.
 - Each destination has its own outcome too, so the same commit can be merged into `develop` and not into `main`.
-- Octave looks at Git when a run ends, at the start, while the Knowledge pane is in use, and once a minute. It only reads, and sees merges and reverts from a terminal too.
+- Octave looks at Git when a run ends, at the start, while the Knowledge pane is in use, and shortly after a branch moved in one of the watched repositories. A check every 10 minutes finds what the system did not report, and tries failed reads again. It only reads, and sees merges and reverts from a terminal too.
 - A repository that cannot be read, a missing commit or a shallow history proves nothing, so the last statement stays, and Git is asked again with the next look.
 - Agents get it as background, never as an instruction. An implementation does not hear about itself, because it has its scope already.
 - Reports of agents cannot repeat, correct or replace these entries. In the pane, they can be left out of a discussion and not be rewritten.

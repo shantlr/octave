@@ -752,7 +752,7 @@ test("local file references open a side pane and image thumbnails enlarge", asyn
   await expect(dialog).toHaveCount(0);
 });
 
-test("a session citation opens its closed discussion", async ({ lab }) => {
+test("a session citation previews its closed discussion, and opens it from there", async ({ lab }) => {
   const octave = await openReplay(lab, "citation", "See [the original discussion](#session-discussion-tabs), [an earlier draft](#session-missing) or [the outline](#session-empty).");
   const prompt = "Can we bring back the last tab I closed, even if I’ve switched projects since then?";
   await octave.page.evaluate(async ({ project, prompt, claude }) => {
@@ -792,6 +792,10 @@ test("a session citation opens its closed discussion", async ({ lab }) => {
   await expect(tip).toBeHidden();
   await expect(link).toBeFocused();
   await link.press("Enter");
+  const open = octave.page.getByRole("complementary", { name: "Session preview" }).getByRole("button", { name: "Open discussion" });
+  await expect(open).toBeFocused();
+  await expect(octave.row("Octave", "Reopening tabs with the keyboard")).toBeHidden();
+  await open.press("Enter");
   await expect(octave.page.getByRole("heading", { name: "Reopening tabs with the keyboard" })).toBeVisible();
   await octave.screenshot("session-opened");
 });
@@ -882,7 +886,7 @@ test("background check stays visible through idle, interruption and retry", asyn
   const row = page.locator(".check").first();
   await expect(row.locator("summary")).toContainText("pnpm test");
   await expect(row.locator("pre")).toBeHidden();
-  const working = page.locator('.discussion[aria-current="true"] [data-status="Working"]');
+  const working = page.locator('.projects .discussion[aria-current="true"] [data-status="Working"]');
   await expect(working).toContainText("0:01");
   await expect(working.locator("svg")).toBeVisible();
   await expect(working.getByRole("img", { name: "Claude Code" })).toBeVisible();

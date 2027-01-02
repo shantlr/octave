@@ -105,7 +105,7 @@
 .dialog.commit-merge footer { margin-top: 18px; padding: 0; border: 0; gap: 10px; }
 .dialog.commit-merge footer .outline { padding: 0 14px; font-weight: 600; }
 .dialog.commit-merge footer .primary { min-width: 0; max-width: 75%; }
-.dialog.commit-merge footer .primary span { display: block; font: inherit; color: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dialog.commit-merge footer .primary span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* The files that a merge commits first. */
 .merge-files { margin-top: 14px; }

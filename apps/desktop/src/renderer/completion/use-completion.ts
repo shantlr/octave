@@ -1,6 +1,8 @@
 import { isLive, type CompletionLook } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useRepeatedLook } from "../looking.ts";
+import { changesMerge } from "../review/relevance.ts";
+import { useWorkspaceStore } from "../workspace.ts";
 
 /** What can happen to the work of an implementation now, or what has happened to it. */
 export function useCompletion(discussionId: string, isWanted: boolean) {
@@ -28,7 +30,7 @@ export function useCompletion(discussionId: string, isWanted: boolean) {
         if (event.run.discussionId !== discussionId || isLive(event.run.status) === wasLive.current) return;
         wasLive.current = isLive(event.run.status);
         lookNow();
-      } else if (event.type === "implementation.changed" || event.type === "repositories.changed") lookNow();
+      } else if (changesMerge(event, discussionId, useWorkspaceStore.getState().workspace)) lookNow();
     });
   }, [discussionId, isWanted, lookNow]);
   /** Also after a look that failed, so nobody waits for more than the first answer. */

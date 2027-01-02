@@ -1,10 +1,9 @@
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { maxTests } from "../packages/agent-acp/src/ledger.ts";
-import { fail, repositoryRoot } from "./launch.ts";
+import { fail, newId, repositoryRoot } from "./launch.ts";
 import { collectSleep, tellSleep } from "./test-sleep.ts";
 
 /**
@@ -20,7 +19,9 @@ const known = Object.keys(scripts).flatMap((name) => (name.startsWith("live:") &
 const wrong = jobs.find((job) => !known.includes(job.split(" ")[0]!));
 if (jobs.length === 0 || wrong !== undefined) fail(`${wrong === undefined ? "Name the live tests" : `Unknown live test: ${wrong}`}. There are ${known.join(", ")}.`);
 
-const folder = mkdtempSync(join(tmpdir(), "octave-live-logs-"));
+// Somebody reads these after the run, so they are beside the other reports and go with the checkout.
+const folder = join(repositoryRoot, "test-reports", `live-${newId()}`);
+mkdirSync(folder, { recursive: true });
 const waiting = jobs.entries();
 let failures = 0;
 const sleep: string[] = [];

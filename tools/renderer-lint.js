@@ -20,6 +20,7 @@ export const submitsNothing = {
   "ideas/ideas-view.tsx": ["New idea"],
   "implementation/implementation-view.tsx": ["nameChoice(choice, implementation)"],
   "implementation/process-warning.tsx": ["View {count}"],
+  "linked-session/linked-session.tsx": ["Open discussion"],
   "markdown.tsx": ["Open in browser"],
   "runner-setup.tsx": ["Open in browser"],
   "studio/map/map-header.tsx": ["reviewLabel(items)"],
@@ -30,6 +31,7 @@ export const submitsNothing = {
 
 /** Buttons whose click nobody waits for, although it starts something, by file. Each entry is a part of what the click does. */
 export const waitsForNothing = {
+  "editors/open-worktree.tsx": ["lookForEditors()"],
   "files/path-tip.tsx": ["copy()"],
   "implementation/approved-brief.tsx": ["copy()"],
   "markdown.tsx": ["copy()"],

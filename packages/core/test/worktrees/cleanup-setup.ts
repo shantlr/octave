@@ -30,7 +30,8 @@ export function reopen(options: Omit<ConstructorParameters<typeof Worktrees>[0],
 }
 
 export const adminFolder = () => join(fixture.repository, ".git", "worktrees", basename(binding.path));
-export const asideFolder = () => join(fixture.root, "removing", readdirSync(join(fixture.root, "removing"))[0]!);
+export const removingRoot = () => join(fixture.root, process.platform === "darwin" ? "removing.noindex" : "removing");
+export const asideFolder = () => join(removingRoot(), readdirSync(removingRoot())[0]!);
 export const write = (name: string, text = "text\n") => writeFileSync(join(binding.path, name), text);
 
 /** The codes that stopped a cleanup. Also proves that the checkout is still there. */

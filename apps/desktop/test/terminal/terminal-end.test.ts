@@ -1,22 +1,27 @@
+import { stopChild, stoppedSleep } from "../../../../tests/support/lifetime.ts";
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { listProcesses } from "../../src/main/terminal/process-tree.ts";
-import { createFolder, createTerminals, createWorld, isAlive, placeOf } from "./support.ts";
+import { cleanup, owner, createFolder, createTerminals, createWorld, isAlive, placeOf } from "./support.ts";
 import { pidIn, until } from "./terminals-setup.ts";
 
 /** Start a program in a session of its own, as a daemon does, and print its number. macOS shows nothing about its own `perl`, except what it still has open. */
-const ownDaemon = `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; $|=1; print "PERL=$$\\n"; $SIG{HUP}=$SIG{TERM}="IGNORE"; sleep 300'`;
-const daemon = `'${process.execPath}' -e 'const c = require("child_process").spawn(process.execPath, ["-e", "process.on(\\"SIGHUP\\",()=>{});process.on(\\"SIGTERM\\",()=>{});setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" }); c.unref(); console.log("DAEMON=" + c.pid)'`;
+const ownDaemon = () => `perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; $|=1; print "PERL=$$\\n"; $SIG{HUP}=$SIG{TERM}="IGNORE"; ${owner.perl} scalar <$owner>'`;
+const daemon = () => {
+  const code = `process.on("SIGHUP",()=>{});process.on("SIGTERM",()=>{});${owner.node}`;
+  return `'${process.execPath}' -e 'const c = require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(code)}], { detached: true, stdio: "ignore" }); c.unref(); console.log("DAEMON=" + c.pid)'`;
+};
+const leftCommand = () => `nohup '${process.execPath}' -e '${owner.node}' >/dev/null 2>&1 & echo LEFT=$!`;
 
 describe("the end of a shell", () => {
   test("`exit` takes it away at once, with everything that it left behind", async () => {
     const { resolve } = await createWorld();
     const { open, tabsOf } = createTerminals(resolve);
     const [one, other] = [await open("own"), await open("own")];
-    one.type(`nohup sleep 301 >/dev/null 2>&1 & echo LEFT=$!\n${daemon}\n${ownDaemon}\n`);
+    one.type(`${leftCommand()}\n${daemon()}\n${ownDaemon()}\n`);
     const labels = ["LEFT", "DAEMON", "PERL"];
     await until(() => labels.every((label) => pidIn(one.text(), label)));
     const pids = labels.map((label) => pidIn(one.text(), label));
@@ -35,6 +40,7 @@ describe("the end of a shell", () => {
     terminals.follow("page", (event) => event.type === "state" && states.push(event.spaces[0]?.tabs[0]?.status ?? "none"));
     const { Terminals } = await import("../../src/main/terminal/terminals.ts");
     const broken = new Terminals({ resolve, folder: createFolder(), shell: { file: "/bin/bash", args: ["--noprofile", "--norc", "-c", "echo no-config-$((1+1)); exit 4"] } });
+    cleanup(() => broken.close());
     let text = "";
     broken.follow("page", (event) => event.type === "state" && states.push(event.spaces[0]?.tabs[0]?.status ?? "none"));
     await broken.startShell({ ...placeOf("own"), tabId: "tab", viewId: "view", cols: 80, rows: 24 }, { owner: {}, send: (event) => "data" in event && (text += event.data) });
@@ -48,11 +54,13 @@ describe("the end of a shell", () => {
     const { resolve, repository } = await createWorld();
     const { terminals, open, tabsOf } = createTerminals(resolve);
     const stranger = spawn("sleep", ["60"], { cwd: repository });
+    cleanup(() => stopChild(stranger));
     const one = await open("own");
-    one.type("(trap '' HUP TERM; sh -c 'echo SUB=$PPID'; while :; do sleep 0.1; done) &\n");
+    one.type(`(trap '' HUP TERM; exec perl -e '$|=1; print "SUB=$$\\n"; ${owner.perl} scalar <$owner>') &\n`);
     // Before the pause it has to be more than a copy of the shell.
-    one.type("sleep 301 & echo PAUSED=$! ; sleep 1 ; kill -STOP $! ; echo PID=$$\n");
-    await until(() => pidIn(one.text()) && pidIn(one.text(), "PAUSED") && pidIn(one.text(), "SUB"));
+    await until(() => pidIn(one.text(), "SUB"));
+    one.type(`${stoppedSleep(owner)} echo PID=$$\n`);
+    await until(() => pidIn(one.text()) && pidIn(one.text(), "PAUSED") && pidIn(one.text(), "WATCHER"));
     const pids = [pidIn(one.text()), pidIn(one.text(), "PAUSED"), pidIn(one.text(), "SUB")];
     expect(await terminals.closeTab(one.tabId, false)).toMatchObject({ status: "in-use", programs: expect.arrayContaining(["sleep"]) });
     expect(pids.every(isAlive)).toBe(true);
@@ -131,14 +139,13 @@ describe("the end of a shell", () => {
     mkdirSync(app, { recursive: true });
     copyFileSync(process.execPath, join(app, "Editor"));
     const one = await open("own");
-    one.type(`perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; $|=1; print "EDITOR=$$\\n"; open STDOUT, ">/dev/null"; open STDERR, ">/dev/null"; exec @ARGV' '${join(app, "Editor")}' -e 'setInterval(()=>{},1000)' </dev/null; echo PID=$$\n`);
+    one.type(`perl -MPOSIX -e 'exit if fork; POSIX::setsid(); exit if fork; $|=1; print "EDITOR=$$\\n"; open STDOUT, ">/dev/null"; open STDERR, ">/dev/null"; exec @ARGV' '${join(app, "Editor")}' -e '${owner.node}' </dev/null; echo PID=$$\n`);
     await until(() => pidIn(one.text(), "EDITOR") && pidIn(one.text()));
     const editor = pidIn(one.text(), "EDITOR");
     await expect.poll(async () => (await listProcesses())!.find(({ pid }) => pid === editor)?.path, { timeout: 20_000 }).toContain("Editor.app");
     expect(await terminals.endAll()).toEqual([]);
     expect(isAlive(pidIn(one.text()))).toBe(false);
     expect(isAlive(editor)).toBe(true);
-    process.kill(editor);
   });
 });
 
@@ -184,7 +191,8 @@ test("after a crash, the next start ends what is left, and no process that only 
   const { repository } = await createWorld();
   const folder = createFolder();
   const script = fileURLToPath(new URL("./crash-host.ts", import.meta.url));
-  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, repository, folder, `nohup sleep 301 >/dev/null 2>&1 & echo LEFT=$! ; ${daemon}; echo SHELL=$$\n`], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", script, repository, folder, `${leftCommand()}\n${daemon()}; echo SHELL=$$\n`], { stdio: ["pipe", "pipe", "inherit"] });
+  cleanup(() => stopChild(child));
   let output = "";
   child.stdout.on("data", (part) => (output += part));
   await until(() => output.includes("WRITTEN"));
@@ -196,6 +204,7 @@ test("after a crash, the next start ends what is left, and no process that only 
   expect(isAlive(pids[1]!)).toBe(true);
 
   const stranger = spawn("sleep", ["60"]);
+  cleanup(() => stopChild(stranger));
   const file = join(folder, "terminal-processes.json");
   const entries = JSON.parse(readFileSync(file, "utf8")) as { known: unknown[] }[];
   entries[0]!.known.push({ pid: stranger.pid, started: "Mon Jan 1 00:00:00 2024" });

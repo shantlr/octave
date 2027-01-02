@@ -8,6 +8,7 @@ import { _electron, type ElectronApplication, type Page } from "@playwright/test
 import type { OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
+import { approveShown } from "../../../tests/support/handoff.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
@@ -122,11 +123,7 @@ try {
   check("the reply beside it ended as usual, as one run", second!.status === "completed" && (await ownRuns()).length === 2);
 
   await button("Preview").click();
-  await button("Approve & implement").click();
-  await page.getByRole("dialog", { name: "Implement now" }).waitFor();
-  await page.keyboard.press("Escape");
-  await page.locator("dialog").waitFor({ state: "detached" });
-  await openHistory();
+  await approveShown(page, second!.discussionId);
   await button("Ready").click();
   const approved = await saveAs("approved.md");
   await shoot("live-brief-2-ready");

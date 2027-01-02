@@ -1,7 +1,22 @@
 import type { BriefRevision } from "./brief.ts";
 import type { Implementation } from "./implementations.ts";
 
+export type BriefType = "implementation" | "experiment";
+
+export function experimentProblem(document: string) {
+  const sections = document.split(/^##[ \t]+/m).slice(1);
+  for (const field of ["Question", "Objective", "Judging criteria"]) {
+    const filled = sections.some(section => {
+      const [heading, ...lines] = section.split("\n");
+      return heading?.trim().toLowerCase() === field.toLowerCase() && lines.some(line => /[\p{L}\p{N}]/u.test(line));
+    });
+    if (!filled) return `Add a ## ${field} section with its contents before Handoff.`;
+  }
+  return undefined;
+}
+
 export interface Outcome {
+  type?: BriefType;
   id: string;
   title: string;
   document: string;
@@ -22,7 +37,7 @@ export interface Plan {
 }
 
 /** The one rule for when work gets a brief of its own. Every place that instructs an agent about it uses these words. */
-export const splittingRule = `How to split work into briefs: decide it yourself and never ask how to split. One brief is the default. Related changes stay together in it, and so do several simple changes, even when they are independent of each other or could ship separately. Only a substantial feature that is separate from the rest gets a brief of its own, automatically. When the person wants parts of a feature handed off separately, each part gets a brief of its own too, and a part that needs another one requires it. Coding, testing and review steps stay in the brief of their feature. When the person wants everything together or in one go, put it into one brief in the same reply. Never answer that with a shared branch and several Handoffs. Briefs that were not launched can be merged into one at any time, also when they are approved.`;
+export const splittingRule = `For an explicit experiment request always use coordinate_briefs, even for one brief. Read first. Save type "experiment" with nonempty Markdown sections ## Question, ## Objective and ## Judging criteria. Use main unless a destination exists. Preserve the existing delivery brief, unrelated edits and links. Add the experiment ID to requires when delivery depends on its findings. Revise the same ID on follow-ups. Only report ready after verifying the saved result. Findings alone never authorize changing delivery or starting work. Other briefs default to implementation. How to split work into briefs: decide it yourself and never ask how to split. One brief is the default. Related changes stay together in it, and so do several simple changes, even when they are independent of each other or could ship separately. Only a substantial feature that is separate from the rest gets a brief of its own, automatically. When the person wants parts of a feature handed off separately, each part gets a brief of its own too, and a part that needs another one requires it. Coding, testing and review steps stay in the brief of their feature. When the person wants everything together or in one go, put it into one brief in the same reply. Never answer that with a shared branch and several Handoffs. Briefs that were not launched can be merged into one at any time, also when they are approved.`;
 
 /** The one rule for the branch of a plan, for every place that instructs an agent about it. */
 export const branchRule = `How to set the branch of a plan: when several briefs build one feature together, above all when one requires another, suggest a short shared branch name for it yourself, such as feature/message-editor, and name it in your reply. The person can edit or replace it in the Brief pane before the first Handoff. Nothing is created in Git until then. Use main for a single brief and for briefs that have nothing to do with each other. A shared branch is never the answer to a wish for everything together or in one go: that is one brief on main. When the person names a branch, use that one.`;
@@ -49,14 +64,15 @@ export function parsePlan(value: unknown): Plan {
   if (!isBranchName(branch) || !Array.isArray(outcomes) || !outcomes.length || outcomes.length > 100) throw Error("Invalid branch or outcomes");
   const ids = new Set<string>();
   const list = (items: string[]) => Array.isArray(items) && items.every(id => typeof id === "string" && id.length <= 256) && new Set(items).size === items.length;
-  const nodes = outcomes.map(({ id, title, document, requires, mockups }) => {
+  const nodes = outcomes.map(({ type, id, title, document, requires, mockups }) => {
     if (typeof id !== "string" || !/^[\w-]{1,80}$/.test(id)) throw Error("Every brief needs an ID of up to 80 letters, digits, dashes or underscores");
     if (ids.has(id)) throw Error(`Two briefs have the ID "${id}"`);
     if (typeof title !== "string" || !title.trim() || title.length > 180) throw Error(`Brief "${id}" needs a title of up to 180 characters`);
     if (typeof document !== "string" || document.length > 60000) throw Error(`Brief "${id}" needs a document of up to 60000 characters`);
     if (!list(requires) || !list(mockups)) throw Error(`Brief "${id}" needs lists of different IDs for requires and mockups`);
     ids.add(id);
-    return { id, title, document, requires, mockups };
+    if (type !== undefined && type !== "implementation" && type !== "experiment") throw Error("Invalid brief type");
+    return { id, title, document, requires, mockups, ...(type === "experiment" && { type }) };
   });
   for (const { id, requires } of nodes) {
     const missing = requires.find(parent => !ids.has(parent));
@@ -78,9 +94,12 @@ export function outcomeId(revision: BriefRevision) {
   return revision.artifacts.find(ref => ref.kind === "outcome")?.id;
 }
 
+/** Also the brief that there was before the plan. */
+export const isOfOutcome = (plan: Plan, id: string, revision: BriefRevision) => outcomeId(revision) === id || plan.history?.[id]?.originalRevision === revision.id;
+
 export function planRows(plan: Plan, discussionId: string, revisions: BriefRevision[], implementations: Implementation[]) {
   const runs = plan.outcomes.map(node => {
-    const own = revisions.filter(r => r.discussionId === discussionId && (outcomeId(r) === node.id || plan.history?.[node.id]?.originalRevision === r.id));
+    const own = revisions.filter(r => r.discussionId === discussionId && isOfOutcome(plan, node.id, r));
     const run = implementations.findLast(i => !i.isDropped && i.scope.type === "brief" && own.some(r => i.scope.type === "brief" && i.scope.revisionId === r.id));
     return { node, run };
   });
@@ -88,6 +107,8 @@ export function planRows(plan: Plan, discussionId: string, revisions: BriefRevis
     const parents = node.requires.map(id => runs.find(row => row.node.id === id)?.run);
     // A shared branch keeps its commits when it goes into main, so later work can start there too.
     const waitingFor = node.requires.filter((_, index) => {
+      const experiment = parents[index]?.scope.experiment;
+      if (experiment) return !experiment.shares.length;
       const merge = parents[index]?.completion;
       return merge?.status !== "merged" || ![mainRef, "refs/heads/" + plan.branch].includes(merge.targetRef);
     });
@@ -101,6 +122,6 @@ export function planRows(plan: Plan, discussionId: string, revisions: BriefRevis
 export function planProgress(rows: ReturnType<typeof planRows>) {
   const merged = rows.filter(({ run }) => run?.completion?.status === "merged");
   const drafts = rows.filter(({ run }) => !run);
-  const underway = rows.filter((row) => !merged.includes(row) && !drafts.includes(row));
+  const underway = rows.filter((row) => !row.run?.scope.experiment && !merged.includes(row) && !drafts.includes(row));
   return { merged, drafts, underway, canMerge: merged.length > 0 && underway.length === 0 };
 }

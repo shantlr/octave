@@ -43,7 +43,7 @@ test.each([["claude-code", "auto"], ["codex", "agent"]] as const)("%s delegates 
   else {
     expect(auto.session._meta).toMatchObject({ claudeCode: { options: { settingSources: [], strictMcpConfig: true } } });
     expect(ask.session._meta).toMatchObject({ claudeCode: { options: {
-      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: workspace.gitFolders } },
+      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: true, filesystem: { allowWrite: workspace.gitFolders } },
       settings: { permissions: { ask: ["Bash"] } },
     } } });
   }

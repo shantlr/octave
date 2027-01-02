@@ -1,22 +1,18 @@
-import { mayInspectProcesses } from "./process-commands.ts";
+import { failsInSandbox, mayInspectProcesses } from "./process-commands.ts";
 import { standardCommand } from "./standard.ts";
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import { BackgroundWork, RequestPermissionSubject, SessionUpdate, type RequestPermissionRequest, type ToolCallUpdate } from "@agentclientprotocol/sdk/experimental/v2/unstable";
 import { verifyRepository } from "@octave/core";
 import type { Decision } from "@octave/contracts";
 import type { SessionEvent } from "./events.ts";
-import { researchTools, writeLimit } from "./providers.ts";
-import { networkAccess, networkTool, runnerQuestion, shellCommand, type RunnerQuestion } from "./runner-question.ts";
+import { researchTools } from "./providers.ts";
+import { networkAccess, networkTool, permissionQuestion, type PermissionQuestion } from "./permission-question.ts";
 import type { SessionOptions } from "./session.ts";
 import { shortenPaths } from "./updates.ts";
 
 type Command = ReturnType<typeof repeatableCommand>;
-/**
- * `shell` is a command that a Brainstorm session or a session on a runner can ask about. Only Codex can ask for one outside of its
- * sandbox.
- */
-interface Question extends RunnerQuestion {
+interface Question extends PermissionQuestion {
   command: Command;
   sensitive?: string;
 }
@@ -29,10 +25,8 @@ export class SessionPermissions {
   readonly #options: Options;
   readonly #emit: Emit;
   readonly #open = new Map<string, (decision?: Decision) => void>();
-  readonly #blocked = new Set<string>();
   /** Each thing that was refused is noted once, however often the agent tries. */
   readonly #noted = new Set<string>();
-  readonly #edits = new Map<string, ToolCallUpdate>();
   readonly #commands = new CommandWatch();
   /** A program can open many connections to one address, and tries again after a denial. One answer counts for all of them. */
   readonly #hosts = new Map<string, Promise<Decision | undefined>>();
@@ -53,41 +47,51 @@ export class SessionPermissions {
     const { role, runner, provider, researchRoots, approvedCommands, cwd } = this.#options;
     // File reads go through the worker's single-read tool, including symlink resolution.
     if (this.#options.octie) return {deny:true};
-    if (runner) {
-      const question = allowOnce === undefined ? undefined : runnerQuestion(request, provider.backendId, cwd, runner.readOnly);
-      return question ? { command: undefined, ...question } : { deny: true };
-    }
-    const shell = role === "brainstorm" && allowOnce !== undefined ? shellCommand(request, provider.backendId) : undefined;
-    if (parent && allowOnce !== undefined && (role === "brainstorm" || role === "implementation")) {
-      const operation = standardCommand(request, provider.backendId, cwd, researchRoots);
+    const { backendId } = provider;
+    if (role === "draft") return this.#draftPolicy(request, allowOnce);
+    const readOnly = runner?.readOnly !== undefined ? [runner.readOnly] : researchRoots;
+    const question = allowOnce === undefined ? undefined : permissionQuestion(request, backendId, cwd, readOnly);
+    if (runner) return question ? { command: undefined, ...question } : { deny: true };
+    const repeatable = () => (parent && allowOnce !== undefined && approvedCommands ? repeatableCommand(request, backendId, cwd) : undefined);
+    if (role === undefined) return { command: repeatable() };
+    const shell = question?.shell;
+    const isBrainstorm = role === "brainstorm";
+    // In an implementation, a command of Claude Code asks also when it stays in the sandbox. That needs no warning. A read-only
+    // discussion has no sandbox that could hold one.
+    const shown = shell && (role !== "implementation" || shell.outsideSandbox) ? { shell: role === "discussion" ? { ...shell, outsideSandbox: true } : shell } : {};
+    if (parent && allowOnce !== undefined && (isBrainstorm || role === "implementation")) {
+      const operation = standardCommand(request, backendId, cwd, researchRoots);
       if (operation === "routine") return { allow: allowOnce };
-      if (operation && "sensitive" in operation) return { command: undefined, sensitive: operation.sensitive, ...(shell && { shell }) };
-      if (operation && "projectPath" in operation && role === "brainstorm" &&
+      if (operation && "sensitive" in operation) return { command: undefined, sensitive: operation.sensitive, ...shown };
+      if (operation && "projectPath" in operation && isBrainstorm &&
           await attachedPath(operation.projectPath, operation.projectPath, researchRoots)) return { allow: allowOnce };
     }
-    // Every command of Claude Code comes here before it runs. Only an inspection of processes can leave its sandbox.
-    if (shell && allowOnce !== undefined && provider.backendId === "claude-code" && !mayInspectProcesses(shell.text)) return { allow: allowOnce };
-    const command = parent && allowOnce !== undefined && approvedCommands ? repeatableCommand(request, provider.backendId, cwd) : undefined;
+    // Every command of Claude Code comes here before it runs. Without a request to leave the sandbox, only an inspection of processes can do that.
+    if (isBrainstorm && shell && !shell.outsideSandbox && allowOnce !== undefined && !mayInspectProcesses(shell.text)) return { allow: allowOnce };
+    if (shell && !shell.outsideSandbox && allowOnce !== undefined && role !== "discussion" && failsInSandbox(shell.text)) return { allow: allowOnce };
     // Whatever it asks for, the person decides. A command of a subagent is never remembered.
-    if (shell) return { command, shell };
-    if (role === "brainstorm" || role === "discussion" || role === "draft") {
-      const { subject } = request;
-      const tool = provider.backendId === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
-      const brainstorm = role === "brainstorm";
-      if (allowOnce !== undefined && tool) {
-        if (brainstorm && parent && (tool.name === "Write" || tool.name === "Edit") && workspaceEdit(tool.rawInput, cwd)) return { allow: allowOnce };
-        if ((brainstorm || (role === "draft" && tool.name === "Read")) && await sharedRead(tool.name, tool.rawInput, researchRoots)) return { allow: allowOnce };
-      }
-      if (role === "draft" || !researchTools.includes(tool?.name ?? "")) return { deny: true };
+    if (shell) return { command: repeatable(), ...shown };
+    const tool = claudeTool(request, backendId);
+    if (isBrainstorm && allowOnce !== undefined && tool) {
+      if (parent && (tool.name === "Write" || tool.name === "Edit") && workspaceEdit(tool.rawInput, cwd)) return { allow: allowOnce };
+      if (await sharedRead(tool.name, tool.rawInput, researchRoots)) return { allow: allowOnce };
     }
-    return { command };
+    // The adapter describes the tools for research well enough, and in an implementation also what has no question of its own.
+    if (question && !researchTools.includes(tool?.name ?? "")) return { command: undefined, ...question };
+    return role === "implementation" || tool && researchTools.includes(tool.name ?? "") ? { command: repeatable() } : { deny: true };
+  }
+
+  /** Nobody can answer while a draft is written, so it only reads. */
+  async #draftPolicy(request: RequestPermissionRequest, allowOnce: string | undefined): Promise<Policy> {
+    const tool = claudeTool(request, this.#options.provider.backendId);
+    const mayRead = allowOnce !== undefined && tool?.name === "Read" && await sharedRead(tool.name, tool.rawInput, this.#options.researchRoots);
+    return mayRead ? { allow: allowOnce } : { deny: true };
   }
 
   /** Notes in the transcript that Octave refused something itself. The agent hears the same words as after a Deny. */
   block(request: RequestPermissionRequest) {
     const { subject } = request;
     const call = subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
-    if (call) this.#blocked.add(call.toolCallId);
     const command = subject && RequestPermissionSubject.isCommand(subject) ? subject.command : undefined;
     const title = command ?? describeCall(call) ?? request.title;
     this.#emitBlocked(title, call?.toolCallId);
@@ -97,28 +101,8 @@ export class SessionPermissions {
   /** Hears of everything that the agent says about its tools. */
   watch(update: SessionUpdate) {
     if (this.#options.provider.backendId !== "claude-code") return;
-    if (SessionUpdate.isToolCallUpdate(update)) this.#watchEdit(update);
     // The next command may ask again about an address that was denied to an earlier one.
-    if (this.#options.runner && this.#commands.apply(update)) this.#deniedHosts.clear();
-  }
-
-  /**
-   * Claude Code refuses edits outside of the workspace by itself, because Octave told it to, and then asks nothing.
-   * Only the words of that setting or rule tell such a refusal from an edit that failed. An update leaves out what did not change.
-   */
-  #watchEdit(update: ToolCallUpdate) {
-    const { role, runner, cwd } = this.#options;
-    if (role !== "brainstorm" && !runner) return;
-    const given = Object.fromEntries(Object.entries(update).filter(([, value]) => value != null));
-    const call = { ...this.#edits.get(update.toolCallId), ...given } as ToolCallUpdate;
-    if (!editTools.includes(call.name ?? "")) return;
-    this.#edits.set(call.toolCallId, call);
-    if (call.status !== "failed" || this.#blocked.has(call.toolCallId)) return;
-    const reason = JSON.stringify(call.content ?? "");
-    // The person can have rules of their own on a runner. Only this folder is protected by Octave.
-    if (runner ? !runner.readOnly || !reason.includes(denyRule) || !isInside(runner.readOnly, editedFile(call.rawInput), cwd) : !reason.includes(writeLimit)) return;
-    this.#blocked.add(call.toolCallId);
-    this.#emitBlocked(describeCall(call) ?? "Edit", call.toolCallId);
+    if (this.#commands.apply(update)) this.#deniedHosts.clear();
   }
 
   #emitBlocked(title: string, activityId?: string) {
@@ -222,14 +206,8 @@ class CommandWatch {
   }
 }
 
-const editTools = ["Write", "Edit", "NotebookEdit"];
-/** Claude Code names no rule when one of them refuses an edit. */
-const denyRule = "denied by your permission settings";
-
-const editedFile = (input: unknown) => (input && typeof input === "object" && "file_path" in input && typeof input.file_path === "string" ? input.file_path : undefined);
-
-function isInside(folder: string, file: string | undefined, cwd: string) {
-  return file !== undefined && resolve(cwd, file).startsWith(folder + sep);
+function claudeTool({ subject }: RequestPermissionRequest, backend: string) {
+  return backend === "claude-code" && subject && RequestPermissionSubject.isToolCall(subject) ? subject.toolCall : undefined;
 }
 
 function describeCall(call: ToolCallUpdate | undefined) {

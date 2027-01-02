@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { emptyBrief, plainLine } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { sampleSelection } from "../src/sample-catalog.ts";
 import { Store } from "../src/store.ts";
@@ -28,13 +29,13 @@ function talk(id: string, homeProjectId: string, texts: string[], linkedProjectI
 const search = (query: string, projectId = "shop") => store.searchHistory(projectId, query).map(({ entryId }) => entryId).sort();
 
 /** `work` came from `plan`. */
-function implement(work: string, plan: string, projectId: string) {
+function implement(work: string, plan: string, projectId: string, scope: object = {}) {
   // An open store does not share its database.
   store.close();
   const database = new DatabaseSync(join(folder, "octave.db"));
   database.prepare("INSERT INTO project_repositories(id,project_id,path,position) VALUES('repo',?,'sample',1)").run(projectId);
   database.prepare(`INSERT INTO implementations(id,launch_id,request,discussion_id,planning_discussion_id,repository_id,scope,base_ref,agent,created_at,base,status,setup_state)
-    VALUES('work','launch','{}',?,?,'repo','{}','main','{}','2026-03-01','abc','started','none')`).run(work, plan);
+    VALUES('work','launch','{}',?,?,'repo',?,'main','{}','2026-03-01','abc','started','none')`).run(work, plan, JSON.stringify(scope));
   database.close();
   store = new Store(databasePath(folder));
 }
@@ -89,7 +90,21 @@ test("an implementation in another project belongs to the same work, in both dir
   expect(search("currency", "docs")).toEqual(["plan-0", "work-0"]);
 });
 
-test("an opening is the first message of the person", () => {
+test("an opened implementation brings its discussion along, which still says how its last run went", () => {
+  talk("plan", "shop", ["Plan the price"]);
+  talk("work", "shop", ["Build the price"]);
+  for (const id of ["plan", "work"]) store.setClosedAt(id, null);
+  implement("work", "plan", "shop", { type: "goal", title: "Price", markdown: "Build the price." });
+  const view = store.snapshot({ opened: ["work"], ideas: [], drafts: [] });
+  expect(view.details!.toSorted()).toEqual(["plan", "work"]);
+  expect(Object.keys(view.older)).toEqual(["work"]);
+  expect(view.runs.map(({ id }) => id).sort()).toEqual(["run-plan", "run-work"]);
+  expect(view.entries.map(({ discussionId }) => discussionId)).toEqual(["work"]);
+  expect(view.implementations[0]!.scope.markdown).toBe("Build the price.");
+  expect(store.snapshot({ opened: ["plan"], ideas: [], drafts: [] }).implementations[0]!.scope).toEqual({ type: "goal", title: "Price", markdown: "" });
+});
+
+test("a topic is the first message of the person when there is no goal", () => {
   talk("prices", "shop", ["Show the price", "It is there", "Thanks"]);
   talk("empty", "shop", []);
   talk("foreign", "docs", ["Something else"]);
@@ -97,5 +112,22 @@ test("an opening is the first message of the person", () => {
   expect(store.firstPrompt("empty")).toBeNull();
   expect(store.firstPrompt("foreign")).toBe("Something else");
   expect(store.firstPrompt("missing")).toBeNull();
-  expect(store.historyOpenings("shop")).toEqual([{ discussionId: "prices", text: "Show the price" }]);
+  expect(store.historyTopics(["prices", "empty", "missing"])).toEqual([{ discussionId: "prices", opening: "Show the price" }]);
+});
+
+test("a topic is the goal of a brief, a plan or the work, and then nobody reads the messages", () => {
+  for (const id of ["brief", "planned", "blank", "work"]) talk(id, "shop", [`Hello from ${id}`]);
+  const document = "Show the **total**.\n\n## Acceptance checks\n- One";
+  store.briefs.save("brief", { ...emptyBrief, goal: "Show the price.\n\nAnd more." });
+  store.briefs.save("planned", { ...emptyBrief, goal: "Old", plan: { branch: "main", outcomes: [{ id: "a", title: "A", document, requires: [], mockups: [] }] } });
+  store.briefs.save("blank", { ...emptyBrief, goal: "---" });
+  implement("work", "brief", "shop", { type: "brief", title: "Price", markdown: "# Price\n\nProject: Shop\n\n## Goal\n\nExport the price.\n\n## Acceptance checks\n\n- One\n" });
+  const topics = new Map(store.historyTopics(["brief", "planned", "blank", "work"]).map(({ discussionId, ...topic }) => [discussionId, topic]));
+  expect(Object.fromEntries(topics)).toEqual({ brief: { goal: "Show the price." }, planned: { goal: "Show the total." }, blank: { opening: "Hello from blank" }, work: { goal: "Export the price." } });
+});
+
+test("a line has the first words and no Markdown", () => {
+  expect(plainLine("\n---\n\n## The [price](https://example.com)\nof `total`\n\nMore")).toBe("The price of total");
+  expect(plainLine("- one\n- two")).toBe("one two");
+  expect(plainLine("snake_case stays, 2 * 3 too")).toBe("snake_case stays, 2 * 3 too");
 });

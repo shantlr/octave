@@ -11,6 +11,7 @@ import { ScopePane } from "./implementation/scope-pane.tsx";
 import { KnowledgePane } from "./knowledge/knowledge-pane.tsx";
 import type { KnowledgeControl } from "./knowledge/use-knowledge.ts";
 import type { DiscussionPanes } from "./panes.ts";
+import { LinkedSession } from "./linked-session/linked-session.tsx";
 import { PaneMotion } from "./right-pane.tsx";
 import { SourcePane } from "./reply-sources/source-pane.tsx";
 import type { KnowledgeByReply } from "./reply-sources/use-reply-knowledge.ts";
@@ -29,15 +30,17 @@ interface Props {
   studio: StudioControl;
   brief: BriefControl;
   onBrief: (brief: Brief) => void;
-  onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
+  onHandoff: (briefId?: string) => void;
   knowledge: KnowledgeControl;
   /** Opens the knowledge of the project: a topic, or the rules. */
   onKnowledge: (topic?: string) => void;
   replyKnowledge: KnowledgeByReply;
   onOpenIdea: (id: string) => void;
+  /** Leaves this discussion for another one. */
+  onOpenSession: (discussionId: string) => unknown;
 }
 
-export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onKnowledge, replyKnowledge, onOpenIdea }: Props) {
+export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onKnowledge, replyKnowledge, onOpenIdea, onOpenSession }: Props) {
   const defaults = useWorkspaceFields(({ catalog, defaultAgent, implementations }) => ({ catalog, defaultAgent, exploring: experimentOf(implementations.find(item => item.discussionId === discussion.id))?.started === false }));
   const { id } = discussion;
   const pane = panes.active(id);
@@ -55,6 +58,9 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       break;
     case "source":
       content = <SourcePane discussionId={id} source={pane.source} isLeaving={pane.isLeaving === true} knowledge={replyKnowledge.get(pane.source.runId)} panes={panes} />;
+      break;
+    case "session":
+      content = <LinkedSession discussionId={id} sessionId={pane.sessionId} opened={pane !== initial && !pane.isLeaving ? pane : undefined} panes={panes} onOpen={onOpenSession} />;
       break;
     case "scope":
       content = <ScopePane discussionId={id} panes={panes} />;
@@ -88,7 +94,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       content = <TerminalPane discussion={discussion} panes={panes} commandIn={pane.commandIn} />;
       break;
     case "brief":
-      content = <BriefPane discussion={discussion} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} />;
+      content = <BriefPane discussion={discussion} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} onOpenSession={onOpenSession} />;
       break;
     case "knowledge":
       content = (

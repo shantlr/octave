@@ -35,7 +35,7 @@ async function open(lab: Lab, profile: string, { installed = ["Visual Studio Cod
   octave.page.on("pageerror", ({ message }) => problems.push(message));
   await resize(octave, 1440);
   await button(octave, "Stop").click();
-  const roots = names.map((name) => createShop(lab, name));
+  const roots = await Promise.all(names.map((name) => createShop(lab, name)));
   if (roots.length > 0) await addRepositories(octave, ...roots);
   return { octave, page: octave.page, editors, roots, problems };
 }

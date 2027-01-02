@@ -1,9 +1,11 @@
+import type { BriefNavigation } from "./brief/draft-rows.tsx";
 import type { SessionButton } from "./session-selection.tsx";
 import { useShortcuts } from "./ui/keys.ts";
 import type { Discussion } from "@octave/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { dragBy, insertRows, shiftOf, startDrag, stepRows, type RowDrag } from "./row-drag.ts";
+import { glide } from "./glide.ts";
 import { brainstormOf, type Parents } from "./session-families.ts";
 import { SessionGroup } from "./session-group.tsx";
 
@@ -17,7 +19,7 @@ interface Props {
   sessionButton: SessionButton;
   isSelected: (id: string) => boolean;
   actions: (discussion: Discussion) => ReactNode;
-  drafts: (discussion: Discussion) => ReactNode;
+  briefs: BriefNavigation;
   /** Goes below the row and its sessions. */
   below: (discussion: Discussion) => ReactNode;
   children: (discussion: Discussion, collapsed?: boolean) => ReactNode;
@@ -71,7 +73,7 @@ function navigateRows(event: ReactKeyboardEvent<HTMLUListElement>) {
   }
 }
 
-export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, drafts, sessionButton, isSelected, below, children }: Props) {
+export function DiscussionList({ onOrder, discussions, parents, order, selectedId, onSelect, actions, briefs, sessionButton, isSelected, below, children }: Props) {
   const positions = new Map(order?.map((id, index) => [id, index]));
   // Only rank current members. New discussions precede the saved order.
   const ordered = discussions.toSorted((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
@@ -108,21 +110,7 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
   // Neighbors use translate for their slot and animate only the remaining distance
   // with transform. On drop the DOM takes over the slot without disturbing that animation.
   function moveRows(selector: string, update: () => void, timing: KeyframeAnimationOptions) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      flushSync(update);
-      return;
-    }
-    const items = Array.from(list.current!.querySelectorAll(selector));
-    const positions = items.map(item => ({ item, top: item.getBoundingClientRect().top }));
-    flushSync(update);
-    const changed = positions.filter(({ item, top }) => Math.abs(item.getBoundingClientRect().top - top) > 0.01);
-    for (const { item } of changed) {
-      for (const animation of item.getAnimations()) animation.cancel();
-    }
-    const moves = changed.map(({ item, top }) => ({ item, delta: top - item.getBoundingClientRect().top }));
-    for (const { item, delta } of moves) {
-      if (delta) item.animate([{ transform: `translateY(${delta}px)` }, { transform: "none" }], timing);
-    }
+    glide(Array.from(list.current!.querySelectorAll(selector)), () => flushSync(update), timing);
   }
 
   /** Ends a drag or a keyboard move. Without a new order, every row returns to its place. */
@@ -187,7 +175,7 @@ export function DiscussionList({ onOrder, discussions, parents, order, selectedI
               }}
               parent={discussion}
               actions={actions}
-              drafts={drafts}
+              briefs={briefs}
               sessionButton={sessionButton}
               sessions={sessions}
               selectedId={selectedId}

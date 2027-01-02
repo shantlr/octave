@@ -38,6 +38,7 @@ export class FakeCodex {
   /** What the last thread and the last turn were asked to be: folder, sandbox and the rest. */
   thread: Frame = {};
   turn: Frame = {};
+  temporary: string | undefined;
   /** What it answers about installed skills. */
   skills: string[] = [];
   /** Asks for the tools that it was given when a thread starts, as the real one does. */
@@ -54,6 +55,7 @@ export class FakeCodex {
 
   start(program: Program) {
     this.#program = program;
+    this.temporary = program.temporary;
   }
 
   receive(frame: Frame) {

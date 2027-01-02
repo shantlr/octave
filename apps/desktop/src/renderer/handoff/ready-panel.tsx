@@ -22,12 +22,12 @@ interface ReadyPanelProps {
   onCopy: (markdown: string) => void;
   onSave: (name: string, markdown: string) => Promise<void>;
   onSaveFolder: (revisionId: string) => Promise<void>;
-  onImplement: (revision: BriefRevision) => void;
+  onHandoff: (revision: BriefRevision) => void;
   onOpen: (discussionId: string) => void;
 }
 
 /** An approved brief. It is stored as it was shown, and nothing here writes it anew. */
-export function ReadyPanel({ revisions, revision, workspace, designs, status, isExporting, onChoose, onCopy, onSave, onSaveFolder, onImplement, onOpen }: ReadyPanelProps) {
+export function ReadyPanel({ revisions, revision, workspace, designs, status, isExporting, onChoose, onCopy, onSave, onSaveFolder, onHandoff, onOpen }: ReadyPanelProps) {
   const { markdown, title, approvedAt } = revision;
   const references = briefDesigns(revision);
   const started = workspace.implementations.filter(({ scope }) => scope.type === "brief" && scope.revisionId === revision.id);
@@ -53,8 +53,8 @@ export function ReadyPanel({ revisions, revision, workspace, designs, status, is
         <button className="outline" onClick={() => onCopy(markdown)}>
           Copy Markdown
         </button>
-        <SubmitButton onClick={() => onImplement(revision)}>
-          Implement now
+        <SubmitButton onClick={() => onHandoff(revision)}>
+          Review handoff
         </SubmitButton>
       </footer>
     </>

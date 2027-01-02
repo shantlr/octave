@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -91,8 +92,8 @@ export function reportSleep(start: number, waits?: readonly Span[]) {
 
 /** Gathers what the programs with this environment say about sleep. */
 export function collectSleep() {
-  const folder = mkdtempSync(join(tmpdir(), "octave-sleep-"));
-  const file = join(folder, "notes");
+  // It only appears when somebody has something to say.
+  const file = join(tmpdir(), `octave-sleep-${randomUUID()}`);
   return {
     env: { ...process.env, [notesVariable]: file },
     /** Ends the collection. */
@@ -103,7 +104,7 @@ export function collectSleep() {
         // Nobody had anything to say.
         return [];
       } finally {
-        rmSync(folder, { recursive: true, force: true });
+        rmSync(file, { force: true });
       }
     },
   };

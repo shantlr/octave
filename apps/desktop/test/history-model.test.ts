@@ -1,13 +1,13 @@
-import { emptyBrief, type HistoryMatch, type Implementation } from "@octave/contracts";
+import type { HistoryMatch, Implementation } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { dayOf, findWork, labelsOf, listWork, markWords, passesFilter, plainLine, sessionsOf, wordsIn, type Work } from "../src/renderer/history/history-model.ts";
+import { dayOf, findWork, labelsOf, listWork, markWords, passesFilter, sessionsOf, wordsIn, type Work } from "../src/renderer/history/history-model.ts";
 import { discussion } from "./sample-workspace.ts";
 
 const merged = { completion: { status: "merged" } };
 const work = (discussionId: string, planningDiscussionId: string | null, more: object = {}) =>
   ({ id: `work-${discussionId}`, discussionId, planningDiscussionId, isDropped: false, completion: null, scope: { type: "goal", title: discussionId, markdown: "Show the price." }, ...more }) as unknown as Implementation;
 const closed = (id: string, hour: number, more: object = {}) => discussion(id, { closedAt: `2026-03-01T${String(hour).padStart(2, "0")}:00:00.000Z`, ...more });
-const list = (discussions: ReturnType<typeof discussion>[], implementations: Implementation[] = [], briefs = {}) => listWork({ discussions, implementations, briefs }, "p");
+const list = (discussions: ReturnType<typeof discussion>[], implementations: Implementation[] = []) => listWork({ discussions, implementations }, "p");
 const ids = (works: Work[]) => works.map((item) => sessionsOf(item).map(({ id }) => id));
 const labels = (item: Work) => sessionsOf(item).map(labelsOf);
 
@@ -61,23 +61,6 @@ test("an entry stands where its last session was closed", () => {
 test("an implementation is called by its title only when that says something new", () => {
   const works = list([closed("plan", 9), closed("a", 9, { title: "plan" }), closed("b", 9, { title: "Storage" })], [work("a", "plan"), work("b", "plan")]);
   expect(works[0]!.below.map(({ name }) => name)).toEqual(["Implementation", "Storage"]);
-});
-
-test("the goal comes from the brief, a plan or the scope", () => {
-  const plan = { branch: "main", outcomes: [{ id: "a", title: "A", document: "Show the **total**.\n\n## Acceptance checks\n- One", requires: [], mockups: [] }] };
-  const goalOf = (brief?: object) => list([closed("plan", 9)], [], brief ? { plan: { ...emptyBrief, ...brief } } : {})[0]!.goal;
-  expect(goalOf()).toBeUndefined();
-  expect(goalOf({ goal: "Show the price.\n\nAnd more." })).toBe("Show the price.");
-  expect(goalOf({ goal: "Old", plan })).toBe("Show the total.");
-  const scope = { type: "brief", title: "Price", markdown: "# Price\n\nProject: Shop\n\n## Goal\n\nShow the price.\n\n## Acceptance checks\n\n- One\n" };
-  expect(list([closed("fix", 9)], [work("fix", null, { scope })])[0]!.goal).toBe("Show the price.");
-  expect(list([closed("fix", 9)], [work("fix", null)])[0]!.goal).toBe("Show the price.");
-});
-
-test("a line has the first words and no Markdown", () => {
-  expect(plainLine("\n---\n\n## The [price](https://example.com)\nof `total`\n\nMore")).toBe("The price of total");
-  expect(plainLine("- one\n- two")).toBe("one two");
-  expect(plainLine("snake_case stays, 2 * 3 too")).toBe("snake_case stays, 2 * 3 too");
 });
 
 test("an outcome filters whole entries", () => {

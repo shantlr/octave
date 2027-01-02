@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { installedAdapter, startAdapter } from "./adapter.ts";
+import { sandboxExit } from "./permission-question.ts";
 import { toolServer, type Provider } from "./providers.ts";
 
 /** Where an agent works while Octave can be away for any time, and what it may do there. */
@@ -15,6 +16,8 @@ export interface UnattendedPlace {
   project: string;
   /** The person's profile puts other versions first, and the PATH of this process has the ones of the project. */
   hasTools?: true;
+  /** The worker hides the sockets of the machine and of other sessions from every command here, and refuses one without a network of its own. */
+  isPrivate?: true;
 }
 
 /** What Octave itself waits for has no limit, because the Mac can be closed. These are the most that the agents accept. */
@@ -24,28 +27,38 @@ const longest = { claudeMs: 2_147_483_647, codexSeconds: 2_147_483 };
 const everythingIn = (folder: string) => `/${folder.replace(/[\\*?[\]]/g, "\\$&")}/**`;
 
 /**
+ * Codex allows sockets, also those of a server on the same machine, only with its proxy. The proxy knows no address, so the
+ * network stays closed. Without the proxy, `network_access` would open it, and the sandbox of the worker then starts no command.
+ */
+const codexSockets = {
+  sandbox_workspace_write: { network_access: true, exclude_slash_tmp: true },
+  features: { network_proxy: { enabled: true, dangerously_allow_all_unix_sockets: true } },
+};
+
+/**
  * The settings of an agent on a runner. It works in its sandbox without a question, and `SessionPermissions` decides about the rest.
  * Settings of the person on that machine count, except for the servers of a repository.
  */
-export function unattended(provider: Provider, { kind, folder, project, hasTools }: UnattendedPlace): Provider {
+export function unattended(provider: Provider, { kind, folder, project, hasTools, isPrivate }: UnattendedPlace): Provider {
   const isWriting = kind !== "discussion";
   if (provider.backendId === "codex") {
     // Only the person may let a command out of the sandbox, whatever the settings on that machine say.
-    const config = { forced_login_method: "chatgpt", model_provider: "openai", approval_policy: "on-request", approvals_reviewer: "user", projects: { [folder]: { trust_level: "untrusted" } }, ...(hasTools && { allow_login_shell: false }) };
+    const config = { forced_login_method: "chatgpt", model_provider: "openai", approval_policy: "on-request", approvals_reviewer: "user", projects: { [folder]: { trust_level: "untrusted" } }, ...(hasTools && { allow_login_shell: false }), ...(isPrivate && codexSockets) };
     return { ...provider, mode: isWriting ? "workspace-write" : "read-only", env: { CODEX_CONFIG: JSON.stringify(config) } };
   }
   const permissions = {
     // Before `autoAllowBashIfSandboxed` counts, Claude Code reads the command and asks when a variable hides a file name, as in
     // `cat > "$TMPDIR/edit.py"`. This rule answers that. Its sandbox, its own warnings and an `ask` or `deny` rule of the person still count.
-    ...(kind === "implementation" && { allow: ["Bash"] }),
-    // A rule and not another working folder, because acceptEdits would also cover that one.
-    ...(kind === "brainstorm" && { allow: [`Read(${everythingIn(project)})`], deny: [`Edit(${everythingIn(project)})`] }),
+    // A command that asks to leave the sandbox is a question in any case, because `ask` comes before `allow`.
+    ...(kind === "implementation" && { allow: ["Bash"], ask: [`Bash(${sandboxExit}:true)`] }),
+    // A rule and not another working folder, because acceptEdits would also cover that one. No rule on that machine can open it silently.
+    ...(kind === "brainstorm" && { allow: [`Read(${everythingIn(project)})`], ask: [`Edit(${everythingIn(project)})`] }),
   };
   const options = {
     settingSources: ["user"],
     strictMcpConfig: true,
     tools: ["Read", "Glob", "Grep", ...(isWriting ? ["Edit", "Write"] : []), ...(kind === "implementation" ? ["Bash"] : [])],
-    ...(isWriting && { sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true } }),
+    ...(isWriting && { sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: kind === "implementation", autoAllowBashIfSandboxed: true, ...(isPrivate && { network: { allowAllUnixSockets: true } }) } }),
     ...(isWriting && { settings: { permissions } }),
   };
   return { ...provider, mode: isWriting ? "acceptEdits" : "default", env: { ...provider.env, MCP_TOOL_TIMEOUT: String(longest.claudeMs), CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0" }, sessionMeta: { claudeCode: { options } } };

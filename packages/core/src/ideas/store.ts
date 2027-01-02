@@ -107,12 +107,51 @@ export class IdeaStore {
   }
 
   snapshot(): IdeasSnapshot {
-    const [settings] = this.#all(`SELECT pane_width AS paneWidth FROM idea_settings`) as { paneWidth: number }[];
     return {
       notes: this.#ideas(`WHERE removed_at IS NULL`),
       links: this.#all(`SELECT idea_id AS ideaId, discussion_id AS discussionId FROM idea_links ORDER BY rowid`) as IdeaLink[],
       suggestions: this.#suggestions(`WHERE status <> 'saved'`),
-      paneWidth: settings?.paneWidth ?? ideaPaneWidths.initial,
+      paneWidth: this.paneWidth(),
+    };
+  }
+
+  paneWidth() {
+    const [settings] = this.#all(`SELECT pane_width AS paneWidth FROM idea_settings`) as { paneWidth: number }[];
+    return settings?.paneWidth ?? ideaPaneWidths.initial;
+  }
+
+  /** What the Ideas page of these projects shows. */
+  ofProjects(projectIds: readonly string[]): Omit<IdeasSnapshot, "paneWidth"> {
+    const [ids, isOwn] = [JSON.stringify(projectIds), `project_id IN (SELECT value FROM json_each(?))`];
+    return {
+      notes: this.#ideas(`WHERE removed_at IS NULL AND ${isOwn}`, ids),
+      links: this.#all(`SELECT idea_id AS ideaId, discussion_id AS discussionId FROM idea_links WHERE idea_id IN (SELECT id FROM ideas WHERE ${isOwn}) ORDER BY rowid`, ids) as IdeaLink[],
+      suggestions: this.#suggestions(`WHERE status <> 'saved' AND ${isOwn}`, ids),
+    };
+  }
+
+  view(projectIds: readonly string[], discussionIds: readonly string[]): IdeasSnapshot {
+    const [pages, around] = [this.ofProjects(projectIds), this.around(discussionIds)];
+    const noteIds = new Set(pages.notes.map(({ id }) => id));
+    const isLinked = (link: IdeaLink) => pages.links.some(({ ideaId, discussionId }) => ideaId === link.ideaId && discussionId === link.discussionId);
+    return {
+      notes: [...pages.notes, ...around.notes.filter(({ id }) => !noteIds.has(id))],
+      links: [...pages.links, ...around.links.filter((link) => !isLinked(link))],
+      suggestions: pages.suggestions,
+      paneWidth: this.paneWidth(),
+    };
+  }
+
+  /** The notes that started these discussions, and those that were saved from them. */
+  around(discussionIds: readonly string[]): Pick<IdeasSnapshot, "notes" | "links"> {
+    const ids = JSON.stringify(discussionIds);
+    return {
+      notes: this.#ideas(
+        `WHERE removed_at IS NULL AND (id IN (SELECT idea_id FROM idea_links WHERE discussion_id IN (SELECT value FROM json_each(?1)))
+           OR EXISTS (SELECT 1 FROM json_each(sources) AS source WHERE source.value ->> '$.discussionId' IN (SELECT value FROM json_each(?1))))`,
+        ids,
+      ),
+      links: this.#all(`SELECT idea_id AS ideaId, discussion_id AS discussionId FROM idea_links WHERE discussion_id IN (SELECT value FROM json_each(?)) ORDER BY rowid`, ids) as IdeaLink[],
     };
   }
 

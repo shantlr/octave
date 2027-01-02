@@ -16,7 +16,7 @@ export interface ReadyBrief {
   revisionId: string;
   number: number;
 }
-type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; /** The discussion whose checkout has the file, when that is another one. */ from?: string | undefined; image?: ImageTarget | undefined; /** Picked in the tree, when the target is a folder. */ selected?: string | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief };
+type Pane = { type: Exclude<TogglePane, "terminal"> } | { type: "terminal"; /** The repository in which a command was started, so it needs no shell. */ commandIn?: string } | { type: "file"; target: string; /** The discussion whose checkout has the file, when that is another one. */ from?: string | undefined; image?: ImageTarget | undefined; /** Picked in the tree, when the target is a folder. */ selected?: string | undefined } | { type: "source"; source: ReplySource } | { type: "mockup"; brief: ReadyBrief } | { type: "session"; sessionId: string };
 type OpenPane = Pane & {
   /** It slides out, and counts as closed. */
   isLeaving?: true;
@@ -34,6 +34,7 @@ export function useDiscussionPanes() {
   const [mockupWidth, setMockupWidth] = useState<number>();
   const [terminalWidth, setTerminalWidth] = useState<number>();
   const [sourceWidth, setSourceWidth] = useState<number>();
+  const [sessionWidth, setSessionWidth] = useState<number>();
   /** The turn that a review is about. Without one, that is the whole implementation. */
   const [turns, setTurns] = useState<Readonly<Record<string, string | undefined>>>({});
   const setTurn = (discussionId: string, runId: string | undefined) => setTurns((current) => ({ ...current, [discussionId]: runId }));
@@ -94,6 +95,11 @@ export function useDiscussionPanes() {
       const pane = shown(discussionId);
       return pane?.type === "source" ? pane.source : undefined;
     },
+    /** The linked session that is shown beside the discussion. */
+    sessionOf(discussionId: string) {
+      const pane = shown(discussionId);
+      return pane?.type === "session" ? pane.sessionId : undefined;
+    },
     /** The brief whose mockup is open. */
     mockupOf(discussionId: string) {
       const pane = shown(discussionId);
@@ -111,6 +117,8 @@ export function useDiscussionPanes() {
     setReviewWidth,
     sourceWidth,
     setSourceWidth,
+    sessionWidth,
+    setSessionWidth,
     jump,
     clearJump: () => setJump(undefined),
   };

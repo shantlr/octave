@@ -5,6 +5,7 @@ import { maxTitleLength, type Discussion, type Implementation } from "@octave/co
 import { useState, type RefObject } from "react";
 import { Icon, Menu } from "../controls.tsx";
 import { OpenWorktree } from "../editors/open-worktree.tsx";
+import { scopeName } from "../implementation/words.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import { useExpandShortcut } from "../studio/use-expand-key.ts";
 import type { StudioControl } from "../studio/use-studio.ts";
@@ -15,7 +16,7 @@ import { PaneButton } from "./pane-button.tsx";
 const knowledgeDescription = "What the agent is told besides your message";
 
 export interface HeaderActions {
-  onExperiment: (question: string) => void;
+
   onRename: (title: string) => void;
   onOctieSettings?: (cap:boolean)=>void;
   onTemplate: (id: string) => void;
@@ -56,7 +57,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
   const isGoal = implementation?.scope.type === "goal" && !implementation.scope.experiment;
   const brief = (
     <PaneButton
-      name={isGoal ? "Goal" : "Brief"}
+      name={isGoal ? scopeName(implementation) : "Brief"}
       shortcut={isGoal ? paneKeys.goal : paneKeys.brief}
       icon="brief"
       main={!implementation}
@@ -135,7 +136,7 @@ export function Header({ message, discussion, implementation, studio, panes, isW
         {!implementation && <PaneButton name="Studio" editing icon="studio" shortcut={paneKeys.studio} isOpen={studio.isOpen(discussion.id)} onToggle={() => studio.toggle(discussion.id)} />}
         <PaneButton name="Memory" editing={!implementation} icon="knowledge" description={knowledgeDescription} shortcut={paneKeys.memory} isOpen={panes.isOpen(discussion.id, "knowledge")} onToggle={() => panes.toggle(discussion.id, "knowledge")} />
         <TerminalButton discussion={discussion} panes={panes} editing={!implementation} />
-        {implementation && !(implementation.scope.type === "goal" && implementation.scope.experiment?.started === false) && implementation.branch !== null && <PaneButton name="Review" editingIn={message} icon="changes" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={(source) => panes.toggle(discussion.id, "review", source)} />}
+        {implementation && implementation.scope.experiment?.started !== false && implementation.branch !== null && <PaneButton name="Review" editingIn={message} icon="changes" shortcut={paneKeys.review} disabled={coreStopped} isOpen={panes.isOpen(discussion.id, "review")} onToggle={(source) => panes.toggle(discussion.id, "review", source)} />}
         {!implementation && brief}
       </div>
     </header>

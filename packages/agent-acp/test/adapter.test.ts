@@ -1,6 +1,6 @@
+import { lifetime, temporaryFolder, release, stopChild, type Lifetime } from "../../../tests/support/lifetime.ts";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AgentMessage } from "@octave/core";
@@ -12,10 +12,19 @@ import { providers } from "../src/providers.ts";
 import { recording, run, textOf } from "./support.ts";
 
 let folder: string;
-beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "octave-adapter-"));
+let owner: Lifetime;
+let temporary: Awaited<ReturnType<typeof temporaryFolder>> | undefined;
+beforeEach(async () => {
+  owner = await lifetime();
+  temporary = await temporaryFolder();
+  folder = temporary.root;
 });
-afterEach(() => rmSync(folder, { recursive: true, force: true }));
+afterEach(async () => {
+  const current = temporary;
+  temporary = undefined;
+  if (current) await current.finish([owner.close]);
+  else await owner?.close();
+});
 
 const isAlive = (pid: number) => {
   try {
@@ -29,7 +38,8 @@ const isAlive = (pid: number) => {
 const program = (script: string) => {
   const file = join(folder, "program.mjs");
   writeFileSync(file, `import { spawn } from "node:child_process"; import { writeFileSync } from "node:fs";
-    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    ${owner.node}
+    const child = spawn(process.execPath, ["-e", ${JSON.stringify(owner.node)}], { stdio: "ignore" });
     writeFileSync(${JSON.stringify(join(folder, "pids"))}, [process.pid, child.pid].join());\n${script}`);
   return { command: process.execPath, args: [file] };
 };
@@ -64,7 +74,7 @@ test("stopping ends a program and everything it started, also when it crashed fi
 });
 
 test("a program that ignores the end of its input is killed", async () => {
-  const stubborn = startAdapter(program(`setInterval(() => {}, 1000);`), folder);
+  const stubborn = startAdapter(program(``), folder);
   const both = await pids();
   await stubborn.stop();
   await vi.waitFor(() => expect(both.map(isAlive)).toEqual([false, false]));
@@ -163,7 +173,7 @@ test("three tests may run at the same time, and the next one waits for a place o
   const path = join(folder, "ledger.db");
   const ledger = new Ledger(path, { tokensPerDay: 1000 });
   const database = new DatabaseSync(path);
-  const others = Array.from({ length: 3 }, () => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]));
+  const others = Array.from({ length: 3 }, () => spawn(process.execPath, ["-e", owner.node]));
   const enter = (pid: number, startedAt = Date.now()) => database.prepare("INSERT INTO attempts (started_at, backend, purpose, pid, token_limit) VALUES (?, 'codex', 'other', ?, 200)").run(startedAt, pid).lastInsertRowid as number;
   const end = (id: number) => ledger.finish(id, { end: "completed", elapsedMs: 1, tokens: 10, costUsd: null });
   try {
@@ -193,9 +203,7 @@ test("three tests may run at the same time, and the next one waits for a place o
     end(ledger.tryReserve(["codex"], "after a hang", 100)![0]!);
     expect(ledger.today().tokens).toBe(before + 10);
   } finally {
-    for (const other of others) other.kill("SIGKILL");
-    database.close();
-    ledger.close();
+    await release([...others.map((child) => () => stopChild(child)), () => database.close(), () => ledger.close()]);
   }
 });
 

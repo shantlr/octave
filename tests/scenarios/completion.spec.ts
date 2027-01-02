@@ -13,6 +13,7 @@ import { choose, field } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 import { openPane, paneSettled } from "../support/right-pane.ts";
+import { holdAnswers } from "../support/answers.ts";
 
 /** A review looks at Git less often when that is slow, so on a busy computer it takes a while to notice something. */
 const expect = baseExpect.configure({ timeout: 40_000 });
@@ -488,6 +489,45 @@ test("a follow-up after the merge shows its agent at work, then the merge again"
 });
 
 /** Saves a plan with these briefs, and approves and starts them without their screens, also in a window that opens later. */
+test("an idea counts an implementation once its merge is confirmed", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const root = createShop(lab);
+  const octave = await open(lab, agents, root);
+  const { page } = octave;
+  const ideas = page.getByRole("dialog", { name: "Ideas", exact: true });
+  const counts = async (labels: string[]) => {
+    await button(page, "Octave ideas").click();
+    for (const place of [ideas.locator(".idea-row"), ideas.getByRole("region", { name: "Note", exact: true })]) {
+      await expect(place.getByRole("img")).toHaveCount(labels.length);
+      for (const label of labels) await expect(place.getByRole("img", { name: label, exact: true })).toBeVisible();
+    }
+  };
+  await page.evaluate(async (projectId) => {
+    const { ideas: bridge } = (globalThis as unknown as Window).octave;
+    await bridge.save("idea-prices", projectId, "Show prices in euros\nAnd remember the choice.", null);
+    await bridge.start("discussion-prices", projectId, ["idea-prices"]);
+  }, fixtureIds.octave);
+  await octave.row("Octave", "New discussion").click();
+  await button(page, "Discussion menu").click();
+  await button(page, "Quick fix…").click();
+  await page.getByRole("textbox", { name: "Goal" }).fill("Add a currency");
+  await startImplementation(page);
+  await work(agents, "Add a currency", (checkout) => void commit(checkout, { "src/currency.ts": "export const currency = \"EUR\";\n" }));
+  await expect(octave.reply.last()).toHaveText("Done.");
+  await counts(["1 discussion"]);
+  await page.keyboard.press("Escape");
+  await expect(ideas).toHaveCount(0);
+  await openReview(octave);
+  await button(page, "Direct local merge").click();
+  await button(page, "Merge into main").click();
+  await expect(outcome(page)).toContainText("Merged into main");
+  await counts(["1 discussion", "1 merged implementation"]);
+  await page.screenshot({ path: "test-reports/screenshots/ideas-merged.png", animations: "disabled" });
+  await ideas.getByRole("region", { name: "Note", exact: true }).getByRole("img", { name: "1 merged implementation" }).click();
+  await expect(ideas).toBeVisible();
+  await octave.quit();
+});
+
 async function planBriefs(current: () => Instance, id: string, root: string, briefs: [id: string, title: string][]) {
   const outcomes = briefs.map(([key, title]) => ({ id: key, title, document: `Support ${title}.`, requires: [], mockups: [] }));
   const data = () => current().page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
@@ -933,7 +973,7 @@ test("a brief that was never started opens from its row in the sidebar", async (
     // A second click keeps it open.
     await row("Zoom to fit").click();
     await expect(openPane(page)).toHaveCount(1);
-    await button(page, "Octave ideas").click();
+    await page.locator(".project-link", { hasText: "Octave" }).click();
     await expect(tinted).toHaveCount(0);
     await row("Collapse flows").click();
     await expect(pane.getByRole("heading", { name: "Collapse flows", exact: true })).toBeVisible();
@@ -1403,7 +1443,8 @@ test("a sidebar conflict can be sent to the original agent while drafting elsewh
   await expect(panel).toContainText("The branches have changed.");
   await shot(page, "sidebar-changed");
   await button(page, "Ask agent to resolve").click();
-  await expect(page.getByText("Agent asked to resolve conflicts")).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect(page.getByText("Agent asked to resolve conflicts")).toHaveCount(0);
   await shot(page, "sidebar-asked");
   await work(agents, "Do not push or switch branches.", checkout => {
     expect(checkout).toBe(folder);
@@ -1978,32 +2019,6 @@ test("a late merge result cannot replace the working copy of the same file", asy
   await expect(page.getByTestId("code")).toContainText("price = 3");
 });
 
-/** Keeps the answers of these commands back until they are let go, and counts the ones that are kept. */
-async function holdAnswers({ app }: Instance) {
-  await app.evaluate(({ ipcMain }) => {
-    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
-    const gate = { held: [] as string[], failed: [] as string[], answered: [] as string[], waiting: [] as { type: string; go: () => void }[] };
-    Object.assign(globalThis, { gate });
-    ipcMain.removeHandler("octave:command");
-    ipcMain.handle("octave:command", async (event, input) => {
-      if (gate.failed.includes(input.type)) throw new Error("No answer");
-      const result = await original(event, input);
-      if (gate.held.includes(input.type)) await new Promise<void>((go) => gate.waiting.push({ type: input.type, go }));
-      gate.answered.push(input.type);
-      return result;
-    });
-  });
-  const set = (held: string[], failed: string[] = []) => app.evaluate((_, next) => {
-    const { gate } = globalThis as any;
-    Object.assign(gate, next, { answered: [] });
-    for (const answer of gate.waiting.filter(({ type }: { type: string }) => !next.held.includes(type))) answer.go();
-    gate.waiting = gate.waiting.filter(({ type }: { type: string }) => next.held.includes(type));
-  }, { held, failed });
-  const answered = (type: string) => app.evaluate((_, name) => (globalThis as any).gate.answered.filter((one: string) => one === name).length as number, type);
-  const waiting = (type: string) => app.evaluate((_, name) => (globalThis as any).gate.waiting.filter((one: { type: string }) => one.type === name).length as number, type);
-  return { set, answered, waiting };
-}
-
 /** Notes in every frame where the toolbar and the first line stand. The merge controls once arrived later and pushed the diff down (1dedbfc2). */
 const watchPlaces = (page: Page) => page.evaluate(`(() => {
   const places = { toolbar: [], line: [] };
@@ -2534,8 +2549,10 @@ test("the commits have a tab of their own, which leaves the changes as they were
     await expect(reviewTab(page, "Changes")).toHaveAttribute("aria-selected", "true");
     await expect(reviewTab(page, "Commits")).toHaveText("Commits3");
     await expect(code).toBeVisible();
-    await expect(commitSubjects(page).first()).toBeHidden();
+    await expect(page.locator(".commit-row")).toHaveCount(0);
     await setReviewWidth(page, 800);
+    // The look at the merge has the number, and nobody has asked for the list.
+    expect(await octave.app.evaluate(() => (globalThis as any).askedTypes as string[])).not.toContain("commits.implementation");
     await octave.screenshot("commits-01-changes");
   });
 
@@ -2571,8 +2588,14 @@ test("the commits have a tab of their own, which leaves the changes as they were
     await expect(page.locator(".file-heading")).toContainText("src/price.ts");
     await expect(button(page, "Unified")).toHaveAttribute("aria-pressed", "true");
     await expect(note).toHaveValue("Why two?");
+    const lists = () => octave.app.evaluate(() => (globalThis as any).askedTypes.filter((type: string) => type === "commits.implementation").length as number);
+    const before = await lists();
+    commit(folder, { "src/tax.ts": "export const tax = 3;\n" }, "Raise the tax again");
+    await expect(reviewTab(page, "Commits")).toHaveText("Commits5");
+    expect(await lists()).toBe(before);
     await reviewTab(page, "Commits").click();
     await expect(commitDetails(page)).toContainText("Rename the shop");
+    await expect(commitSubjects(page).first()).toHaveText("Raise the tax again");
   });
 
   await test.step("everything stays in reach at the smallest width", async () => {
@@ -2633,9 +2656,17 @@ for (const method of ["merge", "squash"] as const) {
       await gate.set([], ["commits.implementation"]);
       commit(folder, { "src/price.ts": "export const price = 2;\n" }, "Raise the price");
       await expect(panel.getByRole("heading")).toHaveText("The commits cannot be read");
-      await expect(tab).toHaveText("Commits");
+      // The list failed, and the look at the merge still knows how many there are.
+      await expect(tab).toHaveText("Commits1");
       await octave.screenshot(`commits-07-unreadable-${method}`);
+      const failed = () => gate.refused("commits.implementation");
+      await reviewTab(page, "Changes").click();
+      const before = await failed();
+      // Longer than the pause before it is asked again.
+      await page.waitForTimeout(5500);
+      expect(await failed()).toBe(before);
       await gate.set([]);
+      await tab.click();
       await expect(commitSubjects(page)).toHaveText(["Raise the price"]);
       await expect(tab).toHaveText("Commits1");
     });

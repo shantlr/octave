@@ -1,3 +1,5 @@
+import { processes, sensitive } from "./diagnostics.ts";
+
 /**
  * The programs that the sandbox of Claude Code can let out. macOS ignores the case of a name. A part of a longer name is none of
  * them, as in top.ts, src/top/a.ts, margin-top or top:0.
@@ -35,6 +37,12 @@ const gitRuns = /^(?:-O|--open|--ext)/;
 const leading = new Set(["{", "}", "!", "if", "then", "elif", "else", "fi", "while", "until", "do", "done"]);
 /** Programs take the name of another program from these. */
 const programSettings = /PAGER|EDITOR|SHELL|ENV|OPTIONS|OPTS|^GIT_|^PATH$|^LESS|^IFS$/i;
+
+/**
+ * A plain `ps` or `top` that is not on the list of commands outside the sandbox of Claude Code. macOS starts neither of them in a
+ * sandbox, so a question about it would be for nothing. The person is asked when the agent requests it outside.
+ */
+export const failsInSandbox = (command: string) => /^(?:\/(?:usr\/)?bin\/)?(?:ps|top)(?: [\w.,=+-]+)*$/.test(command) && !processes.has(command) && !sensitive.has(command);
 
 /**
  * Whether a command could run `ps`, `top` or `lsof`. The words alone say little, because CSS has a `top` as well. This is only

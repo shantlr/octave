@@ -6,7 +6,7 @@ const readingKinds = ["read", "search", "think", "fetch"];
 const editingKinds = ["edit", "delete", "move"];
 
 /** Only read, or write what a test run writes. The words before any option decide. */
-const reading = ["ls", "cat", "head", "tail", "wc", "pwd", "grep", "rg", "stat", "file", "diff", "which", "echo", "true", "sleep", "nl", "sort", "uniq", "cut", "tree", "du"];
+const reading = ["ls", "cat", "head", "tail", "wc", "pwd", "grep", "rg", "stat", "file", "diff", "which", "echo", "true", "sleep", "nl", "sort", "uniq", "cut", "tree", "du", "ps", "top", "lsof"];
 const local = [
   /^git (status|diff|log|show|branch --show-current|rev-parse|ls-files|blame|add|commit)\b/,
   /^(pnpm|npm|yarn|bun) (run )?(test|lint|typecheck|check|build)(:[\w-]+)?\b/,
@@ -28,10 +28,16 @@ export function effectOfCommand(command: string): ToolEffect {
   const effects = text.split(/&&|\|\|?|;/).map((part): ToolEffect => {
     const words = part.trim();
     if (words.includes("&")) return "unknown";
-    if (reading.includes(words.split(/\s/)[0]!)) return "none";
+    if (reading.includes(words.split(/\s/)[0]!.replace(/^\/(?:usr\/)?s?bin\//, ""))) return "none";
     return local.some((pattern) => pattern.test(words)) ? "local" : "unknown";
   });
   return effects.includes("unknown") ? "unknown" : effects.includes("local") ? "local" : "none";
+}
+
+/** Whether an earlier step of a command can have changed something before a later one was stopped. To run all of it again would repeat that. */
+export function canStopPartway(command: string) {
+  const steps = command.split(/&&|\|\||[;\n]/).map((step) => step.trim()).filter(Boolean);
+  return steps.slice(0, -1).some((step) => !/^(?:cd|set|export)\s/.test(step) && effectOfCommand(step) === "unknown");
 }
 
 /** Judges a tool by what the agent said about it. Its title only counts for Codex, which has nothing but the whole command there. */

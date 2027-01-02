@@ -14,7 +14,7 @@ interface BriefView {
   /** The change that is marked in the text. Without it, only the text is shown. */
   updateId?: string | undefined;
   /** Kept here, so the words outlive the pane and the discussion on screen. */
-  edit?: { text: string; agentVersion: number; problem: string } | undefined;
+  edit?: { type?: "implementation" | "experiment"; text: string; agentVersion: number; problem: string } | undefined;
   /** A comment to show as soon as the text is there. */
   wanted?: PassageComment | undefined;
 }

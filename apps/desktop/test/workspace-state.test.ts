@@ -135,7 +135,6 @@ test("the New project page covers other work, and closing it uncovers and reads 
   expect(play(open, entry, shut)).toMatchObject({ newProjectVisit: undefined, selectedId: "a", unread: new Set() });
   const place = { projectId: "p", tab: "History" } as const;
   expect(play({ type: "project-opened", place }, entry, open, shut)).toMatchObject({ projectAt: place, unread: new Set(["a"]) });
-  expect(play({ type: "ideas-opened", place: { projectId: "p" } }, open, shut)).toMatchObject({ ideasAt: { projectId: "p" } });
   expect(play(open, { type: "project-opened", place }).newProjectVisit).toBeUndefined();
   expect(play(selected, open, project, created)).toMatchObject({ selectedId: "a", newProjectVisit: 1 });
 });
@@ -173,4 +172,10 @@ test("repair marks a missed background reply unread exactly once", () => {
   expect(repaired.unread).toEqual(new Set(["b"]));
   const read = reduce(reduce(repaired, { type: "selected", discussionId: "b" }), { type: "selected", discussionId: "a" });
   expect(reduce(read, loaded).unread.size).toBe(0);
+});
+
+test("a saved order moves the projects, and one that it does not know stays last", () => {
+  const named = (id: string): WorkspaceChange => ({ type: "project.changed", project: { id, name: id, color: "#000000", agentOverride: null } });
+  const state = play(named("q"), named("r"), { type: "projects.ordered", projectIds: ["r", "gone", "p"] });
+  expect(state.workspace!.projects.map(({ id }) => id)).toEqual(["r", "p", "q"]);
 });

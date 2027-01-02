@@ -1,3 +1,4 @@
+import { stopChild } from "../../../tests/support/lifetime.ts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -37,7 +38,7 @@ test.concurrent("a plugin with a server neither starts it nor keeps Codex from s
 
 test.concurrent("a server on the web is not contacted", async ({ launch }) => {
   const { log, octave, personal, steps, talk, unprotected } = launch;
-  const web = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { require("fs").appendFileSync(${JSON.stringify(log)}, q.url + "\\n"); r.writeHead(404).end(); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`]);
+  const web = spawn(process.execPath, ["-e", `process.stdin.resume().on("end",()=>process.exit());require("http").createServer((q, r) => { require("fs").appendFileSync(${JSON.stringify(log)}, q.url + "\\n"); r.writeHead(404).end(); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`]);
   try {
     const [port] = (await once(web.stdout, "data")) as [Buffer];
     personal(`[mcp_servers.web]\nurl = "http://127.0.0.1:${String(port).trim()}/mcp"`);
@@ -46,7 +47,7 @@ test.concurrent("a server on the web is not contacted", async ({ launch }) => {
     await talk(unprotected());
     expect(steps()).toContain("/mcp");
   } finally {
-    web.kill();
+    await stopChild(web);
   }
 }, 20_000);
 

@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
-import { emptyBrief, type OctaveBridge, type RunnerStorage } from "@octave/contracts";
+import { buildPackages, emptyBrief, type OctaveBridge, type RunnerPackage, type RunnerStorage } from "@octave/contracts";
 import type { Locator, Page } from "@playwright/test";
 import { openHandoff } from "../support/handoff.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
@@ -136,6 +136,116 @@ test("machine setup offers Git before agent setup and rechecks after the termina
   await expect(install).toHaveCount(0);
 });
 
+/** A runner with signed-in agents, in Settings. Each check finds the next of `builds`, and the last one stays. */
+async function openRunnerSetup(lab: Lab, profile: string, builds: NonNullable<SetupScript["builds"]>, system: SetupScript["steps"]["system"] = []) {
+  const instance = await lab.open(profile);
+  const { page } = instance;
+  const id = await page.evaluate(async () => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.addRunner("Linux VPS", "linux-dev");
+    return (await bridge.getWorkspace()).runners![0]!.id;
+  });
+  const verified = { action: "check", result: { state: "verified" }, ms: 0 } as const;
+  await instance.controlAgent({ type: "runner-script", id, builds, steps: { codex: [verified, verified], claude: [verified, verified], system } });
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Runners" }).click();
+  await dialog.getByRole("button", { name: /Linux VPS/ }).click();
+  const optional = dialog.getByRole("region", { name: "Optional packages" });
+  await expect(optional).toBeVisible();
+  await expect(dialog.getByText("Signed in · Subscription verified")).toHaveCount(2);
+  return { page, dialog, optional, shot: async (name: string) => {
+    await optional.evaluate(element => element.scrollIntoView({ block: "end" }));
+    await shoot(dialog, `optional-packages-${name}`);
+  } };
+}
+/** Only Settings offers them. A project that needs them reports its checks as blocked. */
+const expectNoOffer = (page: Page) => expect(page.getByText(/optional packages|xvfb|libgtk|make g\+\+|Headless Electron/i)).toHaveCount(0);
+const debian = { installer: "apt", system: "Debian GNU/Linux 12 (bookworm)" } as const;
+const native: RunnerPackage[] = [...buildPackages.native];
+const electron: RunnerPackage[] = [...buildPackages.electron];
+
+test("optional packages are chosen, reviewed and installed each for itself, and a cancelled installation goes on with what is left", async ({ lab }) => {
+  const { page, dialog, optional, shot } = await openRunnerSetup(lab, "optional-packages", [
+    { ...debian, missing: { native, electron } },
+    { ...debian, missing: { native: [], electron } },
+    // Nobody can reach it right after the cancellation.
+    null,
+    { ...debian, missing: { native: [], electron: ["libnss3", "libgbm1"] } },
+    { ...debian, missing: { native: [], electron: [] } },
+  ], [
+    { action: "install", result: { state: "terminal" }, ms: 0 },
+    { action: "read", result: { state: "terminal", output: "Setting up make…\r\n" }, ms: 0 },
+    { action: "read", result: { state: "closed" }, ms: 1500 },
+    { action: "install", result: { state: "terminal" }, ms: 0 },
+    { action: "read", result: { state: "terminal", output: "Unpacking xvfb…\r\n" }, ms: 0 },
+    { action: "read", result: { state: "terminal" }, ms: 60_000 },
+    { action: "install", result: { state: "closed" }, ms: 0 },
+  ]);
+  const review = optional.getByRole("button", { name: "Review packages" });
+  const packages = optional.getByLabel("Packages");
+  const box = (name: string) => optional.getByRole("checkbox", { name });
+  const checkAgain = dialog.getByRole("button", { name: "Check again" }).first();
+  await expect(review).toBeDisabled();
+  await expect(dialog.getByText("Debian GNU/Linux 12 (bookworm)")).toBeVisible();
+  await box("Native builds").check();
+  await shot("choice");
+
+  // The keyboard goes through the review as well, and never past it.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(optional.getByText("Install on Linux VPS?")).toBeVisible();
+  await expect(packages).toHaveText("make g++");
+  await shot("review");
+  await optional.getByRole("button", { name: "Cancel" }).click();
+  await expect(box("Native builds")).toBeChecked();
+  await review.click();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(optional.locator(".xterm-rows")).toContainText("Setting up make");
+  await expect(checkAgain).toBeDisabled();
+  await shot("installing");
+  await expect(optional.getByText("Installed", { exact: true })).toHaveCount(1);
+  await expect(box("Native builds")).toHaveCount(0);
+  await expect(optional.getByRole("alert")).toHaveCount(0);
+  await shot("partial");
+
+  await box("Headless Electron").check();
+  await review.click();
+  await expect(packages).toHaveText("xvfb xauth libgtk-3-0 libnss3 libgbm1 libasound2");
+  await optional.getByRole("button", { name: "Install packages" }).click();
+  await expect(optional.locator(".xterm-rows")).toContainText("Unpacking xvfb");
+  await optional.getByRole("button", { name: "Cancel" }).click();
+  await expect(optional.getByRole("status")).toHaveText("Checking installed packages…");
+  await expect(dialog.getByRole("button", { name: /Linux VPS/ })).toContainText("Reconnecting");
+  await expect(optional.getByRole("alert")).toContainText("Still missing: libnss3 and libgbm1.", { timeout: 15_000 });
+  await expect(box("Headless Electron")).toBeChecked();
+  await shot("retry");
+
+  // The agents were not checked again meanwhile.
+  await expect(dialog.getByText("Signed in · Subscription verified")).toHaveCount(2);
+  await review.click();
+  await expect(packages).toHaveText("libnss3 libgbm1");
+  await optional.getByRole("button", { name: "Install packages" }).click();
+  await expect(optional.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(optional.getByRole("alert")).toHaveCount(0);
+  await expect(optional.getByRole("checkbox")).toHaveCount(0);
+  await shot("installed");
+});
+
+test("without sudo or apt the setup says what is missing and who can install it", async ({ lab }) => {
+  const { dialog, optional, shot } = await openRunnerSetup(lab, "optional-packages-closed", [
+    { installer: "no-sudo", system: debian.system, missing: { native, electron: [] } },
+    { installer: "manual", system: "Alpine Linux v3.22", missing: { native, electron } },
+  ]);
+  await expect(optional).toContainText("This account needs sudo to install packages.");
+  await expect(optional.getByRole("button")).toHaveCount(0);
+  await expect(optional.getByRole("checkbox")).toBeDisabled();
+  await shot("no-sudo");
+  await dialog.getByRole("button", { name: "Check again" }).first().click();
+  await expect(optional).toContainText("Automatic installation requires apt.");
+  await expect(dialog.getByText("Alpine Linux v3.22")).toBeVisible();
+  await shot("unsupported");
+});
+
 test("guided setup rechecks each provider after browser approval", async ({ lab }) => {
   const instance = await lab.open("guided-setup");
   const { page } = instance;
@@ -181,6 +291,7 @@ test("guided setup rechecks each provider after browser approval", async ({ lab 
     await expect(open).toHaveCount(0);
     await expect(guide.locator(".xterm-rows")).toContainText("Waiting for browser approval");
     await expect(open).toBeVisible();
+    await expect(guide).toBeInViewport({ ratio: .99 });
     await dialog.screenshot({ path: "test-reports/screenshots/setup-" + agent.split(" ")[0] + ".png", scale: "css", animations: "disabled" });
     if (agent === "Codex") {
       expect(await opened()).toEqual([]);
@@ -334,6 +445,219 @@ test("runner storage warns below 5 GB, offers its disks and keeps the setting wh
   await expect(left).toHaveCount(0);
 });
 
+/** Holds each check of a machine until the test answers it. */
+async function holdChecks(instance: Instance) {
+  await instance.app.evaluate(({ ipcMain }) => {
+    const original = (ipcMain as any)._invokeHandlers.get("octave:command");
+    const shared = globalThis as unknown as { checks: ((answer: unknown) => void)[] };
+    shared.checks = [];
+    ipcMain.removeHandler("octave:command");
+    ipcMain.handle("octave:command", (event, input) => input.type === "runner.check" ? new Promise(resolve => { shared.checks.push(resolve); }) : original(event, input));
+  });
+  return {
+    count: () => instance.app.evaluate(() => (globalThis as unknown as { checks: unknown[] }).checks.length),
+    answer: (index: number, answer: object | null) => instance.app.evaluate((_, [index, answer]) => (globalThis as unknown as { checks: ((answer: unknown) => void)[] }).checks[index]!(answer), [index, answer] as const),
+  };
+}
+
+test("machine details fold with one motion, turn around where they are and follow late checks", async ({ lab }) => {
+  const instance = await lab.open("runner-fold");
+  const { page } = instance;
+  const id = await page.evaluate(async () => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.addRunner("nuc-worker", "octave-worker");
+    return (await bridge.getWorkspace()).runners![0]!.id;
+  });
+  const verified = { action: "check", result: { state: "verified" }, ms: 0 } as const;
+  await instance.controlAgent({ type: "runner-script", id, steps: { codex: [verified], claude: [verified] },
+    storage: { now: { folder: "/data/octave", mount: "/data", free: 20 * 1024 ** 3, disks: [] }, answers: {} } });
+  const checks = await holdChecks(instance);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Runners" }).click();
+  const mac = dialog.getByRole("button", { name: /^This Mac/ });
+  const worker = dialog.getByRole("button", { name: /nuc-worker/ });
+  const fold = (row: Locator) => row.locator("xpath=following-sibling::*[1]");
+  const list = dialog.locator(".machines");
+  const settled = () => expect.poll(() => list.evaluate((element: any) => element.getAnimations({ subtree: true }).filter((one: any) => one.transitionProperty).length)).toBe(0);
+  const state = (row: Locator) => row.evaluate((row: any) => {
+    const { getComputedStyle, DOMMatrix } = globalThis as any;
+    const fold = row.nextElementSibling;
+    const { a, b } = new DOMMatrix(getComputedStyle(row.querySelector('[data-icon="disclosure"]')).transform);
+    const box = fold.getBoundingClientRect();
+    return { height: box.height, opacity: Number(getComputedStyle(fold).opacity), angle: Math.round(Math.atan2(b, a) * 180 / Math.PI),
+      gap: (fold.nextElementSibling ?? row).getBoundingClientRect().top - (fold.nextElementSibling ? box.bottom : row.getBoundingClientRect().top) };
+  });
+  /** Clicks and holds the transitions that it starts, so that a slow machine changes nothing. */
+  const clickAndHold = (row: Locator) => row.evaluate(async (row: any) => {
+    const frame = () => new Promise((resolve) => (globalThis as any).requestAnimationFrame(resolve));
+    row.click();
+    // Until then the transitions of the click before are still there.
+    await frame();
+    for (let each = 0; each < 10; each++) {
+      const running = row.parentElement.getAnimations({ subtree: true }).filter((one: any) => ["height", "opacity", "transform"].includes(one.transitionProperty) && !one.effect.target.closest(".opal"));
+      for (const one of running) one.pause();
+      if (running.some((one: any) => one.transitionProperty === "height")) {
+        for (const one of running) one.currentTime = 0;
+        return running.map((one: any) => `${one.transitionProperty} ${one.effect.getTiming().duration} ${one.effect.getTiming().easing}`).sort();
+      }
+      await frame();
+    }
+    throw new Error("Nothing moves.");
+  });
+  const at = (time: number) => list.evaluate((element: any, time) => {
+    for (const one of element.getAnimations({ subtree: true })) if (one.transitionProperty && one.playState === "paused") one.currentTime = time;
+  }, time);
+  const play = () => list.evaluate((element: any) => { for (const one of element.getAnimations({ subtree: true })) if (one.playState === "paused") one.play(); });
+
+  await settled();
+  await shoot(dialog, "runner-fold-collapsed");
+  const closed = { height: 0, opacity: 0, angle: 0, gap: 0 };
+  expect(await state(mac)).toEqual(closed);
+  const motion = ["height 190 cubic-bezier(0.23, 1, 0.32, 1)", "opacity 130 ease", "transform 190 cubic-bezier(0.23, 1, 0.32, 1)"];
+
+  await test.step("opens and closes without a jump at either end", async () => {
+    expect(await clickAndHold(mac)).toEqual(motion);
+    expect(await state(mac)).toEqual(closed);
+    await at(40);
+    const early = await state(mac);
+    await at(189.9);
+    const end = await state(mac);
+    await play();
+    await settled();
+    const open = await state(mac);
+    expect(open).toMatchObject({ opacity: 1, angle: 90, gap: 0 });
+    expect(early.height).toBeGreaterThan(0);
+    expect(early.height).toBeLessThan(open.height);
+    expect(early.opacity).toBeLessThan(1);
+    expect(early.gap).toBeCloseTo(0, 1);
+    expect(end.height).toBeCloseTo(open.height, 0);
+    await shoot(dialog, "runner-fold-mac");
+
+    expect(await clickAndHold(mac)).toEqual(motion);
+    expect((await state(mac)).height).toBeCloseTo(open.height, 1);
+    await expect(mac).toHaveAttribute("aria-expanded", "false");
+    await at(40);
+    const before = await state(mac);
+    await page.screenshot({ path: "test-reports/screenshots/runner-fold-moving.png", scale: "css" });
+    await clickAndHold(mac);
+    const after = await state(mac);
+    expect(after.height).toBeCloseTo(before.height, 0);
+    expect(after.opacity).toBeCloseTo(before.opacity, 1);
+    expect(after.angle).toBe(before.angle);
+    await play();
+    await settled();
+    expect(await state(mac)).toEqual(open);
+  });
+
+  await test.step("only the last of several quick choices stays open", async () => {
+    await list.evaluate(async (element: any) => {
+      for (const index of [1, 0, 1, 0, 1]) {
+        element.querySelectorAll(".machine")[index].click();
+        await new Promise((resolve) => (globalThis as any).requestAnimationFrame(resolve));
+      }
+    });
+    await settled();
+    await expect(mac).toHaveAttribute("aria-expanded", "false");
+    await expect(worker).toHaveAttribute("aria-expanded", "true");
+    expect(await state(mac)).toEqual(closed);
+    await expect(fold(mac).locator(".machine-detail")).toHaveCount(0);
+  });
+
+  await test.step("a late answer opens nothing and starts nothing", async () => {
+    const last = await checks.count() - 1;
+    await clickAndHold(worker);
+    await checks.answer(last, { codex: true, claude: true });
+    await expect(worker).toContainText("Connected");
+    await expect(fold(worker).getByText("Codex", { exact: true })).toHaveCount(0);
+    await play();
+    await settled();
+    await expect(worker).toHaveAttribute("aria-expanded", "false");
+    expect(await state(worker)).toEqual(closed);
+    await expect(fold(worker).locator(".machine-detail")).toHaveCount(0);
+  });
+
+  await test.step("failure, retry and success move the height", async () => {
+    await worker.focus();
+    await page.keyboard.press("Enter");
+    await expect(worker).toHaveAttribute("aria-expanded", "true");
+    await expect(worker).toBeFocused();
+    await settled();
+    const heights = () => fold(worker).evaluate((fold: any) => {
+      const shared = globalThis as any;
+      shared.heights = [];
+      const sample = () => { shared.heights.push(fold.getBoundingClientRect().height); shared.sampling = shared.requestAnimationFrame(sample); };
+      sample();
+    });
+    /** All heights between the two ends, which a jump would not have. */
+    const moved = async (grows: boolean) => {
+      await settled();
+      const all: number[] = await page.evaluate(() => { const shared = globalThis as any; shared.cancelAnimationFrame(shared.sampling); return shared.heights; });
+      const [from, to] = [all[0]!, all.at(-1)!];
+      expect(grows ? to - from : from - to).toBeGreaterThan(5);
+      expect(all.filter((height) => height > Math.min(from, to) + .5 && height < Math.max(from, to) - .5).length).toBeGreaterThan(0);
+      const { content, shown } = await fold(worker).evaluate((fold: any) => ({ content: fold.firstElementChild.getBoundingClientRect().height, shown: fold.getBoundingClientRect().height }));
+      expect(shown).toBeCloseTo(content, 1);
+    };
+    await heights();
+    await checks.answer(await checks.count() - 1, null);
+    await expect(fold(worker).getByText("Check the SSH host and connection.")).toBeVisible();
+    await moved(true);
+    await shoot(dialog, "runner-fold-offline");
+    await heights();
+    await fold(worker).getByRole("button", { name: "Check again" }).click();
+    await expect(fold(worker).getByText("Check the SSH host and connection.")).toHaveCount(0);
+    await moved(false);
+    await heights();
+    await checks.answer(await checks.count() - 1, { codex: true, claude: true });
+    await expect(fold(worker).getByText("/data/octave · 20 GB free")).toBeVisible();
+    await expect(fold(worker).getByText("Signed in · Subscription verified")).toHaveCount(2);
+    await moved(true);
+    await shoot(dialog, "runner-fold-connected");
+  });
+
+  await test.step("closed details take no focus, and reduced motion moves nothing", async () => {
+    await clickAndHold(worker);
+    await worker.focus();
+    await page.keyboard.press("Tab");
+    await expect(fold(worker).locator(":focus")).toHaveCount(0);
+    await play();
+    await settled();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mac.focus();
+    await page.keyboard.press("Space");
+    expect(await list.evaluate((element: any) => element.getAnimations({ subtree: true }).filter((one: any) => ["height", "transform"].includes(one.transitionProperty)).length)).toBe(0);
+    expect(await state(mac)).toMatchObject({ opacity: 1, angle: 90 });
+    await expect.poll(async () => (await state(mac)).height).toBeGreaterThan(50);
+    await page.keyboard.press("Space");
+    await expect(fold(mac).locator(".machine-detail")).toHaveCount(0);
+  });
+
+  await test.step("the form folds the same way, and sends nothing while it closes", async () => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await dialog.getByRole("button", { name: "Add runner" }).click();
+    await dialog.getByLabel("Display name").fill("Build VPS");
+    await dialog.getByLabel("SSH host").fill("build-box");
+    await shoot(dialog, "runner-fold-form");
+    await settled();
+    await dialog.evaluate(async (element: any) => {
+      const { KeyboardEvent, navigator, requestAnimationFrame } = globalThis as any;
+      const isMac = navigator.platform.startsWith("Mac");
+      const form = element.querySelector("form");
+      form.querySelector("button[type=button]").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const closing = form.closest(".fold").getAnimations();
+      for (const one of closing) one.pause();
+      if (!closing.length || !form.isConnected) throw new Error("The form does not fold.");
+      form.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true }));
+      for (const one of closing) one.play();
+    });
+    await expect(dialog.getByLabel("SSH host")).toHaveCount(0);
+    expect(await page.evaluate(async () => (await (globalThis as unknown as { octave: OctaveBridge }).octave.getWorkspace()).runners!.map(({ name }) => name))).toEqual(["nuc-worker"]);
+  });
+});
+
 test("runner settings keep disabled hosts and show the add form", async ({ lab }) => {
   const { page } = await lab.open("runners");
   await page.evaluate(async () => {
@@ -431,17 +755,17 @@ test("Handoff offers an independent implementation runner", async ({ lab }) => {
   await button("Decisions & brief history").click();
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Improve search results");
-  await button("Approve & implement").click();
-  const launch = page.getByRole("dialog", { name: "Implement now" });
+  await button("Review handoff").click();
+  const launch = page.locator(".handoff-modal");
   const picker = launch.getByRole("combobox", { name: "Runner" });
   await expect(picker).toContainText("Paris VPS");
-  await expect(launch.getByText("Start from", { exact: true })).toBeVisible();
+  await expect(field(launch, "Start from")).toHaveText("main");
   await expect(launch.getByRole("button", { name: /Setup command/ })).toBeVisible();
-  await expect(launch.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expect(launch.getByRole("button", { name: "Approve & start" })).toBeEnabled();
   await launch.screenshot({ path: "test-reports/screenshots/runners-handoff.png", scale: "css", animations: "disabled" });
   await picker.click();
   await expect(machines(page)).toHaveText(["This Mac", "Paris VPS Default"]);
-  await shoot(page, "runners-implement-now-list");
+  await shoot(page, "runners-handoff-list");
   await page.getByRole("option", { name: "This Mac" }).click();
   await expect(picker).toContainText("This Mac");
   await page.keyboard.press("Escape");
@@ -642,7 +966,7 @@ test("Handoff asks for another runner while the default one is disabled, before 
   await expect(start).toBeEnabled();
 });
 
-test("the runner chosen in Handoff stays when Implement now asks for the rest", async ({ lab }) => {
+test("the runner chosen in Handoff stays when a repository is chosen after it", async ({ lab }) => {
   const instance = await lab.open("handoff-missing");
   const { page } = instance;
   await page.evaluate(async () => {
@@ -651,13 +975,16 @@ test("the runner chosen in Handoff stays when Implement now asks for the rest", 
   });
   const handoff = await openReadyHandoff(instance);
   await choose(page, "Runner", "data-box");
-  await handoff.getByRole("button", { name: "Approve & configure" }).click();
-  const launch = page.getByRole("dialog", { name: "Implement now" });
-  await expect(field(launch, "Runner")).toHaveText("data-box");
-  await field(launch, "Runner").click();
+  await instance.app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, createRepository(join(lab.root, "sample"), { "README.md": "# Sample\n" }));
+  await handoff.getByRole("button", { name: "Choose repository…" }).click();
+  await expect(handoff.getByRole("button", { name: "Approve & start" })).toBeEnabled();
+  await expect(field(handoff, "Runner").locator("span")).toHaveText("data-box");
+  await field(handoff, "Runner").click();
   await expect(machines(page)).toHaveText(["This Mac Default", "data-box"]);
   await page.getByRole("option", { name: "This Mac" }).click();
-  await expect(field(launch, "Runner")).toHaveText("This Mac");
+  await expect(field(handoff, "Runner").locator("span")).toHaveText("This Mac");
 });
 
 test("New Discussion names This Mac and shortens a long model name", async ({ lab }) => {
@@ -1058,6 +1385,8 @@ test("an implementation shows the tools of its project, names a missing one, and
   const line = () => page.getByLabel("Tools of the project");
   await expect(line()).toHaveText("The repository names no version · Node 18.20.4 of the machine");
   await shoot(page, "project-tools-none");
+  // It was resumed after a restart here.
+  await expectNoOffer(page);
   await change({ status: "started", tools: { tools: [pnpm], skipped: [{ name: "node", version: "99.0.0" }], machineNode: "18.20.4" } });
   await expect(line()).toHaveText("pnpm 11.25.0 from package.json · without Node 99.0.0 · Node 18.20.4 of the machine");
 
@@ -1081,21 +1410,24 @@ test("an implementation shows the tools of its project, names a missing one, and
 test("a launch on a runner offers the install command of the repository, and only takes it when asked", async ({ lab }) => {
   const { instance, page, ids } = await openProject(lab, "setup-offer", ["build-vps"]);
   writeFileSync(join(lab.root, "sample", "package.json"), JSON.stringify({ packageManager: "pnpm@11.25.0" }));
+  await instance.controlAgent({ type: "runner-script", id: ids[0]!, builds: [{ ...debian, missing: { native, electron } }], steps: { codex: [], claude: [] } });
   const handoff = await openReadyHandoff(instance);
   const offer = handoff.getByRole("checkbox", { name: "Run pnpm install before the agent starts" });
   await expect(handoff.getByRole("button", { name: "Approve & start" })).toBeEnabled();
   await expect(offer).toHaveCount(0);
   await choose(page, "Runner", "build-vps");
   await expect(offer).not.toBeChecked();
+  await expectNoOffer(page);
   await shoot(handoff, "setup-offer-handoff");
   await offer.check();
   const launches = await holdLaunches(instance);
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(launches.sent).toEqual([ids[0]]);
   expect(await instance.app.evaluate(() => (globalThis as unknown as { launches: { setupCommand: string | null }[] }).launches[0]!.setupCommand)).toBe("pnpm install");
+  await expectNoOffer(page);
 });
 
-test("Implement now offers the install command until the person writes one", async ({ lab }) => {
+test("Handoff offers the install command until the person writes one", async ({ lab }) => {
   const { instance, page } = await openProject(lab, "setup-offer-dialog", ["build-vps"]);
   writeFileSync(join(lab.root, "sample", "package.json"), JSON.stringify({ packageManager: "pnpm@11.25.0" }));
   await instance.row("Octave", "Agent diagnostics").click();
@@ -1104,8 +1436,8 @@ test("Implement now offers the install command until the person writes one", asy
   await button("Decisions & brief history").click();
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Improve search results");
-  await button("Approve & implement").click();
-  const launch = page.getByRole("dialog", { name: "Implement now" });
+  await button("Review handoff").click();
+  const launch = page.locator(".handoff-modal");
   await choose(page, "Runner", "build-vps");
   const offer = launch.getByRole("checkbox", { name: "Run pnpm install before the agent starts" });
   await offer.check();

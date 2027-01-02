@@ -103,6 +103,9 @@ export interface DesignsSnapshot {
   answered?: { discussionId: string; question: string }[];
 }
 
+/** What takes the place of everything that a window has of a discussion. */
+export type DiscussionDesigns = Omit<DesignsSnapshot, "paneWidth" | "questionPane">;
+
 /** What a later handoff needs. The letters and numbers in `label` are for people, and `id` is for programs. */
 export interface DesignDocument extends DesignRevision {
   label: string;
@@ -148,7 +151,7 @@ export const maxPhoneSide = 10_000;
 /** Whether two sizes would look the same in the list. */
 export const isSamePhoneName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
-export type DesignsChange = { type: "design.synced"; designs: DesignsSnapshot } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null; reviewed: ReviewedDesign } | { type: "design.approved"; approval: DesignApproval };
+export type DesignsChange = /** Everything of one discussion. */ { type: "design.synced"; discussionId: string; designs: DiscussionDesigns } | { type: "design.added"; revision: DesignRevision; /** Only with its first revision. */ direction: DesignDirection | null; reviewed: ReviewedDesign } | { type: "design.approved"; approval: DesignApproval };
 
 /** All that are left, newest first. */
 export type PhoneSizesChange = { type: "phone-sizes.changed"; sizes: PhoneSize[] };

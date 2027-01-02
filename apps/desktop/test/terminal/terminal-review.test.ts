@@ -1,3 +1,5 @@
+import { owner } from "./support.ts";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -60,16 +62,12 @@ describe("what a review found", () => {
     const { terminals, open } = createTerminals(resolve);
     const one = await open("own");
     // Other worktrees can run this test at the same time.
-    const trap = `octave-trap-${process.pid}`;
-    one.type(`trap "nohup '${process.execPath}' -e 'setInterval(() => {}, 1000)' ${trap} >/dev/null 2>&1 &" EXIT; echo set-$((1+1))\n`);
+    const trap = `octave-trap-${randomUUID()}`;
+    one.type(`trap "nohup '${process.execPath}' -e '${owner.node.replaceAll('"', '\\\"')}' ${trap} >/dev/null 2>&1 &" EXIT; echo set-$((1+1))\n`);
     await until(() => one.text().includes("set-2"));
     const running = () => execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.endsWith(` ${trap}`)).map((line) => Number.parseInt(line, 10));
-    try {
-      expect(await terminals.close()).toEqual([]);
-      expect(running()).toEqual([]);
-    } finally {
-      for (const pid of running()) process.kill(pid, "SIGKILL");
-    }
+    expect(await terminals.close()).toEqual([]);
+    expect(running()).toEqual([]);
   });
 
   test("a program of another user is named, and a second try does not forget it", async () => {

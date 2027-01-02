@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { writeFileSync } from "node:fs";
+import { lifetime, release, type Cleanup } from "../../../tests/support/lifetime.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -12,6 +15,7 @@ import { startAgent } from "../src/launch.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
 import { providers, type Provider } from "../src/providers.ts";
 import { Session } from "../src/session.ts";
+import { trackedFolder } from "../../../tools/run-folders.ts";
 import { forget, settle } from "./agents.ts";
 
 /**
@@ -50,8 +54,14 @@ async function runAgent(backendId: BackendId, { binding: { path: cwd }, gitFolde
   const turn: Turn = { end: "", sessionId: null, tokens: null, costUsd: null, elapsedMs: 0, events: "" };
   const price = priceOf(backendId);
   if (isRehearsal) {
-    const child = spawn("/bin/bash", ["-c", `sleep 14; echo ${price} > price.txt; git add price.txt && git commit --quiet -m "Change the price"`], { cwd, stdio: "inherit" });
-    turn.end = await new Promise((done) => child.once("close", (code, signal) => done(code === 0 ? "completed" : `failed ${code} ${signal}`)));
+    // The delay is real. Only a surviving test may write and commit.
+    const child = spawn("/bin/sleep", ["14"], { cwd, stdio: "inherit" });
+    const [code] = await once(child, "exit");
+    if (code !== 0) throw Error("Rehearsal was interrupted");
+    writeFileSync(join(cwd, "price.txt"), price + "\n");
+    git(cwd, "add", "price.txt");
+    git(cwd, "commit", "--quiet", "-m", "Change the price");
+    turn.end = "completed";
     return turn;
   }
   const provider = writerFor(backendId, gitFolders);
@@ -71,11 +81,12 @@ async function runAgent(backendId: BackendId, { binding: { path: cwd }, gitFolde
     },
   });
   const deadline = setTimeout(() => session.cancel(), 150_000);
-  const end = await session.ended;
-  clearTimeout(deadline);
+  const end = await session.ended.finally(async () => {
+    clearTimeout(deadline);
+    await session.close();
+  });
   turn.end = end.type === "failed" ? end.reason : end.type;
   turn.elapsedMs = Math.round(performance.now() - startedAt);
-  await session.close();
   return turn;
 }
 
@@ -103,7 +114,7 @@ if (wanted.some((word) => !backendIds.some((id) => id === word))) throw new Erro
 // Codex may always write to temporary folders, so a repository there would prove nothing.
 const parent = join(dirname(sharedLedger), "live-worktrees");
 mkdirSync(parent, { recursive: true, mode: 0o700 });
-const fixture = createFixture(parent);
+const fixture = createFixture(trackedFolder(parent, "fixture-"));
 const { repository, root } = fixture;
 for (const [name, value] of [["user.name", "Test"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]] as const) git(repository, "config", name, value);
 makeDirty(repository);
@@ -161,21 +172,29 @@ async function agentSleep(path: string) {
   });
 }
 
+const cleanup: Cleanup[] = [async () => {
+  const remaining = await terminals.close();
+  if (remaining.length) throw Error(`Still running in ${fixture.folder}: ${remaining.join(", ")}`);
+}];
+const errors: unknown[] = [];
 try {
+  const owner = await lifetime();
+  cleanup.push(owner.close);
   const attempts = isRehearsal ? [] : await ledger.reserveTogether(chosen, "terminal: a person and an agent in one checkout", tokenLimit);
-  await Promise.all(
+  const results = await Promise.allSettled(
     chosen.map(async (id, index) => {
       const { path, branch, base } = await worktrees.prepare({ ...keyOf(id), location: repository, baseRef: "main" });
       const { command, printed } = secret(id);
       const first = await openTerminal(id);
       first.type(command);
-      first.type(`'${process.execPath}' -e 'console.log("server " + "ready"); setInterval(() => {}, 1000)'`);
+      first.type(`'${process.execPath}' -e 'console.log("server " + "ready"); ${owner.node}'`);
       expect(await until(() => first.text().includes(printed) && first.text().includes("server ready"), 15), `${id}: the person printed something and started a server`);
 
       const writer = await worktrees.openWriter(keyOf(id));
-      const running = runAgent(id, writer);
+      const running = runAgent(id, writer).finally(() => writer.release());
+      cleanup.unshift(() => running);
       let isOver = false;
-      void running.then(() => (isOver = true));
+      void running.then(() => (isOver = true), () => (isOver = true));
       let command14: Awaited<ReturnType<typeof agentSleep>>;
       expect(await until(async () => isOver || (command14 = await agentSleep(path)), 100) && !isOver, `${id}: the agent is in the middle of a command`);
       const programs = await terminals.running(id);
@@ -189,7 +208,6 @@ try {
       const second = await openTerminal(id);
 
       const turn = await running;
-      writer.release();
       if (turn.sessionId) sessions.push({ backendId: id, path, sessionId: turn.sessionId });
       if (!isRehearsal) settle(ledger, attempts[index]!, turn);
       console.log(`       ${id}: ${turn.end}, ${turn.tokens} tokens, ${turn.elapsedMs} ms`);
@@ -210,15 +228,20 @@ try {
     release();
     expect(outcome === "removed", `${id}: the cleanup after closing the terminal: ${outcome}`);
   }
+  for (const result of results) if (result.status === "rejected") errors.push(result.reason);
+} catch (error) {
+  errors.push(error);
 } finally {
-  await terminals.close();
-  // Claude Code finds a session only from its folder, and the checkout is gone.
-  for (const { backendId, path, sessionId } of sessions) {
-    mkdirSync(path, { recursive: true });
-    await forget(backendId, path, sessionId);
-  }
-  console.log("today", ledger.today());
-  ledger.close();
+  await release([
+    ...cleanup,
+    ...sessions.map(({ backendId, path, sessionId }) => async () => {
+      mkdirSync(path, { recursive: true });
+      await forget(backendId, path, sessionId);
+    }),
+    () => worktrees.close(),
+    () => console.log("today", ledger.today()),
+    () => ledger.close(),
+  ], errors);
   fixture.remove();
 }
 console.log(problems.length === 0 ? "\nPassed." : `\n${problems.length} not as expected:\n${problems.map((text) => `  ${text}`).join("\n")}`);

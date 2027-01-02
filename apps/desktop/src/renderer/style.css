@@ -73,7 +73,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 }
 .project-list { position: relative; flex: 1; min-height: 0; margin-bottom: -12px; }
 .projects {
-  height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 0 5px 10px;
+  height: 100%; overflow-x: hidden; overflow-y: auto; margin: 0 -5px; padding: 7px 5px 10px;
   scroll-padding-bottom: 20px;
   /* The timeline is inactive when everything fits. Keep the mask until the last scroll position. */
   animation: project-edge auto step-end both;
@@ -83,9 +83,15 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
   from { mask-image: linear-gradient(black calc(100% - 20px), transparent); }
   to { mask-image: none; }
 }
-:is(.project-ideas, .projects-heading > .quiet)[aria-current] { color: var(--accent); background: var(--selected); }
-.project-heading { display: flex; align-items: center; margin-top: 6px; border-radius: 8px; }
-.projects > section:first-child .project-heading { margin-top: 13px; }
+.projects-heading > .quiet[aria-current] { color: var(--accent); background: var(--selected); }
+/* The gap above belongs to the project and moves with it. */
+.projects > section { position: relative; display: flow-root; padding-top: 6px; }
+.projects > :is(.held, .landing) { z-index: 1; isolation: isolate; }
+.projects > :is(.held, .landing)::before { content: ""; position: absolute; z-index: -1; inset: 3px 0 -3px; border-radius: 9px; background: var(--side); transition: box-shadow 160ms; }
+.projects > .held::before { box-shadow: 0 4px 14px #20213922; }
+.projects[data-moving], .projects[data-moving] * { cursor: grabbing; }
+.move-announcement { position: absolute; clip-path: inset(50%); pointer-events: none; }
+.project-heading { display: flex; align-items: center; border-radius: 8px; user-select: none; touch-action: pan-x; }
 .project-heading:hover { background: #edeff9; }
 .project-heading:has(.project-link[aria-current]) { background: var(--selected); color: var(--accent); }
 .project-toggle { display: grid; place-items: center; width: 27px; height: 35px; }
@@ -118,7 +124,7 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion[aria-current="true"] { background: #e7e7fd; color: var(--accent); }
 .discussion > svg { flex: none; color: var(--accent); }
 /* Speech bubble, diamond and expand arrow share one column. */
-.discussion-list > li > .session-row > .discussion > :is(svg, .discussion-marker) { position: absolute; left: 12.5px; }
+.discussion-list > li > .session-row > .discussion > :is(svg, .discussion-marker), .discussion-list > li > .closed-row > :is(svg, .discussion-marker) { position: absolute; left: 12.5px; }
 .discussion-marker { display: grid; opacity: .7; }
 .discussion:is([aria-current="true"], [aria-pressed="true"]) > .discussion-marker { opacity: 1; }
 .discussion .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -190,17 +196,37 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .draft-brief:hover .title { color: var(--ink); }
 .draft-brief:focus-visible { scroll-margin: 3px; }
 .sessions li:has(> .draft-brief:focus-visible) { z-index: 1; }
-.sessions[inert] :is(.discussion, .draft-brief) { transform: translateY(-5px); }
+.sessions[inert] :is(.discussion, .draft-brief, .closed-row) { transform: translateY(-5px); }
 /* The rail is an element of its own after the button: above the tint of its row, also beside a note, and below outlines.
    The lines of the rows join, and the last one ends in its branch. */
 .sessions li { position: relative; }
+.sessions > ul:has([data-tree]) { container-type: inline-size; }
+.sessions [data-tree] > .draft-brief small { font-size: 11px; }
+@container (width < 255px) {
+  .sessions [data-tree]:is([data-deep], :has(.more-required)) > .draft-brief { padding-bottom: 13px; }
+  .sessions [data-tree]:is([data-deep], :has(.more-required)) > .draft-brief small { position: absolute; left: calc(var(--indent) + 20px); bottom: 2px; font-size: 10px; }
+  .sessions [data-tree]:is([data-deep], :has(.more-required)) > .draft-brief > svg { translate: 0 6.5px; }
+}
+.sessions [data-tree]:not(:hover, :focus-within, :has(:popover-open)) > .discussion { padding-right: 8px; }
+.sessions [data-tree] > .draft-brief:focus-visible { outline: 2px solid #7163ca; outline-offset: 0; }
+.sessions [data-tree] small[data-status="Working"] { color: #5954bb; }
+.sessions [data-tree] > :is(.discussion, .draft-brief, .closed-row) { padding-left: var(--indent); gap: 6px; font-weight: 500; }
+.sessions [data-tree] > :is(.discussion, .draft-brief, .closed-row)::before { left: var(--rail); top: 0; width: max(2px, var(--indent) - var(--rail) - 2px); height: 18px; border-width: 0 0 1.5px 1.5px; border-color: #aaaed0; border-bottom-left-radius: 10px; }
+.sessions [data-straight] > :is(.discussion, .draft-brief, .closed-row)::before { left: calc(var(--indent) + 6.25px); height: 10.5px; border: 0; border-radius: 0; background: #aaaed0; width: 1.5px; }
+.sessions [data-detached] > :is(.discussion, .draft-brief, .closed-row)::before { display: none; }
+.tree-return { position: absolute; left: calc(var(--indent) - 15px); top: 8px; color: var(--sub); pointer-events: none; }
+.tree-line { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #aaaed0; pointer-events: none; }
+.sessions [data-tree][data-required] > button:first-child { background: #e8e7fa; color: #423786; box-shadow: inset 2px 0 #8476ce; }
+.more-required { flex: none; font-size: 11px; color: #6257ad; }
+.discussion:has(> .more-required) > .title ~ :not(.more-required) { order: 1; }
+:is(.discussion, .draft-brief):focus-visible .more-required { background: #ddd8fa; outline: 2px solid #ddd8fa; border-radius: 3px; }
 .session-rail { position: absolute; left: 18.5px; top: 0; bottom: 0; width: 1px; background: #c5c8dc; pointer-events: none; }
 .sessions li:last-child > .session-rail { bottom: auto; height: 10.5px; }
-.sessions :is(.discussion, .draft-brief)::before { content: ""; position: absolute; left: 18.5px; top: 10px; width: 11.5px; height: 8px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; }
+.sessions :is(.discussion, .draft-brief, .closed-row)::before { content: ""; position: absolute; left: 18.5px; top: 10px; width: 11.5px; height: 8px; border: solid #c5c8dc; border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; }
 @media (prefers-reduced-motion: no-preference) {
   .discussion-list, .discussion-list > li { transition: margin-bottom 190ms var(--ease-out); }
   .sessions { transition: grid-template-rows 190ms var(--ease-out), opacity 130ms ease; }
-  .session-toggle svg, .sessions :is(.discussion, .draft-brief) { transition: transform 190ms var(--ease-out); }
+  .session-toggle svg, .sessions :is(.discussion, .draft-brief, .closed-row) { transition: transform 190ms var(--ease-out); }
   .session-parent small { transition: opacity 130ms ease, max-width 190ms ease, margin-left 190ms ease; }
 }
 .brand-actions { margin-left: auto; display: flex; gap: 2px; }
@@ -514,6 +540,9 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .blank { flex: 1; display: grid; place-content: center; text-align: center; color: var(--sub); }
 .blank h1 { margin-bottom: 6px; color: var(--ink); }
 .blank-actions { margin-top: 20px; }
+/* Most content is there before anybody could read a word about it. */
+.not-loaded [role="status"] { animation: late 120ms 300ms both; }
+.not-loaded button { justify-self: center; margin-top: 12px; }
 
 /* A popover without a place of its own is anchored to the button that opens it. */
 .popover { inset: auto; margin: 4px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: 0 10px 34px #20213924; }
@@ -610,7 +639,8 @@ body:has(.divider:active) .thread article { content-visibility: auto; }
 .dialog .close { position: absolute; top: 16px; right: 16px; }
 .dialog .lead { margin: 2px 40px 18px 0; font-size: 13px; color: var(--sub); }
 .dialog footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
-.dialog footer span { flex: 1; font-size: 13px; color: var(--sub); }
+/* Only the message beside the buttons. The words in a button can lie in elements of their own and keep its color. */
+.dialog footer > span { flex: 1; font-size: 13px; color: var(--sub); }
 .dialog footer .quiet { height: 34px; padding: 0 12px; font-size: 13px; font-weight: 550; color: var(--ink); }
 .dialog [role="alert"] { color: var(--warning); font-size: 13px; }
 .none { font-size: 13px; color: var(--sub); }
@@ -839,17 +869,26 @@ button.download:hover { color: var(--accent); background: var(--selected); }
   box-shadow: 0 4px 14px #23165030, 0 1px 3px #24155830;
   white-space: nowrap;
 }
-.close-selected { height: 32px; border-radius: 18px; padding: 0 15px; }
+.close-selected { display: flex; align-items: center; gap: 8px; height: 32px; border-radius: 18px; padding: 0 15px; }
 .close-selected:hover:enabled { background: #483698; }
 .clear-selection { width: 30px; height: 30px; margin-left: 3px; display: grid; place-items: center; border-radius: 50%; }
 .clear-selection:hover { background: #ffffff24; }
+/* The container is the sidebar. */
+@container (max-width: 221px) {
+  .selection-actions { padding: 2px; }
+  .close-selected { gap: 5px; padding: 0 6px 0 9px; font-size: 12px; }
+  .close-selected kbd { padding-inline: 4px; }
+  .clear-selection { width: 24px; margin-left: 1px; }
+}
 .session-row:has(> .closed-row) { background: transparent; }
-.closed-row { height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 34px; font-size: 13px; color: #8a8da3; white-space: nowrap; }
-.sessions .closed-row { padding-left: 52px; }
+.closed-row { position: relative; height: 35px; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 34px; font-size: 13px; color: #8a8da3; white-space: nowrap; }
+.closed-row > svg { flex: none; }
+.closed-row > .discussion-marker { opacity: 1; }
 .closed-row .title { flex: 1; overflow: hidden; text-overflow: ellipsis; text-decoration: line-through #b9bccd; }
 .closed-row button { color: var(--accent); padding: 4px 8px; }
 .closed-row button:hover { background: #dedff5; }
 .projects:has(~ .close-notice) { padding-bottom: 116px; scroll-padding-bottom: 116px; }
+.selection-actions + .close-notice { bottom: 56px; }
 .close-notice {
   position: absolute; z-index: 2; bottom: 6px; left: 0; right: 0;
   display: flex; align-items: flex-start; gap: 3px; padding: 9px 6px 9px 13px;

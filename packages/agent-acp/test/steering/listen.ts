@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
 
 export type Frame = Record<string, unknown>;
@@ -7,6 +8,8 @@ export interface Program {
   argv: string[];
   /** Where it works. */
   cwd: string;
+  /** The temporary folder that it has, and every command that it would run. */
+  temporary: string | undefined;
   send(frame: Frame): void;
   /** Ends the program, as a crash would. */
   end(output?: string): void;
@@ -35,15 +38,16 @@ export async function listen(path: string, play: () => Agent) {
         const frame = JSON.parse(line) as Frame;
         if (program) agent.receive(frame, program);
         else {
-          program = { argv: frame["argv"] as string[], cwd: frame["cwd"] as string, send: (message) => void (socket.writable && socket.write(`${JSON.stringify(message)}\n`)), end: (output = "") => void socket.end(output) };
+          program = { argv: frame["argv"] as string[], cwd: frame["cwd"] as string, temporary: frame["temporary"] as string | undefined, send: (message) => void (socket.writable && socket.write(`${JSON.stringify(message)}\n`)), end: (output = "") => void socket.end(output) };
           agent.start(program);
         }
       }
     });
   });
-  await new Promise<void>((resolve) => server.listen(path, resolve));
+  server.listen(path);
+  await once(server, "listening");
   return async () => {
     for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await server[Symbol.asyncDispose]();
   };
 }

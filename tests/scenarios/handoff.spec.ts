@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -7,6 +8,8 @@ import { pathToFileURL } from "node:url";
 import { designReference, emptyBrief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Page } from "@playwright/test";
+import { colorsOf } from "../support/button-colors.ts";
+import { approveShown } from "../support/handoff.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { approvedState, startPaste } from "../support/studio.ts";
 
@@ -37,12 +40,8 @@ async function openHandoff(octave: Instance) {
 }
 
 async function approveAndReview(octave: Instance) {
-  await button(octave, "Approve & implement").click();
-  await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
-  await octave.page.keyboard.press("Escape");
-  await expect(octave.page.getByRole("dialog")).toHaveCount(0);
-  await button(octave, "Discussion menu").click();
-  await button(octave, "Decisions & brief history").click();
+  await expect(button(octave, "Review handoff")).toBeEnabled();
+  await approveShown(octave.page, diagnostics);
   await button(octave, "Ready").click();
 }
 
@@ -127,7 +126,8 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     visits += 1;
     response.end();
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   try {
@@ -159,7 +159,6 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     });
 
     await test.step("a later approval updates the working brief only", async () => {
-      await octave.page.getByRole("button", { name: "Edit brief" }).click();
       await field(octave, "Goal").fill("Show the last events, and who asked.");
       await leaveHandoff(octave);
       await approveNew(octave, "B1", page("Loud board", "#ffd9c7", address));
@@ -177,6 +176,13 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     await openHandoff(again);
     await expect(text(again)).toContainText("- B1 (design");
     await button(again, "Ready").click();
+    await test.step("the buttons of the preview have one color, whether their words change while they wait or not", async () => {
+      const ink = "rgb(32, 33, 57)";
+      expect((await colorsOf(button(again, "Save as…"))).words).toEqual({ "Save as…": ink });
+      expect((await colorsOf(button(again, "Export folder…"))).words).toEqual({ "Export folder…": ink });
+      expect((await colorsOf(button(again, "Copy Markdown"))).words).toEqual({ "Copy Markdown": ink });
+      await again.page.screenshot({ path: "test-reports/screenshots/handoff-ready-buttons.png", animations: "disabled", scale: "css" });
+    });
     expect(await again.page.getByLabel("Approved Markdown").textContent()).toBe(frozen);
     await expect(approved(again)).toContainText("A1 · Quiet log");
     await expect(approved(again).frameLocator("iframe").locator("h1")).toHaveText("Quiet log");
@@ -213,7 +219,7 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     expect(visits).toBe(0);
     await again.quit();
   } finally {
-    server.close();
+    await server[Symbol.asyncDispose]();
   }
 });
 

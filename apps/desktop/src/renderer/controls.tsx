@@ -73,6 +73,17 @@ export function DialogPresence({ isLeaving, onGone, children }: { isLeaving: boo
   );
 }
 
+/**
+ * Runs while the dialog around it can still be measured. Once it has closed, nothing in it has a size or a scroll position.
+ * Put it inside of the dialog, because React cleans up what is inside first.
+ */
+export function BeforeClose({ run }: { run: () => void }) {
+  const { isLeaving } = useContext(Presence);
+  const report = useEffectEvent(run);
+  useLayoutEffect(() => (isLeaving ? undefined : () => report()), [isLeaving]);
+  return null;
+}
+
 /** As long as the usual pause between the two clicks of a double click. */
 const doubleClickTime = 500;
 

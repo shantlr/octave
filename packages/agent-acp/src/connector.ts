@@ -12,6 +12,7 @@ import { brainstorming, drafting, isolated, providers, researching, writing, wri
 import { fetchQuota, mergeQuota, remainingCooldown } from "./quota-refresh.ts";
 import { refreshInterval, type QuotaObservation } from "./quota-meters.ts";
 import type { Reach } from "./reach.ts";
+import type { FindDenials } from "./sandbox-denials.ts";
 import { unattended, type UnattendedPlace } from "./unattended.ts";
 import { Session, type Limits, type QuotaReport, type SessionStats } from "./session.ts";
 
@@ -47,6 +48,8 @@ export interface AcpConnectorOptions {
   limits?: Partial<Limits>;
   /** Whether the provider can be reached from here. Without it, only the agent itself can say that it lost its connection. */
   reach?: Reach;
+  /** What the sandbox of this computer recorded. An agent that stopped at it then goes on and asks the person. */
+  findDenials?: FindDenials;
   onStats?: (run: AgentRun, stats: SessionStats) => void;
   /** Hears each new observation. An error in it is dropped, because quota information may never disturb a run. */
   onQuota?: (observation: QuotaObservation) => void;
@@ -349,6 +352,7 @@ export class AcpConnector implements AgentConnector {
       ...(run.handoff && { handoff: describeHandoff(run.handoff) }),
       ...(limits && { limits }),
       ...(this.#options.reach && !draft && !provider.isIsolated && { reach: () => this.#options.reach!(backendId) }),
+      ...(this.#options.findDenials && role && { findDenials: this.#options.findDenials }),
       // An isolated request is offered no tool at all.
       ...(!provider.isIsolated && { tools: [...(run.tool ? [run.tool] : []), ...(run.historyTools ?? []).filter(tool=>tool!==budget), ...(run.coordinationTool ? [run.coordinationTool] : []), ...(run.studioTool ? [run.studioTool] : [])] }),
       onEvent: (event) => {

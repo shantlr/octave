@@ -1,65 +1,88 @@
-.ideas { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ideas > header { height: 58px; font-size: 13px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 20px; border-bottom: 1px solid var(--line); color: var(--sub); white-space: nowrap; }
-.ideas > header strong { color: var(--ink); font-weight: 600; }
-.ideas > header .quiet { font-size: 13px; font-weight: 500; }
-.ideas [role="alert"] { color: var(--warning); }
-.ideas-body { flex: 1; overflow: auto; }
-.idea-list { max-width: 816px; margin: auto; padding: 32px clamp(18px, 4vw, 48px); }
-.idea-list-top, .idea-filters, .idea-filters label, .idea-filters button, .idea-list-top button { display: flex; align-items: center; gap: 8px; }
-.idea-list h1 { margin-right: auto; font-size: 26px; letter-spacing: -.8px; }
-.idea-list-top button { height: 36px; }
-.idea-filters { margin-top: 20px; gap: 18px; border-bottom: 1px solid var(--line); color: var(--sub); font-size: 13px; }
-.idea-filters button { padding: 11px 0; border-radius: 0; border-bottom: 2px solid transparent; font-weight: 500; }
-.idea-filters button:hover { color: var(--accent); }
-.idea-filters button[aria-pressed=true] { border-color: currentColor; color: var(--accent); font-weight: 600; }
-.idea-filters small { font-size: 12px; background: #f2f3f9; padding: 0 6px; border-radius: 5px; }
-.idea-filters [aria-pressed=true] small { background: var(--bubble); }
-.idea-filters label { margin-left: auto; width: 155px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; }
-.idea-filters label:focus-within { border-color: var(--accent); }
-.idea-filters input { width: 100%; min-width: 0; outline: none; border: none; color: var(--ink); }
-.idea-list .none { padding: 16px 0; }
-.idea-row, .idea-draft { border-bottom: 1px solid var(--line); }
-.idea-summary { position: relative; margin-left: -24px; padding-left: 24px; }
-.idea-summary .round-checkbox { position: absolute; left: 0; top: calc(50% - 12px); display: grid; place-items: center; padding: 0; width: 24px; height: 24px; }
-@media (hover: hover) {
-  .idea-list:not(:has(.round-checkbox :checked)) .idea-row:not(:hover, :focus-within) .round-checkbox { opacity: 0; }
+/* Named together with `.dialog`, whose rules come later. */
+.dialog.ideas { width: 900px; height: 542px; border-radius: 18px; overflow: hidden; }
+.dialog.ideas[open] { display: flex; }
+.dialog.ideas:not([open]) { transform: translateY(10px) scale(.978); }
+@starting-style { .dialog.ideas[open] { transform: translateY(10px) scale(.978); } }
+/* While the ideas load. Most of the time they are there before this shows. */
+.dialog.ideas-unseen[open], .dialog.ideas-unseen[open]::backdrop { opacity: 0; }
+/* They fill a frame that is there already, so it must not open again. */
+@starting-style {
+  .dialog.ideas-continued[open] { opacity: 1; transform: none; }
+  .dialog.ideas-continued[open]::backdrop { opacity: 1; }
 }
-.idea-expand { display: flex; align-items: center; width: 100%; text-align: left; padding: 17px 4px; gap: 12px; color: var(--sub); font-size: 13px; }
-.idea-expand:hover { background: #f9f9fe; }
-.idea-expand > svg { color: #8e91aa; }
-.idea-expand[aria-expanded=true] > svg { transform: rotate(90deg); color: var(--accent); }
-.idea-expand > span { flex: 1; min-width: 0; }
-.idea-expand span > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.idea-expand b { color: var(--ink); font-size: 15px; letter-spacing: -.2px; }
-.idea-expand span span { margin: 3px 0 7px; }
-.idea-expand span small { font-size: 12px; margin-top: 4px; }
-.idea-expand small svg { margin-right: 6px; vertical-align: -2px; color: #878ba5; }
-.idea-expand time { align-self: flex-start; padding-top: 2px; font-size: 12px; font-weight: 500; }
-.idea-list footer { position: sticky; bottom: 0; background: var(--paper); }
-.idea-list footer div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
-.idea-list footer span { flex: 1; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
+.ideas > .not-loaded { flex: 1; }
+.ideas > .not-loaded > button { color: var(--accent); }
+.ideas > header { flex: none; display: flex; align-items: center; gap: 8px; padding: 21px 58px 14px 22px; color: var(--sub); white-space: nowrap; }
+.ideas > header h2 { font-size: 21px; font-weight: 650; letter-spacing: -.6px; color: var(--ink); }
+.ideas > header .home { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ideas > header .primary { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; padding-inline: 12px; }
+.ideas > header .primary kbd { margin-left: 4px; padding: 0; border: 0; background: none; font-size: 12px; opacity: .82; }
+.dialog.ideas > .close { top: 24px; right: 18px; }
+.idea-filters { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 22px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--sub); }
+.idea-filters button { height: 34px; padding: 0 10px; font-weight: 500; white-space: nowrap; }
+.idea-filters button:hover { background: var(--bubble); color: var(--accent); }
+.idea-filters button[aria-pressed=true] { background: var(--bubble); color: var(--accent); }
+.idea-filters small { margin-left: 4px; font-size: 12px; }
+.idea-filters label { margin-left: auto; width: 165px; display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 8px; background: var(--side); box-shadow: inset 0 0 0 1px transparent; }
+.idea-filters label:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.idea-filters input { width: 100%; min-width: 0; outline: none; border: 0; padding: 0; background: none; color: var(--ink); }
 
-.idea-page { padding: 0 4px 16px 33px; }
-@media (prefers-reduced-motion: no-preference) {
-  .idea-expand > svg { transition: transform .2s; }
-  .idea-page { animation: idea-open .18s ease-out; }
+.ideas-body { flex: 1; min-height: 0; display: flex; }
+.ideas-list { position: relative; flex: 1; min-width: 0; overflow: auto; padding: 0 10px 20px; }
+.ideas-list .none { padding: 35px 12px; text-align: center; }
+.idea-row { position: relative; border-bottom: 1px solid var(--line); }
+.idea-select { display: flex; align-items: center; gap: 12px; width: 100%; margin: 2px 0; padding: 15px 8px; border-radius: 7px; text-align: left; }
+.idea-select:hover { background: var(--side); }
+.idea-select[aria-current] { background: var(--bubble); color: var(--accent); }
+.idea-select:focus-visible { outline-offset: -2px; }
+.idea-select > span { flex: 1; min-width: 0; }
+.idea-select :is(b, small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.idea-select b { font-weight: 550; }
+/* Without a second line it is as high, so nothing moves while someone writes one. */
+.idea-select small { min-height: 18px; margin-top: 3px; font-size: 12px; line-height: 18px; color: var(--sub); }
+.idea-select time { font-size: 12px; color: var(--sub); }
+/* A checkbox takes the place of the date, as soon as somebody points there or has chosen an idea. */
+.idea-row > .round-checkbox { position: absolute; right: 5px; top: calc(50% - 12px); width: 24px; height: 24px; }
+@media (hover: hover) {
+  .idea-rows:not([data-choosing]) > .idea-row:not(:hover) > .round-checkbox:not(:focus-within) { opacity: 0; }
+  .idea-row:is([data-choosing] > *, :hover, :has(.round-checkbox:focus-within)):has(> .round-checkbox) time { opacity: 0; }
 }
-@keyframes idea-open { from { opacity: 0; transform: translateY(-5px); } }
-.idea-list-top .primary, .idea-actions .primary { padding-inline: 12px; background: #5844ba; }
-.idea-list .primary kbd { font: inherit; margin-left: 6px; opacity: .82; padding: 0; border: 0; background: none; }
-.idea-list-top .primary { height: 34px; gap: 5px; }
-.idea-list .submit kbd { margin-left: 0; }
-.idea-actions .outline { height: 36px; padding-inline: 12px; color: #5342a5; font-weight: 600; }
-.idea-expand > small { align-self: flex-start; font-size: 12px; }
-.idea-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--sub); }
-.idea-actions > .quiet { color: #b33441; }
+@media (hover: none) { .idea-row:has(> .round-checkbox) time { opacity: 0; } }
+.idea-counts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 5px; font-size: 12px; line-height: 18px; color: var(--sub); }
+.idea-counts > span { display: inline-flex; align-items: center; gap: 4px; }
+.idea-counts .merged { color: #227553; }
+
+.idea-detail { flex: none; display: flex; width: clamp(270px, var(--editor-width), 100% - 215px); overflow: hidden; }
+.idea-editor { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 24px 24px 16px; overflow: auto; }
+.idea-meta { flex: none; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--sub); }
+.idea-meta > :first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.idea-meta time { white-space: nowrap; }
+.idea-meta .quiet { margin: 0 -6px 0 auto; font-size: 13px; font-weight: 500; }
+.idea-meta .quiet:hover:enabled { background: #fff0ee; color: #b33441; }
+.idea-editor > .idea-counts { flex: none; }
+.dialog.ideas .note-text { flex: 1 0 110px; margin-top: 16px; padding: 0; border: 0; border-radius: 0; font-size: 16px; line-height: 1.6; }
+.idea-around { flex: none; margin-top: 8px; }
+.ideas .idea-around h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 550; color: var(--sub); }
+.idea-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--sub); }
 .idea-actions > span { margin-right: auto; min-width: 0; }
+.idea-actions .outline { color: var(--accent); font-weight: 600; }
+.idea-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 18px; border-top: 1px solid var(--line); background: var(--side); font-size: 13px; color: var(--sub); }
+.idea-bar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.idea-bar > .quiet { font-weight: 550; color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .idea-select, .idea-select :is(time, small), .idea-row > .round-checkbox { transition: background-color 260ms var(--ease-out), color 260ms var(--ease-out), opacity 140ms; }
+  .idea-editor, .ideas .suggestions { animation: idea-swap 170ms ease-out; }
+  .idea-bar { animation: idea-swap 170ms ease-out; }
+}
+@keyframes idea-swap { from { opacity: .2; } }
+@media (max-width: 800px) {
+  .idea-filters label { flex: 0 1 165px; }
+  .idea-editor { padding-inline: 18px; }
+}
+
 .note-text { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; line-height: 1.6; }
 .note-text:focus-visible { outline: none; }
 .note-text::placeholder { color: var(--sub); }
-.idea-page .note-text { min-height: 96px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
-.idea-page .note-text:focus { border-color: #5943ca; box-shadow: inset 0 0 0 1px #5943ca; }
-.idea-around h2 { margin: 14px 0 6px; font-size: 12px; font-weight: 550; color: var(--sub); }
 
 .sources { display: grid; gap: 10px; }
 .sources blockquote { margin: 0 0 2px; padding-left: 12px; border-left: 3px solid var(--line); font-size: 13px; color: var(--sub); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -81,7 +104,6 @@
 .idea-notice:empty { display: none; }
 :is(.idea-tools, .idea-notice, .linked-notes) [role="alert"] { color: var(--warning); }
 
-/* Named together with `.dialog`, whose rules come later. */
 .dialog.quick-idea { width: 520px; margin-top: 16vh; }
 .quick-idea-top { height: 42px; display: flex; align-items: center; gap: 8px; padding: 14px 56px 0 20px; font-size: 13px; font-weight: 600; }
 .quick-idea-top > svg { color: var(--accent); }
@@ -93,7 +115,7 @@
 .dialog.quick-idea .quick-idea-text:focus-visible { outline: none; }
 .quick-idea-text::placeholder { color: var(--sub); }
 .dialog.quick-idea footer { gap: 10px; margin: 0; padding: 10px 14px 14px 20px; border: 0; }
-.dialog.quick-idea footer span { font-size: 12px; }
+.dialog.quick-idea footer > span { font-size: 12px; }
 .quick-idea .primary { padding: 0 12px; }
 
 .linked-notes { display: flex; flex-direction: column; background: var(--side); }
@@ -107,21 +129,7 @@
 .linked-notes footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 14px 14px 20px; font-size: 12px; color: var(--sub); }
 .linked-notes footer > :first-child { flex: 1 0 auto; }
 
-.ideas { container-type: inline-size; }
-@container (max-width: 640px) {
-  .idea-list { padding-inline: 28px 16px; }
-  .idea-filters { flex-wrap: wrap; gap: 12px; }
-  .idea-filters label { order: -1; width: 100%; }
-  .idea-page { padding-left: 0; }
-}
-
-@container (max-width: 565px) {
-  .idea-list { padding: 18px 12px; }
-  .idea-summary { margin-left: -8px; }
-  .idea-filters button { padding-block: 5px; }
-}
-
-.suggestions { font-size: 13px; }
+.suggestions { padding: 0 12px; font-size: 13px; }
 .suggestion-list p { margin: 16px 4px; color: var(--sub); }
 .suggestion { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; padding: 17px 4px; border-bottom: 1px solid var(--line); }
 .suggestion label { display: flex; align-items: center; gap: 10px; font-size: 15px; letter-spacing: -.2px; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
@@ -135,8 +143,7 @@
 .suggestion .quiet:hover:enabled, .suggestion-list summary:hover { background: none; color: var(--accent); }
 .dismissed > span { overflow-wrap: anywhere; color: #85899f; }
 .suggestion-list > details { padding: 14px 4px; }
-.suggestions footer { display: flex; align-items: center; gap: 10px; padding: 12px 4px; border-top: 1px solid var(--line); }
-.suggestions footer .primary { height: 36px; }
+.ideas .suggestions footer { position: sticky; bottom: -20px; justify-content: flex-start; gap: 10px; margin: 0; padding: 12px 4px; background: var(--paper); border-top: 1px solid var(--line); }
 
 .handoff-note { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 13px; }
 .brief-fields .handoff-note span { flex: 1; display: block; white-space: nowrap; text-overflow: ellipsis; }
