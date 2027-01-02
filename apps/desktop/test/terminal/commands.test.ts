@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, test } from "vitest";
 import type { TerminalPort } from "@octave/contracts/terminal";
 import { freePort } from "../../src/main/terminal/ports.ts";
@@ -65,7 +66,7 @@ describe("saved commands", () => {
     expect(first.text()).toContain("$ GREETING=… echo");
     expect(first.text()).toContain("good morning there");
     expect(first.text()).not.toContain("GREETING=good");
-    expect(second.text()).toMatch(/no-line\r\n/);
+    expect(stripVTControlCharacters(second.text())).toMatch(/no-line\r\n/);
     expect(readFileSync(join(bindings[0]!.path, "where"), "utf8").trim().normalize("NFC")).toBe(bindings[0]!.path.normalize("NFC"));
     shell.type("echo usable-$((1+1))\n");
     await until(() => shell.text().includes("usable-2"));

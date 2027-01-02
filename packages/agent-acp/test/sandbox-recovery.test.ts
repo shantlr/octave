@@ -5,13 +5,13 @@ import { join } from "node:path";
 import type { AgentConnection, AgentMessage } from "@octave/core";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { AcpConnector } from "../src/connector.ts";
-import { readDenials } from "../src/sandbox-denials.ts";
+import type { Denial } from "../src/sandbox-denials.ts";
 import { trackedFolder } from "../../../tools/run-folders.ts";
 import { scriptedClaude, type ToolUse } from "./scripted-claude.ts";
 import { scriptedCodex, type CommandUse } from "./scripted-codex.ts";
 import { messageLog, run } from "./support.ts";
 
-// The real agents, their real sandboxes and the real records of macOS. Only the models follow a script.
+// Real agents and sandboxes, scripted models. macOS can omit recent denials from log show.
 const places = (["codex", "claude-code"] as const).flatMap((backendId) => (["brainstorm", "implementation"] as const).map((kind) => ({ backendId, kind })));
 
 const look = "/bin/ps -p 1 -o pid,ucomm";
@@ -20,6 +20,7 @@ describe.runIf(process.platform === "darwin").each(places)("$backendId in $kind"
   let root: string;
   let workspace: string;
   let outside: string;
+  let denials: Denial[];
   let agent: { heard: string[]; close: () => Promise<unknown> };
   let plan: (...uses: [command: string, leaves?: "outside"][]) => void;
   let connector: AcpConnector;
@@ -45,7 +46,8 @@ describe.runIf(process.platform === "darwin").each(places)("$backendId in $kind"
       start = (provider, cwd) => claude.start(provider, cwd);
       plan = (...uses) => claude.plan(...uses.map(([command, leaves]): ToolUse => ["Bash", { command, ...(leaves && { dangerouslyDisableSandbox: true }) }]));
     }
-    connector = new AcpConnector({ folder: join(root, "sessions"), source: "live", findDenials: readDenials, start });
+    denials = [];
+    connector = new AcpConnector({ folder: join(root, "sessions"), source: "live", findDenials: async () => denials, start });
   });
 
   afterEach(async () => {
@@ -80,12 +82,17 @@ describe.runIf(process.platform === "darwin").each(places)("$backendId in $kind"
   }
 
   const firstLines = () => readFileSync(join(workspace, "first.txt"), "utf8");
+  const blockedWrite = (): Denial => ({ program: "touch", operation: "file-write-create", target: join(outside, "b") });
 
   test("a command that the sandbox stopped is asked about in the same run, and a completed step happens once", async () => {
+    denials.push({ program: "zsh", operation: "forbidden-exec-sugid", target: "" }, blockedWrite());
     const partial = `echo one >> first.txt; touch '${outside}/b'`;
     plan([look], [partial]);
     plan([look, "outside"], [`touch '${outside}/b'`, "outside"]);
-    const { end, asked } = await work("run", (connection, id) => connection.answer(id, "allow"));
+    const { end, asked } = await work("run", (connection, id) => {
+      expect(existsSync(join(outside, "b"))).toBe(false);
+      connection.answer(id, "allow");
+    });
     expect(end).toMatchObject({ type: "completed" });
     expect(agent.heard).toHaveLength(2);
     expect(agent.heard[1]).toMatch(/These only read: .*ps -p 1.*These can have changed something.*echo one/s);
@@ -107,6 +114,7 @@ describe.runIf(process.platform === "darwin").each(places)("$backendId in $kind"
   }, 60_000);
 
   test("a denied request stays denied, and the work before it stays", async () => {
+    denials.push(blockedWrite());
     plan([`echo one >> first.txt; touch '${outside}/b'`]);
     plan([`touch '${outside}/b'`, "outside"]);
     plan();
