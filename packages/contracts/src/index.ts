@@ -542,7 +542,7 @@ export type StorageCommand = { type: "storage.inspect" } | { type: "storage.clea
 export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number; /** Dropped implementations that have waited long enough. */ dropped: number };
 export type CleanupReport = StorageUsage & { deletedBranches: number; /** Only those that are gone completely. */ deletedDropped: number };
 export type SessionFile = Extract<ReviewReadCommand, { type: "review.preview" }> | { type: "attachment.load"; attachmentId: string; name: string };
-type FileAction = { type: "session.file"; action: "download" | "video" | "reveal"; file: SessionFile };
+type FileAction = { type: "session.file"; action: "download" | "cancel" | "video" | "reveal"; file: SessionFile };
 /** What the first complete screen of a window is. */
 export type WindowContent = "workspace" | "error";
 
@@ -1202,7 +1202,7 @@ export function parseCommand(value: unknown): Command {
     case "session.file": {
       fields("file", "action");
       const { action, file } = input;
-      if (action !== "download" && action !== "video" && action !== "reveal") throw new InvalidCommandError("Invalid action");
+      if (action !== "download" && action !== "cancel" && action !== "video" && action !== "reveal") throw new InvalidCommandError("Invalid action");
       if (!file || typeof file !== "object" || !("type" in file) || (file.type !== "attachment.load" && file.type !== "review.preview")) throw new InvalidCommandError("Invalid source");
       const source = parseCommand(file);
       if (source.type !== "attachment.load" && source.type !== "review.preview") throw new InvalidCommandError("Invalid source");

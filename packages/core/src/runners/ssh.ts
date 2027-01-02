@@ -2,9 +2,10 @@ import { buildPackages, claudePackages, machinePackages } from "@octave/contract
 import type { BuildGroup, OldProgramReason, RunnerAgent, RunnerBuilds, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
+import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RemoteLooks, RemotePath, RemoteRefusal, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
 import { MissingSource, type DiscussionRunners } from "./discussions.ts";
 import { SharedConnection, type SshRequest } from "./connection.ts";
+import { receiveFile } from "./receive-file.ts";
 import { createInterface } from "node:readline";
 import type { FromRun } from "../run-output.ts";
 import { RunnerAccountError, RunnerRuntimeError, RunnerSetupError, RunnerStorageError, type AgentRunner, type CommandRunner, type Launch, type NewRemoteRun, type RemoteListing, type RemoteRunState, type RunnerRuntime, type RunStream, type Status } from "./command.ts";
@@ -35,6 +36,8 @@ const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 const installTimeout = 20 * 60_000;
 /** In characters. Longer than the worker, which everything waits for. */
 const largeInput = 256_000;
+/** In bytes of a file. What a preview of text takes still goes over the shared connection. */
+const largeAnswer = 1024 * 1024;
 
 /** How to see that a package is there. A library has another package name on newer systems, and a compiler can be somebody's own. */
 const signs: Record<typeof buildPackages[BuildGroup][number], string> = {
@@ -381,6 +384,24 @@ export class SshCommands implements CommandRunner, AgentRunner {
 
   attach(session: string, part: AttachmentPart) {
     return this.#request<AttachmentAnswer>({ ...part, action: "attach", session }, { timeout: 120000 });
+  }
+
+  look<Look extends keyof RemoteLooks>(session: string, look: Look, target: RemotePath, limit?: number, offset?: number) {
+    return this.#request<RemoteLooks[Look] | RemoteRefusal>({ ...target, action: "look", session, look, ...(limit !== undefined && { limit }), ...(offset !== undefined && { offset }) }, { timeout: 60_000, isLarge: look === "content" && limit! > largeAnswer });
+  }
+
+  async fetchFile(session: string, target: RemotePath, to: string, signal: AbortSignal) {
+    try {
+      await (this.#ready ??= this.#install());
+      signal.throwIfAborted();
+      const child = await this.#connection.start(`python3 ~/.octave-runner/${this.#version}.py`, { isLarge: true });
+      const answer = await receiveFile(child, this.#pack({ ...target, action: "send-file", session }), to, signal);
+      if ("runnerSetupError" in answer) throw this.#notMounted(this.#storage);
+      return answer;
+    } catch (error) {
+      this.#ready = undefined;
+      throw error;
+    }
   }
 
   handoff(session: string, pages: string[]) {

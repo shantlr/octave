@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { AccountProblem, OldProgramReason, ProjectTools, RunnerSetupIssue, RunnerSetupState, ToolProblem } from "@octave/contracts";
+import type { AccountProblem, OldProgramReason, RunnerFileProblem, ProjectTools, RunnerSetupIssue, RunnerSetupState, ToolProblem } from "@octave/contracts";
 import type { AgentRun } from "../agent.ts";
 import type { FromRun, ToRun } from "../run-output.ts";
 
@@ -112,6 +112,24 @@ export interface AttachmentPart {
 
 export type AttachmentAnswer = { received: number; complete: boolean } | { problem: "full" | "refused" };
 
+/** A path as the agent of a session wrote it. It can begin with the name of the project. */
+export interface RemotePath {
+  path: string;
+  names: string[];
+}
+
+/** What a runner says about a path. Only the worker decides what belongs to the session. */
+export interface RemoteLooks {
+  place: { kind: "file" | "folder"; path: string; /** The home folder there. */ home: string };
+  folder: { files: string[]; folders: string[]; omitted: number };
+  /** `bytes` up to the limit, and `head` always has the first ones. Both are Base64. */
+  content: { size: number; head: string; bytes?: string };
+  /** `bytes` as above, and another `version` once the file changed. */
+  part: { size: number; version: string; bytes: string };
+}
+
+export type RemoteRefusal = { problem: RunnerFileProblem };
+
 /** The version of everything that runs agents on a runner, and the files that only Octave has. */
 export interface RunnerRuntime {
   manifest: {
@@ -159,6 +177,10 @@ export interface CommandRunner extends Partial<AgentRunner> {
   /** Installs what the checkout asks for, for its setup command and its agents. `without` has the keys of what the person goes on without. */
   prepareTools?(session: string, without: string[]): Promise<ProjectTools | { failed: ToolProblem[] }>;
   attach?(session: string, part: AttachmentPart): Promise<AttachmentAnswer>;
+  /** `limit` is the most entries of a folder, or the most bytes of a file. */
+  look?<Look extends keyof RemoteLooks>(session: string, look: Look, target: RemotePath, limit?: number, offset?: number): Promise<RemoteLooks[Look] | RemoteRefusal>;
+  /** Writes the whole file to `to`, a new file on this Mac. It is only complete when this resolves without a problem. */
+  fetchFile?(session: string, target: RemotePath, to: string, signal: AbortSignal): Promise<RemoteRefusal | { size: number }>;
   discard?(session: string, request: DiscardRequest): Promise<DiscardAnswer>;
   handoff?(session: string, pages: string[]): Promise<boolean>;
   reply?(id: string, call: string, response: { text: string; isError: boolean }): Promise<boolean>;

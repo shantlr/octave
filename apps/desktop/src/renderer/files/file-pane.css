@@ -6,6 +6,17 @@
 .reference-pane header .parent:hover { color: var(--accent); background: var(--selected); }
 .reference-pane header .files { margin-left: -5px; }
 .reference-pane header strong { min-width: 40px; }
+.reference-pane .on-runner { flex: none; display: flex; color: #7b7f96; }
+.reference-pane .cancel-download { flex: none; padding: 3px 6px; border-radius: 7px; font-size: 12px; font-weight: 550; color: var(--accent); }
+.reference-pane .cancel-download:hover { background: var(--selected); }
+.runner-problem, .download-problem { overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
+.runner-problem { display: grid; justify-items: start; gap: 12px; padding: 20px; color: var(--sub); }
+.runner-problem .outline, .download-problem .outline { flex: none; color: var(--ink); }
+.folder-view .tree .runner-problem { padding: 6px 8px 10px calc(22px + var(--indent, 0px)); font-size: 12px; gap: 8px; }
+/* Every other button there is a row of the tree. */
+.folder-view .tree .runner-problem .outline { width: auto; height: 26px; padding: 0 9px; border-radius: 8px; font-size: 12px; }
+/* The file below stays as it is. */
+.download-problem { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #f3dfc9; background: #fff6ec; color: var(--warning); }
 .folder-view { min-width: 0; }
 .folder-view .tree-pane { position: relative; }
 .folder-view .folder-files > .opal { height: var(--row); }

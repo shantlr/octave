@@ -4,6 +4,7 @@ import { isSvg, localFile, localImage } from "./local-image.ts";
 import { describeContent, type SourceReader } from "./files.ts";
 import type { RemoteSide } from "../runners/command.ts";
 import type { DiscussionRunners } from "../runners/discussions.ts";
+import { RunnerFiles } from "./runner-files.ts";
 import { locate, outsideSource, readFolder, readPath, type Scope } from "./places.ts";
 import { findWorkspace, generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
 import { isRepositoryPath, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
@@ -37,9 +38,11 @@ export class Review {
   readonly #stop = new AbortController();
 
   readonly #runners: DiscussionRunners | undefined;
+  readonly #runnerFiles: RunnerFiles;
 
   constructor(store: Store, accept: (work: () => WorkspaceChange[]) => { status: "accepted" }, resolveWorkspace: (discussionId: string) => Promise<ImplementationWorkspace>, projectsFolder?: string, turns?: Turns, runners?: DiscussionRunners) {
     this.#runners = runners;
+    this.#runnerFiles = new RunnerFiles(store.launches, runners, this.#stop.signal);
     this.#store = store;
     this.#turns = turns;
     this.#projectsFolder = projectsFolder;
@@ -119,7 +122,14 @@ export class Review {
       : saved;
     const full = readPath(path);
     const absolute = full.startsWith("/");
-    let content = this.#isRemote(discussionId) ? await this.#synchronized(discussionId, full, image) : await this.#original(discussionId, full);
+    let content: ReviewResults["review.preview"];
+    if (this.#isRemote(discussionId)) {
+      content = await this.#synchronized(discussionId, full, image);
+      if (content.type === "remote" && image !== "inline") {
+        const target = this.#remotePath(discussionId, path);
+        content = await (image === "seen" ? this.#runnerFiles.picture(discussionId, target) : this.#runnerFiles.preview(discussionId, target));
+      }
+    } else content = await this.#original(discussionId, full);
     // The person opened this path, wherever it leads.
     if (!image && absolute && content.type === "absent") content = await localFile(full);
     if (image && content.type === "absent") {
@@ -133,8 +143,7 @@ export class Review {
         return { type: "temporary-missing" };
       }
     }
-    const svg = content.type === "text" && /\.svg$/i.test(path) && isSvg(content.text) ? Buffer.from(content.text) : undefined;
-    const picture = svg ? { type: "image" as const, mediaType: "image/svg+xml", bytes: svg.length, data: svg.toString("base64") } : content;
+    const picture = asPicture(content, path);
     if (message && !this.#stop.signal.aborted) {
       try {
         if (picture.type === "image") images.save(discussionId, message, path, picture, image === "retry");
@@ -154,14 +163,19 @@ export class Review {
     return this.#store.findDiscussion(discussionId)?.runnerId !== undefined;
   }
 
+  #remotePath(discussionId: string, path: string) {
+    return { path, names: this.#repositoriesOf(discussionId).map(({ name }) => name) };
+  }
+
   /** Only the main process can request a disk location, for a file that the person wants to copy or play. A saved image goes before the file. */
-  async source(discussionId: string, path: string, entryId?: string) {
+  async source({ discussionId, path, entryId, image }: { discussionId: string; path: string; entryId?: string; image?: ImageRequest }) {
     const generated = this.#store.images.generated(discussionId).find(file => file.path === path);
     const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
     const saved = message && this.#store.images.read(discussionId, message, path);
     if (this.#isRemote(discussionId)) {
-      const image = saved || (await this.#synchronized(discussionId, readPath(path), "open"));
-      return image.type === "image" ? { data: image.data, original: path } : { error: "This file is on the remote runner." };
+      // The same one that the person sees.
+      const picture = saved || (await this.#synchronized(discussionId, readPath(path), image));
+      return picture.type === "image" ? { data: picture.data, original: path } : { isOnRunner: true as const };
     }
     let disk: { path: string; identity: string } | undefined;
     const full = readPath(path);
@@ -172,6 +186,20 @@ export class Review {
     if (saved) return { data: saved.data, original: disk?.path ?? path };
     if (result.type === "ambiguous") return { error: "Several repositories have this file. Include the repository name." };
     return disk ?? { error: "File missing or access restricted." };
+  }
+
+  /** Brings a file of the runner to this Mac, as a new file at `to`. */
+  fetch({ discussionId, path, to }: { discussionId: string; path: string; to: string }) {
+    return this.#runnerFiles.fetch(discussionId, this.#remotePath(discussionId, path), to);
+  }
+
+  /** A piece of a file of the runner, for a player. */
+  part({ discussionId, path, offset, limit }: { discussionId: string; path: string; offset: number; limit: number }) {
+    return this.#runnerFiles.part(discussionId, this.#remotePath(discussionId, path), { offset, limit });
+  }
+
+  cancelFetch(to: string) {
+    this.#runnerFiles.cancel(to);
   }
 
   /** An implementation works in its checkout, and everything else in a folder of its own beside the repositories. */
@@ -200,8 +228,10 @@ export class Review {
       if (result.status === "found") this.#picked.add(result.path);
       return result;
     }
-    if (command.type === "review.locate") return this.#isRemote(command.discussionId) ? { status: "remote" } : locate(command.path, await this.#scopeOf(command.discussionId), this.#stop.signal);
-    if (command.type === "review.folder") return this.#isRemote(command.discussionId) ? { status: "unavailable", reason: "missing" } : readFolder(command.path, await this.#scopeOf(command.discussionId), this.#stop.signal);
+    if (command.type === "review.locate" && this.#isRemote(command.discussionId)) return command.isOpened ? this.#runnerFiles.locate(command.discussionId, this.#remotePath(command.discussionId, command.path)) : { status: "remote" };
+    if (command.type === "review.folder" && this.#isRemote(command.discussionId)) return this.#runnerFiles.folder(command.discussionId, this.#remotePath(command.discussionId, command.path));
+    if (command.type === "review.locate") return locate(command.path, await this.#scopeOf(command.discussionId), this.#stop.signal);
+    if (command.type === "review.folder") return readFolder(command.path, await this.#scopeOf(command.discussionId), this.#stop.signal);
     if (command.type === "review.generated") return this.#generated(command.discussionId);
     if (command.type === "review.preview") {
       const { discussionId, path, entryId } = command;
@@ -387,6 +417,13 @@ export class Review {
     if (this.#open.size > maxOpen) this.#open.delete(this.#open.keys().next().value!);
     return repository;
   }
+}
+
+/** An SVG is text until somebody wants to see it as a picture. */
+function asPicture<Content extends ReviewResults["review.preview"]>(content: Content, path: string) {
+  if (content.type !== "text" || !/\.svg$/i.test(path) || !isSvg(content.text)) return content;
+  const svg = Buffer.from(content.text);
+  return { type: "image" as const, mediaType: "image/svg+xml", bytes: svg.length, data: svg.toString("base64") };
 }
 
 function isSamePlace(one: CodeComment, other: CodeComment) {

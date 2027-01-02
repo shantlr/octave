@@ -1,9 +1,10 @@
 import { Opal } from "../ui/opal.tsx";
-import { filePaneWidths, type FolderContents, type PathPlace } from "@octave/contracts";
+import { filePaneWidths, type FolderContents, type PathPlace, type RunnerFileProblem } from "@octave/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileTree } from "../file-tree/file-tree.tsx";
 import type { TreeFolder } from "../file-tree/tree.ts";
 import { TreePanel } from "../file-tree/tree-panel.tsx";
+import { RunnerProblem } from "./runner-problem.tsx";
 
 type File = { path: string };
 type Loaded = Extract<FolderContents, { status: "loaded" }>;
@@ -67,21 +68,25 @@ const problems = {
 /** Reads its folder once it is on the page. */
 function FolderReader({ discussionId, root, path, onRead, waiting }: { waiting: boolean; discussionId: string; root: string; path: string; onRead: (path: string, contents: Loaded) => void }) {
   const [problem, setProblem] = useState<string>();
+  const [runnerProblem, setRunnerProblem] = useState<RunnerFileProblem>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!waiting) return;
     let current = true;
+    setRunnerProblem(undefined);
     window.octave.review.folder(discussionId, path ? `${root}/${path}` : root).then(
       (contents) => {
         if (!current) return;
         if (contents.status === "loaded") onRead(path, contents);
+        else if (contents.status === "runner-problem") setRunnerProblem(contents.problem);
         else setProblem(problems[contents.reason]);
       },
       () => { if (current) setProblem("This folder could not be read."); },
     );
     return () => { current = false; };
-  }, [discussionId, root, path, onRead, waiting]);
+  }, [discussionId, root, path, onRead, waiting, attempt]);
   return <>
-    <Opal waiting={waiting && !problem} label="Loading folder" />
-    {waiting && <p className="unread">{problem}</p>}
+    <Opal waiting={waiting && !problem && !runnerProblem} label="Loading folder" />
+    {waiting && (runnerProblem ? <RunnerProblem problem={runnerProblem} onRetry={() => setAttempt((count) => count + 1)} /> : <p className="unread">{problem}</p>)}
   </>;
 }

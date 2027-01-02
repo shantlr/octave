@@ -1,4 +1,4 @@
-import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, StorageCommand, WorkspaceEvent } from "@octave/contracts";
+import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImageRequest, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, RunnerFileProblem, StorageCommand, WorkspaceEvent } from "@octave/contracts";
 import type { RunnerAgent, RunnerBuilds, RunnerRequirements, RunnerStorage, RunnerStorageAnswer, SetupReply, SetupRequest } from "@octave/contracts";
 import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
 import type { StartupErrorCode, StartupStage, Step } from "@octave/core";
@@ -13,6 +13,8 @@ export interface CoreSettings extends RunSettings {
   /** Holds the checkouts of all implementations. */
   implementationFolder: string;
   memory?: Partial<MemorySettings>;
+  /** Only for tests: how to reach their runner. */
+  sshConfig?: string;
 }
 
 export interface SetupScript {
@@ -42,10 +44,17 @@ export interface AgentStats {
   lastDraftPrompt: string | null;
 }
 
+/** A file of a runner that a person saves. `to` is a new file, which the main process deletes afterwards. */
+type FetchQuestion = { type: "session.fetch"; discussionId: string; path: string; to: string } | { type: "session.cancel-fetch"; to: string };
+/** What a player needs next of a file of a runner. */
+type PartQuestion = { type: "session.part"; discussionId: string; path: string; offset: number; limit: number };
 /** Everything the main process can ask the core. */
-export type CoreQuestion = import("@octave/contracts").OctieQuestion | StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | RepositoryPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string };
+export type CoreQuestion = import("@octave/contracts").OctieQuestion | StorageCommand | CoreCommand | CompletionCommand | FeatureCommand | CommitsCommand | ImplementationReadCommand | ReviewReadCommand | InspectCommand | TerminalPlaceQuestion | RepositoryPlaceQuestion | { type: "session.source"; discussionId: string; path: string; entryId?: string; image?: ImageRequest } | FetchQuestion | PartQuestion;
 export interface CoreAnswers extends CommandResults {
-  "session.source": { path: string; identity: string } | { data: string; original: string } | { error: string };
+  "session.source": { path: string; identity: string } | { data: string; original: string } | { isOnRunner: true } | { error: string };
+  "session.fetch": { path: string; identity: string } | { problem: RunnerFileProblem } | { isCancelled: true } | { /** This Mac has no room for it, for example. */ isUnwritable: true };
+  "session.part": { size: number; version: string; bytes: string } | { problem: RunnerFileProblem };
+  "session.cancel-fetch": null;
   "terminal.place": TerminalPlaceAnswer;
   "repository.place": RepositoryPlaceAnswer;
 }

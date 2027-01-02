@@ -313,7 +313,7 @@ test("previews resolve unchanged files within the discussion and refuse ambiguou
     await octave.add(octaveProject, one, two);
     const preview = (path: string) => octave.core.review.read({ type: "review.preview", discussionId: diagnostics, path });
     expect(await preview("a.ts")).toEqual({ type: "ambiguous" });
-    const source = (path: string) => octave.core.review.source(diagnostics, path);
+    const source = (path: string) => octave.core.review.source({ discussionId: diagnostics, path });
     expect(await source("a.ts")).toEqual({ error: expect.stringContaining("Several") });
     expect(await source("app/a.ts")).toMatchObject({ path: join(one, "a.ts") });
     expect(await source(join(folder, "app/../site/a.ts"))).toMatchObject({ path: join(two, "a.ts") });

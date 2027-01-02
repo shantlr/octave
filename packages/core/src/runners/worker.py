@@ -1250,6 +1250,188 @@ def brainstorm(data):
         return shared_files(folder)
 
 
+class FileRefused(Exception):
+    """Its text is the reason, as one word that Octave explains."""
+
+
+def readable_places(session):
+    """Where a person may look: only the folders of this session. The one in which its agent works comes first."""
+    if not db.execute("SELECT 1 FROM worktrees WHERE session=?", (session,)).fetchone():
+        raise FileRefused("no-checkout")
+    writing = db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone()
+    places = places_of(session)
+    found = [places[name] for name in (["session"] if writing else ["brainstorm", "session"])
+             if places[name].is_dir() and not places[name].is_symlink()]
+    if not found:
+        raise FileRefused("no-checkout")
+    return found
+
+
+def holder(places, full):
+    """The place that has this path, and the path from there. It can name the storage folder as it was chosen, or as the disk has it."""
+    for place in places:
+        for top in (str(place), os.path.realpath(place)):
+            if full == top or full.startswith(top + "/"):
+                return place, full[len(top):].strip("/")
+    return None
+
+
+def is_there(hit):
+    try:
+        os.lstat(os.path.join(str(hit[0]), hit[1]))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def named_file(data, places):
+    """What a path in a message means. `names` has those of the project, because an agent can begin a path with one."""
+    written = data["path"]
+    if written == "~" or written.startswith("~/"):
+        written = str(Path.home()) + written[1:]
+    if written.startswith("/"):
+        full = "/" + os.path.normpath(written).lstrip("/")
+        hit = holder(places, full) or holder(places, os.path.realpath(full))
+        if not hit:
+            raise FileRefused("outside")
+        return hit
+    if os.path.normpath(written) == ".":
+        return places[0], ""
+
+    def below(tops, name):
+        hits = [holder(places, os.path.normpath(os.path.join(str(top), name))) for top in tops]
+        return list(dict.fromkeys(hit for hit in hits if hit))
+
+    hits = below(places, written)
+    if not hits:
+        raise FileRefused("outside")
+    found = [hit for hit in hits if is_there(hit)]
+    if not found and not written.startswith("./"):
+        for name in data.get("names", []):
+            if written == name or written.startswith(name + "/"):
+                found += [hit for hit in below(places[-1:], written[len(name) + 1:] or ".") if is_there(hit)]
+    if len(set(found)) > 1:
+        raise FileRefused("ambiguous")
+    if not found:
+        raise FileRefused("missing")
+    return found[0]
+
+
+@contextmanager
+def opened_file(data):
+    """
+    Opens a file or a folder for reading. A link counts as what it leads to, and only within the same session. From there on every
+    folder is opened from the one before without links, so nothing that changes meanwhile leads elsewhere.
+    """
+    import errno
+    session = identifier(data["session"])
+    places = readable_places(session)
+    place, name = named_file(data, places)
+    real = os.path.realpath(os.path.join(str(place), name))
+    hit = holder(places, real)
+    if not hit or ".git" in (name + "/" + hit[1]).lower().split("/"):
+        raise FileRefused("outside")
+    handle = None
+    try:
+        handle = os.open(os.path.realpath(hit[0]), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        for part in hit[1].split("/") if hit[1] else []:
+            kind = os.stat(part, dir_fd=handle, follow_symlinks=False).st_mode
+            if stat.S_ISLNK(kind):
+                raise FileRefused("changing")
+            if not stat.S_ISDIR(kind) and not stat.S_ISREG(kind):
+                raise FileRefused("special-file")
+            # A pipe that takes its place now must not make this wait forever.
+            inner = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=handle)
+            os.close(handle)
+            handle = inner
+        info = os.fstat(handle)
+        # The agent of a discussion writes there, and a second name could belong to a file of another session.
+        if stat.S_ISREG(info.st_mode) and info.st_nlink != 1 and hit[0] == places_of(session)["brainstorm"]:
+            raise FileRefused("outside")
+        yield handle, info, os.path.join(str(place), name) if name else str(place)
+    except (FileNotFoundError, NotADirectoryError):
+        raise FileRefused("missing") from None
+    except PermissionError:
+        raise FileRefused("no-permission") from None
+    except OSError as error:
+        if error.errno != errno.ELOOP:
+            raise
+        raise FileRefused("changing") from None
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
+def look(data):
+    """Where a path leads, what is directly in a folder, a piece of a file, or all of it up to a limit. Reads and never changes anything."""
+    with opened_file(data) as (handle, info, path):
+        is_folder = stat.S_ISDIR(info.st_mode)
+        if data["look"] == "place":
+            return {"kind": "folder" if is_folder else "file", "path": path, "home": str(Path.home())}
+        if data["look"] == "folder":
+            if not is_folder:
+                raise FileRefused("missing")
+            return folder_entries(handle, path, readable_places(data["session"]), data["limit"])
+        if is_folder:
+            raise FileRefused("folder")
+        size = info.st_size
+        if data["look"] == "part":
+            version = "%d:%d:%d:%d" % (info.st_ino, size, info.st_mtime_ns, info.st_ctime_ns)
+            return {"size": size, "version": version, "bytes": base64.b64encode(os.pread(handle, data["limit"], data["offset"])).decode()}
+        answer = {"size": size, "head": base64.b64encode(os.pread(handle, 16, 0)).decode()}
+        if size <= data["limit"]:
+            with os.fdopen(os.dup(handle), "rb") as file:
+                body = file.read(size)
+            answer.update(size=len(body), bytes=base64.b64encode(body).decode())
+        return answer
+
+
+def folder_entries(handle, path, places, limit):
+    files, folders = [], []
+    with os.scandir(handle) as entries:
+        for entry in entries:
+            if entry.name in (".git", ".DS_Store"):
+                continue
+            is_folder = entry.is_dir(follow_symlinks=False)
+            if entry.is_symlink():
+                target = os.path.realpath(os.path.join(path, entry.name))
+                is_folder = holder(places, target) is not None and os.path.isdir(target)
+            (folders if is_folder else files).append(entry.name)
+    shown = sorted(folders)[:limit]
+    room = limit - len(shown)
+    return {"files": sorted(files)[:room], "folders": shown, "omitted": len(files) + len(folders) - len(shown) - min(len(files), room)}
+
+
+def send_file(data):
+    """One line about the file, all of its bytes, and a line that says whether they are what the file has."""
+    out = sys.stdout.buffer
+
+    def say(value):
+        out.write(json.dumps(value).encode() + b"\n")
+        out.flush()
+
+    try:
+        with opened_file(data) as (handle, info, _), os.fdopen(os.dup(handle), "rb") as file:
+            if stat.S_ISDIR(info.st_mode):
+                raise FileRefused("folder")
+            say({"size": info.st_size})
+            digest = hashlib.sha256()
+            left = info.st_size
+            while left:
+                # A file that got shorter is filled up, so that the last line still arrives and refuses it.
+                chunk = file.read(min(left, 1024 * 1024)) or bytes(min(left, 1024 * 1024))
+                digest.update(chunk)
+                out.write(chunk)
+                left -= len(chunk)
+            after = os.fstat(handle)
+            same = (after.st_size, after.st_mtime_ns, after.st_ctime_ns) == (info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            say({"digest": digest.hexdigest()} if same else {"problem": "changing"})
+    except FileRefused as refusal:
+        say({"problem": str(refusal)})
+
+
 # The records of the run that follows need some room as well.
 spare_space = 1024 * 1024
 
@@ -2606,6 +2788,11 @@ def request(data):
         return brainstorm(data)
     if data["action"] == "attach":
         return attach(data)
+    if data["action"] == "look":
+        try:
+            return look(data)
+        except FileRefused as refusal:
+            return {"problem": str(refusal)}
     if data["action"] == "delivery":
         try:
             return delivery(data)
@@ -2756,6 +2943,9 @@ else:
             open_storage(data.get("storage"))
     except StorageMissing:
         print(json.dumps({"runnerSetupError": "folder"}))
+        sys.exit()
+    if data["action"] == "send-file":
+        send_file(data)
         sys.exit()
     if data["action"] == "storage":
         if "folder" in data:

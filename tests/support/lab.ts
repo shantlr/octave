@@ -43,6 +43,7 @@ interface LaunchOptions {
   updates?: UpdateSource;
   terminalShell?: Launch["terminalShell"];
   editors?: Launch["editors"];
+  sshConfig?: string;
 }
 
 /** One running Octave with a real window. */
@@ -199,7 +200,7 @@ export class Lab {
     mkdirSync(join(this.root, "profiles"));
   }
 
-  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, updates, terminalShell, editors }: LaunchOptions = {}): Launch {
+  settings(profileId: string, { scenario = "busy-workspace", kind = "test", rendererUrl, askBeforeQuit, agents, updates, terminalShell, editors, sshConfig }: LaunchOptions = {}): Launch {
     return {
       profile: { id: profileId, root: join(this.root, "profiles", profileId), kind },
       launchId: `${this.run.id}-${newId()}`,
@@ -212,6 +213,7 @@ export class Lab {
       ...(updates && { updates }),
       ...(terminalShell && { terminalShell }),
       ...(editors && { editors }),
+      ...(sshConfig && { sshConfig }),
     };
   }
 

@@ -452,7 +452,7 @@ test("a saved image outlives its file, and a remote path never means a file of t
     await expect(remote.tip.getByRole("button")).toHaveText(["Copy path"]);
     if (name === "reports/") await shoot(again, "tip-remote");
     await remote.path(name).click();
-    await expect(remote.pane).toContainText("This file is on the remote runner");
+    await expect(remote.pane).toContainText("The runner did not answer");
     await expect(remote.finder).toHaveCount(0);
     await expect(remote.download).toHaveCount(0);
   }

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, rename, stat, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, rename, rm, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
-import type { Attachment, SessionFile } from "@octave/contracts";
+import { runnerFileProblems, type Attachment, type SessionFile } from "@octave/contracts";
 import type { CoreProcess } from "./core-process.ts";
 
 type Disk = { path: string; identity: string };
@@ -60,6 +60,7 @@ const placeProblems = {
   missing: "The original is not there any more.",
   ambiguous: "Several repositories have this file. Include the repository name.",
   remote: "This is on the remote runner.",
+  "runner-problem": "This is on the remote runner.",
 };
 
 /** Publish only a complete copy. Keep the existing destination until the last rename. */
@@ -96,47 +97,141 @@ export async function saveCopy(source: Disk | { data: string; original: string }
 
 const media = new Map<string, SessionFile>();
 
-export async function sessionFile(core: CoreProcess, data: string, file: SessionFile, action: "video" | "download" | "reveal", { pick, reveal }: { pick: (name: string) => Promise<string | undefined>; reveal: (path: string) => void }) {
+interface Surroundings {
+  pick: (name: string) => Promise<string | undefined>;
+  reveal: (path: string) => void;
+  /** A folder of Octave alone, for what is not complete yet. */
+  staging: string;
+}
+
+export async function sessionFile(core: Pick<CoreProcess, "handle">, data: string, file: SessionFile, action: "video" | "download" | "cancel" | "reveal", { pick, reveal, staging }: Surroundings) {
   if (action === "reveal") return revealFile(core, data, file, reveal);
+  const key = JSON.stringify(file);
+  if (action === "cancel") {
+    downloads.get(key)?.();
+    return { saved: false };
+  }
   if (action === "video") {
+    const source = await resolveFile(core, data, file).catch(() => undefined);
+    if (source && "isOnRunner" in source) {
+      // A player only knows that it got nothing, so the reason has to come before it.
+      const found = await readPart(core, file, 0, 0);
+      if ("problem" in found) return { error: runnerFileProblems[found.problem] };
+    }
     const url = "octave-video://preview/" + randomUUID();
     if (media.size >= 16) media.delete(media.keys().next().value!);
     media.set(url, file);
     return { url };
   }
-  const source = await resolveFile(core, data, file).catch(() => ({ error: "File missing or access restricted." }));
-  if ("error" in source) return source;
-  const path = await pick(file.type === "attachment.load" ? file.name : basename(file.path));
-  if (!path) return { saved: false };
+  if (downloads.has(key)) return { error: "This file is already being saved." };
+  downloads.set(key, () => {});
   try {
-    await saveCopy(source, path);
-    return { saved: true };
-  } catch {
-    return { error: "Could not save. Check the original and choose a different destination." };
+    const source = await resolveFile(core, data, file).catch(() => ({ error: "File missing or access restricted." }));
+    if ("error" in source) return source;
+    const path = await pick(file.type === "attachment.load" ? file.name : basename(file.path));
+    if (!path) return { saved: false };
+    if ("isOnRunner" in source) return await saveFromRunner(core, file as Extract<SessionFile, { type: "review.preview" }>, key, path, staging);
+    try {
+      await saveCopy(source, path);
+      return { saved: true };
+    } catch {
+      return { error: "Could not save. Check the original and choose a different destination." };
+    }
+  } finally {
+    downloads.delete(key);
   }
 }
 
-export async function videoResponse(core: CoreProcess, data: string, request: Request) {
+/** Downloads that go on, and how to end each one. A window that loads again still cannot start the same one twice. */
+const downloads = new Map<string, () => void>();
+
+/** The destination is only touched once the whole file is on this Mac. */
+async function saveFromRunner(core: Pick<CoreProcess, "handle">, { discussionId, path }: { discussionId: string; path: string }, key: string, destination: string, staging: string) {
+  const to = join(staging, randomUUID());
+  try {
+    // What a crash left. Nothing else ever puts files there.
+    if (downloads.size === 1) await rm(staging, { recursive: true, force: true });
+    await mkdir(staging, { recursive: true, mode: 0o700 });
+    downloads.set(key, () => void core.handle({ type: "session.cancel-fetch", to }).catch(() => {}));
+    const fetched = await core.handle({ type: "session.fetch", discussionId, path, to });
+    if ("isCancelled" in fetched) return { saved: false };
+    if ("problem" in fetched) return { error: fetched.problem === "offline" ? "The connection to the runner was lost, or it did not answer. Nothing was saved." : runnerFileProblems[fetched.problem] };
+    if ("isUnwritable" in fetched) return { error: "This Mac could not store the file. Check its free space and try again." };
+    await saveCopy(fetched, destination);
+    return { saved: true };
+  } catch {
+    return { error: "Could not save. Check the free space on this Mac, or choose a different destination." };
+  } finally {
+    await rm(to, { force: true }).catch(() => {});
+  }
+}
+
+/** In bytes. Agents use the same connection, so no piece may take it for long. */
+const partBytes = 512 * 1024;
+
+/** Only a path in a session leads to a runner. */
+function readPart(core: Pick<CoreProcess, "handle">, file: SessionFile, offset: number, limit = partBytes) {
+  const { discussionId, path } = file as Extract<SessionFile, { type: "review.preview" }>;
+  return core.handle({ type: "session.part", discussionId, path, offset, limit });
+}
+
+/** The player asks for a place in the file, and then only takes as much as it plays soon. */
+async function runnerVideo(core: Pick<CoreProcess, "handle">, file: SessionFile, request: Request) {
+  const { start, last, isPart } = rangeOf(request);
+  const first = await readPart(core, file, start);
+  if ("problem" in first) return new Response(null, { status: 503 });
+  const { size, version } = first;
+  const end = Math.min(size - 1, last ?? size - 1);
+  if (start > end) return new Response(null, { status: 416 });
+  let offset = start;
+  let part: typeof first | undefined = first;
+  let isOver = false;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = part ?? await readPart(core, file, offset);
+      part = undefined;
+      if (isOver) return;
+      if ("problem" in next || next.version !== version || !next.bytes) throw new Error("The file cannot be read on");
+      const bytes = Buffer.from(next.bytes, "base64").subarray(0, end + 1 - offset);
+      offset += bytes.length;
+      controller.enqueue(new Uint8Array(bytes));
+      if (offset > end) controller.close();
+    },
+    cancel() { isOver = true; },
+  });
+  return videoOf(file.type === "review.preview" ? file.path : file.name, stream, { start, end, size, isPart });
+}
+
+function rangeOf(request: Request) {
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("Range") ?? "");
+  return { start: Number(range?.[1] ?? 0), last: range?.[2] ? Number(range[2]) : undefined, isPart: range !== null };
+}
+
+function videoOf(path: string, stream: ReadableStream<Uint8Array>, { start, end, size, isPart }: { start: number; end: number; size: number; isPart: boolean }) {
+  return new Response(stream, {
+    status: isPart ? 206 : 200,
+    headers: {
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(end - start + 1),
+      "Content-Type": /\.webm$/i.test(path) ? "video/webm" : /\.og[vg]$/i.test(path) ? "video/ogg" : "video/mp4",
+      ...(isPart && { "Content-Range": `bytes ${start}-${end}/${size}` }),
+    },
+  });
+}
+
+export async function videoResponse(core: Pick<CoreProcess, "handle">, data: string, request: Request) {
   const file = media.get(request.url);
   if (!file) return new Response(null, { status: 404 });
   const source = await resolveFile(core, data, file);
+  if ("isOnRunner" in source) return runnerVideo(core, file, request);
   if (!("path" in source)) return new Response(null, { status: 403 });
   const { handle, size } = await verified(source);
-  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("Range") ?? "");
-  const start = Number(range?.[1] ?? 0);
-  const end = Math.min(size - 1, Number(range?.[2] || size - 1));
+  const { start, last, isPart } = rangeOf(request);
+  const end = Math.min(size - 1, last ?? size - 1);
   if (start > end) {
     await handle.close();
     return new Response(null, { status: 416 });
   }
   const stream = handle.createReadStream({ start, end, signal: request.signal });
-  return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
-    status: range ? 206 : 200,
-    headers: {
-      "Accept-Ranges": "bytes",
-      "Content-Length": String(end - start + 1),
-      "Content-Type": /\.webm$/i.test(source.path) ? "video/webm" : /\.og[vg]$/i.test(source.path) ? "video/ogg" : "video/mp4",
-      ...(range && { "Content-Range": `bytes ${start}-${end}/${size}` }),
-    },
-  });
+  return videoOf(source.path, Readable.toWeb(stream) as ReadableStream<Uint8Array>, { start, end, size, isPart });
 }

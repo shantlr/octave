@@ -489,6 +489,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         return result.canceled ? undefined : result.filePath;
       },
       reveal: (path) => shell.showItemInFolder(path),
+      staging: join(paths.tmp, "downloads"),
     });
     if (command.type === "image.export") {
       // Save the bytes being displayed, even if the agent has replaced the file.
@@ -613,6 +614,7 @@ function run(launch: Launch, paths: ProfilePaths) {
         implementationFolder: join(paths.data, "implementations"),
         ...(launch.agents && { agents: launch.agents }),
         ...(launch.memory && { memory: launch.memory }),
+        ...(launch.sshConfig !== undefined && { sshConfig: launch.sshConfig }),
       },
       {
         onProgress: (stage, step) => launchWatch?.progress(stage, step),

@@ -241,6 +241,11 @@ export class DiscussionLaunches {
     }));
   }
 
+  /** Where the session of a discussion is, also before its first run. */
+  placeOf(discussion: string) {
+    return this.#db.prepare("SELECT runner,session,storage FROM discussion_runners WHERE discussion=?").get(discussion) as RunnerPlace | undefined;
+  }
+
   runnerOf(discussion: string) {
     const row = this.#db.prepare("SELECT runner FROM discussion_runners WHERE discussion=?").get(discussion);
     return row && String(row["runner"]);

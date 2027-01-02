@@ -3,11 +3,13 @@ import { filePaneWidths, type FilePanePart, type PathPlace, type SessionFile } f
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../controls.tsx";
 import { FileBody, withoutLine } from "../file-preview.tsx";
+import { RunnerProblem } from "./runner-problem.tsx";
 import { nameOf } from "../file-tree/tree.ts";
 import { useIsNarrow } from "../file-tree/tree-panel.tsx";
 import type { ImageTarget } from "../panes.ts";
 import { RightPane } from "../right-pane.tsx";
-import { FileActions, Video } from "../session-file.tsx";
+import { DownloadProblem, FileActions, Video } from "../session-file.tsx";
+import { describeRunner } from "../runner-place.ts";
 import { useWorkspaceStore } from "../workspace.ts";
 import { FolderView } from "./folder-view.tsx";
 import "./file-pane.css";
@@ -44,21 +46,27 @@ export function FilePane(props: FilePaneProps) {
 
 /** What the pane says instead of a content. */
 const explanations = {
-  remote: "This file is on the remote runner, so it can’t be opened on this Mac.",
   outside: "This folder is outside the project. Use Show in Finder to see what is inside.",
 };
 
 function OpenPath({ discussionId, target, image, selected, onSelect, onClose, isNarrow, treeWidth, onTreeWidth }: FilePaneProps & { isNarrow: boolean; treeWidth: number; onTreeWidth: (width: number) => Promise<unknown> }) {
   const { path, line } = image?.attachmentId ? { path: target, line: undefined } : withoutLine(target);
   // An image and an attachment can be there without the file that they came from.
-  const place = usePlace(discussionId, image ? undefined : path);
+  const [place, lookAgain] = usePlace(discussionId, image ? undefined : path);
+  const runner = useWorkspaceStore((state) => {
+    const discussion = state.workspace?.discussions.find(({ id }) => id === discussionId);
+    return discussion && describeRunner(discussion, [], state.workspace?.runners);
+  });
+  const isOnRunner = runner !== undefined && !image?.attachmentId;
   const folder = place && place !== "unknown" && place.status === "found" && place.kind === "folder" ? place : undefined;
   const hasTree = folder?.isOutside === false;
   const inFolder = hasTree ? selected : undefined;
+  // From here on the runner gets the full path, so the content and the copy are of the file that was found.
+  const found = isOnRunner && place && place !== "unknown" && place.status === "found" ? place.path : undefined;
 
   const file = useMemo<SessionFile>(() => image?.attachmentId
     ? { type: "attachment.load", attachmentId: image.attachmentId, name: path }
-    : { type: "review.preview", discussionId, path: folder && inFolder ? `${folder.path}/${inFolder}` : path, ...(image?.entryId && { entryId: image.entryId }) }, [discussionId, path, folder, inFolder, image?.entryId, image?.attachmentId]);
+    : { type: "review.preview", discussionId, path: folder && inFolder ? `${folder.path}/${inFolder}` : found ?? path, ...(image && { image: "open" }), ...(image?.entryId && { entryId: image.entryId }) }, [discussionId, path, found, folder, inFolder, image]);
   const isThere = image !== undefined || place === "unknown" || place?.status === "found";
   const isFile = folder === undefined || inFolder !== undefined;
 
@@ -76,10 +84,10 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
   const shown = place && place !== "unknown" && place.status === "found" ? place.shown : path;
   const name = nameOf(shown.replace(/(?<=.)\/$/, ""));
   const content = !image && !place ? null
-    : place && place !== "unknown" && place.status === "remote" ? <p>{explanations.remote}</p>
+    : place && place !== "unknown" && place.status === "runner-problem" ? <RunnerProblem problem={place.problem} onRetry={lookAgain} />
     : folder?.isOutside ? <p>{explanations.outside}</p>
     : !isFile ? <p>Select a file to read it here.</p>
-    : <FileContent key={JSON.stringify(file)} file={file} image={image} line={inFolder === undefined ? line : undefined} />;
+    : <FileContent key={JSON.stringify(file)} file={file} image={image} line={inFolder === undefined ? line : undefined} isOnRunner={isOnRunner} />;
   return (
     <>
       <header>
@@ -90,9 +98,11 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
         )}
         {inFolder !== undefined && <button type="button" className="parent" title={`Select the folder ${shown}`} onClick={() => onSelect(undefined)}>{name}/</button>}
         <strong title={inFolder === undefined ? shown : `${shown}/${inFolder}`}><bdi>{inFolder ?? `${name}${folder ? "/" : ""}`}</bdi></strong>
-        <FileActions key={JSON.stringify(file)} file={file} canReveal={isThere} canDownload={isThere && isFile} />
+        {isOnRunner && <span className="on-runner" role="img" aria-label={runner} title={runner}><Icon name="runner" small /></span>}
+        <FileActions key={JSON.stringify(file)} file={file} canReveal={isThere && !isOnRunner} canDownload={isThere && isFile} isOnRunner={isOnRunner} />
         <button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button>
       </header>
+      {isOnRunner && isFile && <DownloadProblem file={file} />}
       <Opal waiting={!image && !place} label="Loading file" />
       {hasTree
         ? <FolderView discussionId={discussionId} folder={folder!} name={name} selected={inFolder} isTreeOpen={isTreeOpen} isNarrow={isNarrow} treeWidth={treeWidth} onTreeWidth={onTreeWidth} onOpen={openFile}>{content}</FolderView>
@@ -101,23 +111,25 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
   );
 }
 
-function FileContent({ file, image, line }: { file: SessionFile; image: ImageTarget | undefined; line: number | undefined }) {
-  if (/\.(mp4|m4v|mov|webm|ogv|ogg|mkv)$/i.test(file.type === "attachment.load" ? file.name : file.path)) return <Video file={file} />;
+function FileContent({ file, image, line, isOnRunner }: { file: SessionFile; image: ImageTarget | undefined; line: number | undefined; isOnRunner: boolean }) {
+  if (/\.(mp4|m4v|mov|webm|ogv|ogg|mkv)$/i.test(file.type === "attachment.load" ? file.name : file.path)) return <Video file={file} isOnRunner={isOnRunner} />;
   if (file.type === "attachment.load") return <p>Preview unavailable for this file type.</p>;
   return <FileBody discussionId={file.discussionId} path={file.path} line={line} image={image} />;
 }
 
-/** Undefined while somebody looks. An `unknown` place can still have a content. */
+/** Undefined while somebody looks. An `unknown` place can still have a content. The function looks once more. */
 function usePlace(discussionId: string, path: string | undefined) {
   const [place, setPlace] = useState<PathPlace | "unknown">();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (path === undefined) return;
     let current = true;
-    window.octave.review.locate(discussionId, path).then(
+    setPlace(undefined);
+    window.octave.review.locate(discussionId, path, true).then(
       (found) => { if (current) setPlace(found); },
       () => { if (current) setPlace("unknown"); },
     );
     return () => { current = false; };
-  }, [discussionId, path]);
-  return place;
+  }, [discussionId, path, attempt]);
+  return [place, () => setAttempt((count) => count + 1)] as const;
 }

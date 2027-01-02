@@ -6,7 +6,7 @@ import { isBehindLink } from "./files.ts";
 import { findInRepositories, pathInWorkspace, type RepositoryPlace, type Workspace } from "./preview.ts";
 
 /** More rows than this help nobody to find a file. */
-const maxFolderEntries = 10_000;
+export const maxFolderEntries = 10_000;
 
 /** Where a discussion looks for a path before the rest of the disk. */
 export interface Scope {

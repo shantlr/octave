@@ -3,9 +3,10 @@ import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "./workspace.ts";
 import { entriesOf } from "./conversation/selectors.ts";
 import type { ImageTarget } from "./panes.ts";
-import { maxImageBytes, type ImageRequest, type ReviewResults } from "@octave/contracts";
+import { maxImageBytes, runnerFileProblems, type ImageRequest, type ReviewResults } from "@octave/contracts";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PathTips, usePathTip } from "./files/path-tip.tsx";
+import { RunnerProblem } from "./files/runner-problem.tsx";
 import { ImageGroup, ImageMembers, nameOf } from "./image-group.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
@@ -52,12 +53,13 @@ function useFile(discussionId: string, path: string, entryId?: string, image?: I
       current = false;
       setContent((event as CustomEvent<Image>).detail);
     };
-    if (image === "inline") loaded.addEventListener(key, receive);
+    const isInReply = image === "inline" || image === "seen";
+    if (isInReply) loaded.addEventListener(key, receive);
     void window.octave.review.preview(discussionId, path, entryId, image).then(
       (result) => {
         if (!current) return;
         setContent(result);
-        if (image && image !== "inline" && result.type === "image") loaded.dispatchEvent(new CustomEvent(key, { detail: result }));
+        if (image && !isInReply && result.type === "image") loaded.dispatchEvent(new CustomEvent(key, { detail: result }));
       },
       () => { if (current) setContent({ type: "unavailable", reason: "changing" }); },
     );
@@ -110,7 +112,17 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
   const isGrowing = useContext(IsGrowing);
   const [mayAppear, setMayAppear] = useState(isGrowing);
   const [attempt, setAttempt] = useState(0);
-  const content = useFile(discussionId, path, entryId, "inline", attempt);
+  // A runner is only asked for what is on the screen.
+  const [isSeen, setIsSeen] = useState(false);
+  const content = useFile(discussionId, path, entryId, isSeen ? "seen" : "inline", attempt);
+  const isOnRunner = content?.type === "remote";
+  const row = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!isOnRunner) return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) setIsSeen(true); });
+    observer.observe(row.current!);
+    return () => observer.disconnect();
+  }, [isOnRunner]);
   // An agent can name an image before it creates it. The end of the reply is the time to look once more.
   useEffect(() => {
     if (isGrowing || !mayAppear || !content) return;
@@ -120,9 +132,9 @@ function Thumbnail({ discussionId, path, children }: { discussionId: string; pat
   const { open } = files;
   const label = <>{children} <small>(image unavailable)</small></>;
   const fallback = open ? <PathButton path={path} onOpen={() => open(path, { entryId })}>{label}</PathButton> : <span>{label}</span>;
-  return <span className="opal-row">
+  return <span ref={row} className="opal-row">
     <Opal waiting={!content} label="Loading image" />
-    {!content ? children : content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} fallback={fallback} /> : fallback}
+    {!content || isOnRunner ? children : content.type === "image" ? <Picture discussionId={discussionId} entryId={entryId} path={path} image={content} isImageRequest fallback={fallback} /> : fallback}
   </span>;
 }
 
@@ -131,6 +143,8 @@ interface PictureProps {
   entryId: string | undefined;
   path: string;
   image: Image;
+  /** It was asked for as an image, so a saved or synchronized one counts. A copy of it has to come from the same place. */
+  isImageRequest: boolean;
   fallback: ReactNode;
 }
 
@@ -140,7 +154,7 @@ function Picture(props: PictureProps) {
   return isGrouped ? <GroupedPicture {...props} /> : <ImageGroup><GroupedPicture {...props} /></ImageGroup>;
 }
 
-function GroupedPicture({ discussionId, entryId, path, image, fallback }: PictureProps) {
+function GroupedPicture({ discussionId, entryId, path, image, isImageRequest, fallback }: PictureProps) {
   const members = useContext(ImageMembers)!;
   const button = useRef<HTMLButtonElement>(null);
   const address = addressOf(image, path)!;
@@ -148,7 +162,7 @@ function GroupedPicture({ discussionId, entryId, path, image, fallback }: Pictur
   const [drawn, setDrawn] = useState<Image>();
   const name = nameOf(path);
   const tip = usePathTip(path);
-  const member = useMemo(() => ({ path, address, file: { type: "review.preview" as const, discussionId, path, ...(entryId && { entryId }) } }), [path, address, discussionId, entryId]);
+  const member = useMemo(() => ({ path, address, file: { type: "review.preview" as const, discussionId, path, ...(isImageRequest && { image: "open" as const }), ...(entryId && { entryId }) } }), [path, address, discussionId, entryId, isImageRequest]);
   // Only once it was drawn, because a damaged file also arrives as an image.
   const isDrawn = drawn === image;
   useEffect(() => (isDrawn ? members.join(button.current!, member) : undefined), [members, member, isDrawn]);
@@ -215,10 +229,11 @@ export function FileBody({ discussionId, path, line = 0, image }: { image: Image
           <button className="outline" onClick={() => retry(n => n + 1)}>Retry</button>
         </div>
       );
-      return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} fallback={failure} /> : failure;
+      return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} isImageRequest={image !== undefined} fallback={failure} /> : failure;
     }
-    if (content.type === "ambiguous" || content.type === "temporary-missing" || content.type === "remote") return <p>{imageProblem(content)}</p>;
-    if (content.type !== "text" && content.type !== "link") return <p>{explainContent(content) ?? "File not found in this discussion."}</p>;
+    if (content.type === "ambiguous" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
+    if (content.type === "runner-problem") return <RunnerProblem problem={content.problem} onRetry={() => retry((count) => count + 1)} />;
+    if (content.type !== "text" && content.type !== "link") return <p>{(content.type !== "remote" && explainContent(content)) || "File not found in this discussion."}</p>;
     const lines = content.text.split("\n");
     if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
     const before = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";
@@ -230,7 +245,7 @@ export function FileBody({ discussionId, path, line = 0, image }: { image: Image
 function imageProblem(content: Preview) {
   switch (content.type) {
     case "ambiguous": return "Several repositories have this file. Include the repository name in the path.";
-    case "remote": return "This file is on the remote runner, so it can’t be opened on this Mac.";
+    case "runner-problem": return runnerFileProblems[content.problem];
     case "temporary-missing": return "This temporary image may have been removed automatically. Try generating it again.";
     case "absent": return "The image could not be found at this path.";
     case "large": return `This image exceeds the ${maxImageBytes / 1024 / 1024} MB preview limit.`;

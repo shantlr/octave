@@ -31,6 +31,8 @@ export interface Launch {
   terminalShell?: { file: string; args: string[] };
   /** Only for tests: where editors are looked for, and what starts them instead of the system. Without it, a test has no editor. */
   editors?: { folders: string[]; opener: string };
+  /** Only for tests: SSH settings that lead to their own runner. Without it, a test has no runner. */
+  sshConfig?: string;
 }
 
 /** Where the installed app came from, and so where its next build comes from. */
@@ -59,7 +61,7 @@ export function parseLaunch(json: string | undefined): Launch {
   const input = object(value);
   const profile = object(input["profile"]);
   const { id, root, kind } = profile;
-  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell, editors, startupPatience } = input;
+  const { launchId, branch, scenario, hidden, askBeforeQuit, keepFocus, stepDelay, rendererUrl, agents, memory, updates, terminalShell, editors, startupPatience, sshConfig } = input;
 
   if (typeof id !== "string" || !idPattern.test(id)) throw new LaunchError("The profile ID is not valid");
   if (typeof root !== "string") throw new LaunchError("The profile folder is missing");
@@ -72,6 +74,7 @@ export function parseLaunch(json: string | undefined): Launch {
   if (keepFocus !== undefined && typeof keepFocus !== "boolean") throw new LaunchError("The focus setting is not valid");
   if (stepDelay !== undefined && (typeof stepDelay !== "number" || !(stepDelay > 0))) throw new LaunchError("The step delay is not valid");
   if (startupPatience !== undefined && (kind !== "test" || typeof startupPatience !== "number" || !(startupPatience > 0))) throw new LaunchError("The startup setting is not valid");
+  if (sshConfig !== undefined && (kind !== "test" || typeof sshConfig !== "string")) throw new LaunchError("The SSH setting is not valid");
   if (rendererUrl !== undefined && (kind !== "development" || typeof rendererUrl !== "string" || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(rendererUrl))) {
     throw new LaunchError("The renderer address is not valid");
   }
@@ -92,6 +95,7 @@ export function parseLaunch(json: string | undefined): Launch {
     ...(stepDelay !== undefined && { stepDelay }),
     ...(rendererUrl !== undefined && { rendererUrl }),
     ...(startupPatience !== undefined && { startupPatience }),
+    ...(sshConfig !== undefined && { sshConfig }),
   };
 }
 

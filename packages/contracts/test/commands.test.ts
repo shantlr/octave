@@ -94,6 +94,7 @@ test.each<[{ type: string; [field: string]: unknown }, ...object[]]>([
   [{ type: "experiment-pane.resize", width: 280 }, { width: 279 }, { width: 4097 }, { width: 300.5 }, { width: "300" }],
   [{ type: "experiment-pane.resize", width: null }, { width: undefined }],
   [{ type: "review.locate", discussionId: "d", path: "src/a.ts" }, { path: "" }],
+  [{ type: "review.locate", discussionId: "d", path: "src/a.ts", isOpened: true }, { isOpened: false }],
   [{ type: "review.folder", discussionId: "d", path: "src" }, { path: "a\0b" }],
   [{ type: "idea.save", ideaId: "i", projectId: "p", text: "", source: { discussionId: "d", entryId: null, quote: "", start: null } },
     { source: undefined }, { source: { discussionId: "d", entryId: null, quote: "", start: -1 } }],

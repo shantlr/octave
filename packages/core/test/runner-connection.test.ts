@@ -1,44 +1,25 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
-import { userInfo } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { slowNetwork } from "../../../tools/slow-network.ts";
 import { trackedFolder } from "../../../tools/run-folders.ts";
 import { SharedConnection } from "../src/runners/connection.ts";
+import { freePort, makeKeys, sshd, sshServer } from "./support/ssh-server.ts";
 
 type Network = Awaited<ReturnType<typeof slowNetwork>>;
 
-/** The SSH server of this Mac, as the person who runs the tests, on a port of its own. */
-const sshd = "/usr/sbin/sshd";
 let folder: string;
 let servers: ChildProcess[];
 let networks: Network[];
 let names = 0;
 
-async function freePort() {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  probe.close();
-  await once(probe, "close");
-  return port;
-}
-
 async function server(name: string, options = "") {
-  const port = await freePort();
-  const file = join(folder, `${name}-sshd`);
-  writeFileSync(file, `Port ${port}\nListenAddress 127.0.0.1\nHostKey ${folder}/host\nAuthorizedKeysFile ${folder}/key.pub\nPidFile none\nStrictModes no\nUsePAM no\n${options}\n`);
-  const child = spawn(sshd, ["-D", "-e", "-f", file], { stdio: ["ignore", "ignore", "pipe"] });
-  servers.push(child);
-  for await (const line of child.stderr!) if (String(line).includes("listening")) break;
-  writeFileSync(join(folder, `${name}-hosts`), `[127.0.0.1]:${port} ${readFileSync(join(folder, "host.pub"), "utf8")}`);
-  const config = join(folder, `${name}-config`);
-  writeFileSync(config, `Host fixture\n  HostName 127.0.0.1\n  Port ${port}\n  User ${userInfo().username}\n  IdentityFile "${folder}/key"\n  IdentitiesOnly yes\n  UserKnownHostsFile "${folder}/${name}-hosts"\n`);
-  return config;
+  const one = await sshServer(folder, name, options);
+  servers.push(one.child);
+  return one.config;
 }
 
 /** A network of its own for each test, so that nobody else counts there. */
@@ -70,7 +51,7 @@ describe.skipIf(!existsSync(sshd))("the connection to a runner", () => {
     folder = trackedFolder("/tmp", "octave-connection-");
     servers = [];
     networks = [];
-    for (const name of ["host", "key", "other"]) execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(folder, name)]);
+    makeKeys(folder, "other");
     config = await server("usual");
   });
   afterEach(() => {

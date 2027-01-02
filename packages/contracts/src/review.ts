@@ -125,13 +125,31 @@ export type PathPlace =
   | { status: "missing" }
   /** Several repositories have it. */
   | { status: "ambiguous" }
-  /** The discussion runs on another machine, so nothing on this Mac is meant. */
-  | { status: "remote" };
+  /** The discussion runs on another machine, so nothing on this Mac is meant. The runner is only asked once somebody opens the path. */
+  | { status: "remote" }
+  | { status: "runner-problem"; problem: RunnerFileProblem };
+
+/** Why a runner shows nothing for a path. */
+export type RunnerFileProblem = "offline" | "not-mounted" | "no-checkout" | "outside" | "missing" | "ambiguous" | "no-permission" | "special-file" | "folder" | "changing";
+
+export const runnerFileProblems: Record<RunnerFileProblem, string> = {
+  offline: "The runner did not answer. Check the connection and try again.",
+  "not-mounted": "The storage folder of this session is not available on the runner. Check that its disk is mounted and try again.",
+  "no-checkout": "The runner has no files of this session. They come with its first message, and go once the work is merged or the session is cleaned up.",
+  outside: "This path is not among the files of this session on the runner, so it was not opened.",
+  missing: "Nothing was found at this path on the runner.",
+  ambiguous: "The session’s own folder and the project both have this path. Only the full path says which one is meant.",
+  "no-permission": "The runner has no permission to read this.",
+  "special-file": "This is not an ordinary file, so it is not read.",
+  folder: "This path leads to a folder, and not to a file.",
+  changing: "This file changed while it was read. Try again.",
+};
 
 /** What is directly in a folder, by name. */
 export type FolderContents =
   | { status: "loaded"; files: string[]; folders: string[]; /** Entries beyond the limit. */ omitted: number }
-  | { status: "unavailable"; reason: "missing" | "no-permission" | "behind-link" };
+  | { status: "unavailable"; reason: "missing" | "no-permission" | "behind-link" }
+  | { status: "runner-problem"; problem: RunnerFileProblem };
 
 export type FileProblem = "no-permission" | "behind-link" | "special-file" | "repository" | "missing-object" | "unreadable-name" | "changing";
 
@@ -192,12 +210,16 @@ export type ReviewCommand =
   | { type: "code-comment.save"; comment: CodeComment; recoveryId?: string }
   | { type: "code-comment.remove"; discussionId: string; commentId: string };
 
-/** `inline` and `open` use the saved image when there is one. `retry` reads the file again and replaces it. */
-export type ImageRequest = "inline" | "open" | "retry";
+/**
+ * `inline`, `seen` and `open` use the saved image when there is one. `retry` reads the file again and replaces it. Only `inline`
+ * never asks a runner, because it also runs for replies that nobody looks at. `seen` is for one that is on the screen.
+ */
+export type ImageRequest = "inline" | "seen" | "open" | "retry";
 
 export type ReviewReadCommand =
   | { type: "review.preview"; discussionId: string; path: string; entryId?: string; image?: ImageRequest }
-  | { type: "review.locate"; discussionId: string; path: string }
+  /** `isOpened`: a person wants to see it, so a runner is asked as well. */
+  | { type: "review.locate"; discussionId: string; path: string; isOpened?: true }
   | { type: "review.folder"; discussionId: string; path: string }
   | { type: "review.generated"; discussionId: string }
   /** With `runId`, only what that turn of an implementation changed. */
@@ -222,7 +244,7 @@ export interface ReviewResults {
   "review.resize": null;
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
-  "review.preview": FileContent | { type: "ambiguous" } | { type: "temporary-missing" } | { type: "remote" };
+  "review.preview": FileContent | { type: "ambiguous" } | { type: "temporary-missing" } | { type: "remote" } | { type: "runner-problem"; problem: RunnerFileProblem };
   "review.locate": PathPlace;
   "review.folder": FolderContents;
   "review.generated": { path: string; runId: string | null }[];
@@ -243,8 +265,8 @@ export interface ReviewBridge {
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
   /** Without `image`, this is for a path that the person opened, and also reads files outside the project. */
   preview(discussionId: string, path: string, entryId?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]>;
-  /** Looks where a path leads, without reading what is there. */
-  locate(discussionId: string, path: string): Promise<PathPlace>;
+  /** Looks where a path leads, without reading what is there. Only with `isOpened` does it ask a runner. */
+  locate(discussionId: string, path: string, isOpened?: true): Promise<PathPlace>;
   /** One level of a folder in the project. */
   folder(discussionId: string, path: string): Promise<FolderContents>;
   generated(discussionId: string): Promise<ReviewResults["review.generated"]>;
@@ -355,13 +377,15 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
     case "review.preview": {
       read.fields("discussionId", "path", "entryId", "image");
       const image = input["image"];
-      if (image !== undefined && image !== "inline" && image !== "open" && image !== "retry") return read.refuse("Invalid image request");
+      if (image !== undefined && image !== "inline" && image !== "seen" && image !== "open" && image !== "retry") return read.refuse("Invalid image request");
       return { type: "review.preview", discussionId: id("discussionId"), path: parseDiskPath(input["path"], read), ...(image && { image }), ...("entryId" in input && { entryId: id("entryId") }) };
     }
     case "review.locate":
+      read.fields("discussionId", "path", "isOpened");
+      return { type: "review.locate", discussionId: id("discussionId"), path: parseDiskPath(input["path"], read), ...("isOpened" in input && (input["isOpened"] === true ? { isOpened: true } : read.refuse("Invalid request"))) };
     case "review.folder":
       read.fields("discussionId", "path");
-      return { type: input["type"], discussionId: id("discussionId"), path: parseDiskPath(input["path"], read) };
+      return { type: "review.folder", discussionId: id("discussionId"), path: parseDiskPath(input["path"], read) };
     case "review.generated":
     case "review.get":
     case "review.check":

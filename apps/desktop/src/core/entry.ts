@@ -9,6 +9,7 @@ import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, Se
 
 const setup = new RunnerSetup();
 const clients = new Map<string, SshCommands>();
+let sshConfig: string | undefined;
 /** `storage` only matters for sessions, and each one keeps the folder that it began in. The programs are where the setting says now. */
 async function runner(id: string, enabledOnly = true, storage: string | null = null) {
   const host = getRunning().core.runnerHost(id, enabledOnly);
@@ -21,7 +22,7 @@ async function runner(id: string, enabledOnly = true, storage: string | null = n
     readFile(join(import.meta.dirname, "worker.py"), "utf8"),
     readRuntime(join(import.meta.dirname, "runner.js"), join(import.meta.dirname, "runner-lock.json"), join(import.meta.dirname, "patches")),
   ]);
-  const client = new SshCommands(host, source, { storage, programs, runtime });
+  const client = new SshCommands(host, source, { config: sshConfig, storage, programs, runtime });
   clients.set(key, client);
   return client;
 }
@@ -42,6 +43,7 @@ port.on("message", ({ data }) => {
 });
 
 async function start(settings: CoreSettings) {
+  sshConfig = settings.sshConfig;
   let record: ReturnType<typeof createDiagnostics> = () => {};
   let step = 0;
   let current: { stage: StartupStage; startedAt: number } | undefined;
@@ -77,7 +79,7 @@ async function start(settings: CoreSettings) {
       if (!client) throw Error("Runner unavailable");
       return client;
     }, (file) => readAttachment(data, file));
-    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, attachments: { isReadable: (file) => isReadable(data, file), remove: (ids, referenced) => cleanAttachments(data, ids, referenced) }, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices, discussionRunners }) });
+    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, attachments: { isReadable: (file) => isReadable(data, file), remove: (ids, referenced) => cleanAttachments(data, ids, referenced) }, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices }), ...((settings.agents?.mode === "live" || sshConfig !== undefined) && { discussionRunners }) });
     core.recover();
     onProgress(undefined);
     const quotaChecks = new AbortController();
@@ -173,12 +175,30 @@ function answer(id: number, command: CoreQuestion) {
     return;
   }
   if (command.type === "session.source") {
-    void getRunning().core.review.source(command.discussionId, command.path, command.entryId).then(
+    void getRunning().core.review.source(command).then(
       result => send({ type: "result", id, result }),
       () => send({ type: "error", id, message: "Could not read the file" }),
     );
     return;
   }
+  if (command.type === "session.fetch") {
+    void getRunning().core.review.fetch(command).then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "Could not fetch the file" }),
+    );
+    return;
+  }
+  if (command.type === "session.part") {
+    void getRunning().core.review.part(command).then(
+      result => send({ type: "result", id, result }),
+      () => send({ type: "error", id, message: "Could not read the file" }),
+    );
+    return;
+  }
+  if (command.type === "session.cancel-fetch") return respond(id, () => {
+    getRunning().core.review.cancelFetch(command.to);
+    return null;
+  });
   if (simulated && (command.type === "runner.check" || command.type === "runner.setup") && simulated.id === command.id) {
     if (command.type === "runner.check") {
       const { requirements, builds } = simulated;

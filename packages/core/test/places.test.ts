@@ -74,7 +74,7 @@ test("outside of the project, a path from the root or the home folder leads ther
 
   // A copy comes from the place behind a link, and Finder gets the link itself.
   symlinkSync(file, join(folder, "link.sql"));
-  expect(await review.source("d", join(folder, "link.sql"))).toMatchObject({ path: file });
+  expect(await review.source({ discussionId: "d", path: join(folder, "link.sql") })).toMatchObject({ path: file });
   expect(await find(join(folder, "link.sql"))).toMatchObject({ kind: "file", path: join(folder, "link.sql") });
   expect(await list(join(folder, "pipes"))).toEqual({ status: "unavailable", reason: "missing" });
 });
@@ -104,8 +104,9 @@ test("on a remote runner, no file of this Mac takes the place of the one that is
   write(folder, { "draft.png": Buffer.from("GIF89a-local") });
   for (const path of ["a.ts", join(root, "a.ts"), join(folder, "draft.png"), "~/", "missing.ts"]) {
     expect(await find(path, "remote")).toEqual({ status: "remote" });
-    expect(await open(path, "remote")).toEqual({ type: "remote" });
-    expect(await review.source("remote", path)).toEqual({ error: "This file is on the remote runner." });
+    // This one has no connection, so what a person opens stays unanswered.
+    expect(await open(path, "remote")).toEqual({ type: "runner-problem", problem: "offline" });
+    expect(await review.source({ discussionId: "remote", path })).toEqual({ isOnRunner: true });
   }
   const image = (path: string) => review.read({ type: "review.preview", discussionId: "remote", entryId: "m", path, image: "inline" });
   expect(await image(join(folder, "draft.png"))).toEqual({ type: "remote" });
