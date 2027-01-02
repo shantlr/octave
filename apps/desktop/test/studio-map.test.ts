@@ -1,5 +1,7 @@
 import type { DesignRevision, DesignsSnapshot, FlowStep, PageOutline, PlannedScreen, ScreenAbout } from "@octave/contracts";
 import { expect, test } from "vitest";
+import { currentHandoff } from "../src/renderer/handoff/current.ts";
+import { mockupsOfDiscussion, mockupsOfOutcome } from "../src/renderer/handoff/mockups.ts";
 import { boundsOf, footOf, isGrouped, layoutMap, placeLink, thumbsOf } from "../src/renderer/studio/map/map-layout.ts";
 import { mapOf, versionsOf } from "../src/renderer/studio/map/map-model.ts";
 import { firstQuestion, inReviewOrder, pointsOf, replyLines, reviewItems, reviewLabel, summaryOf, withNewer } from "../src/renderer/studio/map/review-items.ts";
@@ -30,7 +32,7 @@ function discussion(pages: Page[], planned: Omit<PlannedScreen, "title">[] = [],
     maps: { d: { planned: planned.map((screen) => ({ title: screen.id, ...screen })) } }, answered: [], ...more,
   };
   const designs = designsOf(snapshot, "d");
-  return { designs, model: mapOf(designs) };
+  return { designs, snapshot, model: mapOf(designs) };
 }
 const names = (ids: readonly string[]) => ids.map((id) => id.replace("planned:", "~"));
 const linksOf = ({ model }: ReturnType<typeof discussion>) => model.links.map(({ from, to, kind }) => `${names([from])[0]} ${kind} ${names([to])[0]}`);
@@ -167,4 +169,71 @@ test("only what the person chose is in the reply", () => {
     "Start: go on with B1. A1 and C1 are set aside. This approves nothing yet.",
     "Design the planned screen “Later” next, in studio/later/v1.",
   ]);
+});
+
+const merge = (order: number, action = "") => [{ name: "Merge", order, action }];
+const around = { role: "context" as const };
+const conflict = (more: Partial<DesignsSnapshot> = {}) => discussion([
+  { path: "notice/v1", flows: merge(1, "Ask"), about: { screen: "Conflict notice" } },
+  { path: "session/v1", flows: merge(2, "Review"), about: around, seen: "now" },
+  { path: "review/v1", flows: merge(3, "Merge"), about: around },
+], [{ id: "final", role: "context", missing: "final/v1", flows: [flow({ name: "Merge", order: 4 })] }], more);
+
+test("context screens are on the map and in its walk, and never in a review", () => {
+  const { model, designs } = conflict();
+  expect(model.screens.map(({ id, isContext }) => [id, isContext])).toEqual([["notice", false], ["session", true], ["review", true], ["planned:final", true]]);
+  expect(linksOf(conflict())).toEqual(["notice right session", "session right review", "review right ~final"]);
+  expect(model.walk()).toEqual(["notice", "session", "review", "planned:final"]);
+  // Also one that nobody has counted as reviewed.
+  expect(reviewItems(model, designs, {}).map(({ screenId }) => screenId)).toEqual(["notice"]);
+  expect(model.inFolder("review")?.id).toBe("review");
+  expect(model.inFolder("final")?.id).toBe("planned:final");
+  expect(model.inFolder("nowhere")).toBeUndefined();
+});
+
+test("a walk visits a screen of two flows once, and one flow alone in its own order", () => {
+  const { model } = shop();
+  expect(names(model.walk())).toEqual(["cart", "pay", "receipt", "~declined", "wrap"]);
+  expect(model.walk("Give")).toEqual(["cart", "wrap", "receipt"]);
+});
+
+test("Handoff reminds only of designs, also when a brief names or links a context screen", () => {
+  const { designs } = conflict();
+  const offer = (goal: string) => mockupsOfDiscussion(designs, { goal, openQuestions: "", acceptanceChecks: "" }, []).map(({ revision }) => revision.id);
+  expect(offer("")).toEqual(["notice/v1"]);
+  expect(offer("As in B1")).toEqual(["notice/v1"]);
+  expect(mockupsOfOutcome(designs, ["notice", "session"]).map(({ revision }) => revision.id)).toEqual(["notice/v1"]);
+  expect(mockupsOfOutcome(designs, ["session"])).toEqual([]);
+  // The page from before a proposal is none of its versions.
+  const proposed = discussion([{ path: "a/v1", about: around }, { path: "a/v2" }]).designs;
+  expect(mockupsOfDiscussion(proposed, { goal: "Change A1", openQuestions: "", acceptanceChecks: "" }, []).map(({ revision }) => revision.id)).toEqual(["a/v2"]);
+});
+
+test("Handoff takes only designs, and names no action that leads to a context screen", () => {
+  const approve = (...ids: string[]) => ({ approvals: ids.map((revisionId) => ({ id: `approve ${revisionId}`, discussionId: "d", revisionId, afterRunId: null, createdAt: "", ended: null })) });
+  const artifactsOf = (pages: Page[], ...ids: string[]) => {
+    const workspace = { designs: discussion(pages, [], approve(...ids)).snapshot, briefs: {}, briefWork: { drafts: [], revisions: [], updates: [] }, projects: [], decisions: [] } as unknown as Parameters<typeof currentHandoff>[0];
+    return currentHandoff(workspace, { id: "d", title: "Merge", linkedProjectIds: [] } as unknown as Parameters<typeof currentHandoff>[1]).brief.artifacts.map(({ kind, label, revision }) => [kind, revision ?? label]);
+  };
+  const notice: Page = { path: "notice/v1", flows: merge(1, "Ask") };
+  const session: Page = { path: "session/v1", flows: merge(2, "Review"), about: around };
+  expect(artifactsOf([notice, session], "notice/v1")).toEqual([["design", "notice/v1"]]);
+  const label = artifactsOf([notice, session, { path: "review/v1", flows: merge(3, "Merge") }, { path: "done/v1", flows: merge(4) }], "notice/v1").at(-1)![1]!;
+  expect(label).toMatch(/^Merge → A1 · .* → Missing · .* — Merge · → Missing · /);
+  expect(label).not.toMatch(/Ask|Review|session/);
+});
+
+test("pages from before a proposal are no alternative to it", () => {
+  const { model, designs } = discussion([{ path: "a/v1", about: around, seen: "now" }, { path: "b/v1", parent: "a/v1" }]);
+  const [screen] = model.screens;
+  expect([screen!.isContext, versionsOf(screen!).map(({ id }) => id), screen!.aside]).toEqual([false, ["b/v1"], []]);
+  // The review still shows what it was.
+  expect(reviewItems(model, designs, {})).toMatchObject([{ isChoice: false, fresh: [{ page: { revisionId: "b/v1" }, before: { revisionId: "a/v1" } }] }]);
+});
+
+test("a retry names one page and keeps the rest", () => {
+  const { model, designs } = conflict();
+  const [line] = replyLines(model, designs, { drafts: { "planned:final": "Final merge" } });
+  expect(line).toMatchObject({ label: "Retry Final merge" });
+  expect(line!.text).toMatch(/only its page again, in studio\/final\/v1\..*role.*no other screen/);
 });

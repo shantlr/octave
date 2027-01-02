@@ -1,4 +1,4 @@
-import { findDifferences, findPart, isPartSame, isRedesigned, type DesignRevision, type NamedChanges, type OutlineBox, type PageOutline, type ScreenQuestion } from "@octave/contracts";
+import { findDifferences, findPart, isPartSame, isRedesigned, type DesignRevision, type NamedChanges, type OutlineBox, type PageOutline, type PlannedScreen, type ScreenQuestion } from "@octave/contracts";
 import type { Designs } from "../studio-state.ts";
 import { versionsOf, type MapModel, type MapScreen } from "./map-model.ts";
 
@@ -72,6 +72,7 @@ export const withNewer = (stop: readonly FreshVersion[] = [], live: readonly Fre
 /** By screen, in the order of the flows. */
 export function reviewItems(model: MapModel, designs: Designs, { answers = {}, picks = {} }: ReplyParts): ReviewItem[] {
   return model.screens.flatMap((screen): ReviewItem[] => {
+    if (screen.isContext) return [];
     const versions = versionsOf(screen).filter((revision) => !revision.isSetAside);
     if (!screen.planned && versions.length === 0) return [];
     const fresh = versions.flatMap((revision) => freshVersion(designs, revision, revision === screen.main, screen) ?? []);
@@ -183,6 +184,13 @@ export interface ReplyLine {
   text: string;
 }
 
+/** A retry is about one step, so it says what has to stay. */
+function draftWords(name: string, { id, missing, role }: PlannedScreen) {
+  if (missing) return { label: `Retry ${name}`, text: `The preview of the screen “${name}” is missing. Write only its page again, in studio/${missing}. Keep the title, role, purpose and flows in its design.json, and change no other screen.` };
+  if (role) return { label: `Draft ${name}`, text: `Draw the context screen “${name}” next, in studio/${id}/v1, with "role":"context" and its flows from map.json. It shows how the flow works and proposes no change.` };
+  return { label: `Draft ${name}`, text: `Design the planned screen “${name}” next, in studio/${id}/v1.` };
+}
+
 /** What goes out with the next message besides comments. */
 export function replyLines(model: MapModel, { label, approvedIds }: Designs, { answers = {}, picks = {}, drafts = {} }: ReplyParts): ReplyLine[] {
   const answerLines = Object.entries(answers).flatMap(([question, answer]): ReplyLine[] => (answer ? [{ key: `answer ${question}`, screenId: answer.screenId, label: `${answer.screen}: ${answer.option}`, text: `${answer.screen}: “${question}” ${answer.option}` }] : []));
@@ -195,7 +203,7 @@ export function replyLines(model: MapModel, { label, approvedIds }: Designs, { a
   });
   const draftLines = Object.entries(drafts).flatMap(([screenId, name]): ReplyLine[] => {
     const planned = model.find(screenId)?.planned;
-    return name && planned ? [{ key: `draft ${screenId}`, screenId, label: `Draft ${name}`, text: `Design the planned screen “${name}” next, in studio/${planned.id}/v1.` }] : [];
+    return name && planned ? [{ key: `draft ${screenId}`, screenId, ...draftWords(name, planned) }] : [];
   });
   return [...answerLines, ...pickLines, ...draftLines];
 }

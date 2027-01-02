@@ -1,5 +1,5 @@
 import { isWholeScreen, marksOf, targetName, wholeScreen, type DesignComment, type DesignRevision, type MapSpot, type OutlineBox } from "@octave/contracts";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useShortcuts } from "../../ui/keys.ts";
 import { CommentLayer, NoteEditor, type FrameView } from "../comment-layer.tsx";
 import { mapBindings } from "./map-keys.ts";
@@ -18,7 +18,7 @@ import { QuestionDividers } from "./question-dividers.tsx";
 import { ReviewPanel } from "./review-panel.tsx";
 import { useQuestions, changeCount } from "../questions.tsx";
 import { firstQuestion, pageOf, wordsOf } from "./review-items.ts";
-import { FlowName, ScreenNode, type MapActions, type NodePin, type NodeTour } from "./screen-node.tsx";
+import { FlowName, hasContext, ScreenNode, type MapActions, type NodePin, type NodeTour } from "./screen-node.tsx";
 import { useReview } from "./use-review.ts";
 import type { NotePlace } from "./use-stop-notes.ts";
 import "./map.css";
@@ -244,12 +244,16 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
       if (isZoom) zoom(Math.exp(-Math.max(-40, Math.min(40, dy)) / 100), { x: box.x - outer.x + x * scale, y: box.y - outer.y + y * scale });
       else pan(-dx, -dy);
     },
+    goTo: (folder: string) => {
+      const next = model.inFolder(folder);
+      if (next && !isCommenting) review.focusOn(next.id);
+    },
   } satisfies MapActions;
   const latest = useRef<MapActions>(actionsNow);
   latest.current = actionsNow;
   const [actions] = useState((): MapActions => ({
     focus: (...all) => latest.current.focus(...all), open: (...all) => latest.current.open(...all), review: (...all) => latest.current.review(...all), showFlow: (...all) => latest.current.showFlow(...all), unfold: (...all) => latest.current.unfold(...all), toggleAside: (...all) => latest.current.toggleAside(...all),
-    setAside: (...all) => latest.current.setAside(...all), draft: (...all) => latest.current.draft(...all), comment: (...all) => latest.current.comment(...all), loaded: (...all) => latest.current.loaded(...all), wheel: (...all) => latest.current.wheel(...all),
+    setAside: (...all) => latest.current.setAside(...all), draft: (...all) => latest.current.draft(...all), comment: (...all) => latest.current.comment(...all), loaded: (...all) => latest.current.loaded(...all), wheel: (...all) => latest.current.wheel(...all), goTo: (...all) => latest.current.goTo(...all),
   }));
 
   // Notes and comments.
@@ -340,7 +344,7 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
     return { x: clientX - x, y: clientY - y };
   };
   const drag = useRef<{ pointerId: number; from: Point; last: Point; isMoving: boolean }>(undefined);
-  const isOverMap = (target: EventTarget | null) => target instanceof Element && !target.closest(".map-zoom, .map-return, .comment-note, .studio-notice, [popover]");
+  const isOverMap = (target: EventTarget | null) => target instanceof Element && !target.closest(".map-zoom, .map-legend, .map-return, .comment-note, .studio-notice, [popover]");
   const panProps = {
     onPointerDown: ({ pointerId, isPrimary, button, clientX: x, clientY: y, target }: PointerEvent) => {
       if (isPrimary && button === 0 && isOverMap(target)) drag.current = { pointerId, from: { x, y }, last: { x, y }, isMoving: false };
@@ -388,12 +392,27 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
     return () => element.removeEventListener("wheel", listen);
   }, []);
 
+  // The way through the flow, also with the keys. A branch comes in the order of its steps.
+  const walk = model.walk(flow);
+  const at = walk.indexOf(focusedScreen?.id ?? "");
+  const stepTo = (id: string | undefined) => (id === undefined ? undefined : () => review.focusOn(id));
+  const [goBack, goOn] = [stepTo(walk[at - 1]), stepTo(walk[at + 1])];
   useShortcuts("workspace", isHidden ? [] : mapBindings((command) => {
+    // In comment mode, they lead from element to element.
+    if (command === "previous" || command === "next") return isCommenting ? undefined : (command === "next" ? goOn : goBack)?.();
     if (command === "toggle") {
       if (current) openFocused(current);
     } else if (command === "fit") showFlow(undefined);
     else zoom(command === "in" ? 1.25 : 0.8);
   }));
+
+  /** A button keeps the focus after a click, and the arrows still have to work then. */
+  const walkFromButton = (event: KeyboardEvent) => {
+    if (isCommenting || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || !(event.target as Element).closest("button")) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    (event.key === "ArrowRight" ? goOn : goBack)?.();
+  };
 
   /** Tabbing to something that is out of sight brings it in. */
   const revealFocused = ({ target }: { target: Element }) => {
@@ -458,7 +477,7 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
     return isAnswered || (place && control.notes.textOf(place).trim() !== "") || comments.some(({ revisionId }) => model.screenOf(revisionId)?.id === id);
   }));
   const isOff = (id: string) => flow !== undefined && !model.flowsOf.get(id)?.includes(flow);
-  const blocked = !focusedScreen ? "" : focusedScreen.planned ? "This screen is not designed yet" : !current ? "Bring one of the versions closer first" : isAtStop && tour?.look === "before" ? "This is how it was before" : "";
+  const blocked = !focusedScreen ? "" : focusedScreen.planned ? (focusedScreen.planned.missing ? "The preview of this screen is missing" : "This screen is not designed yet") : !current ? "Bring one of the versions closer first" : isAtStop && tour?.look === "before" ? "This is how it was before" : "";
 
   return (
     <div ref={root} className="map-root" hidden={isHidden}>
@@ -486,7 +505,7 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
       />
       {view.after && <p className="review-end" role="status">{view.after}</p>}
       <div ref={area} className="map-area" style={{ "--question-width": `${questionPane.width ?? 326}px` } as CSSProperties}>
-        <div ref={pane} className="map" role="region" aria-label="Map of the feature" tabIndex={-1} data-panning={isPanning || undefined} {...panProps} onFocus={revealFocused}>
+        <div ref={pane} className="map" role="region" aria-label="Map of the feature" tabIndex={-1} data-panning={isPanning || undefined} {...panProps} onFocus={revealFocused} onKeyDown={walkFromButton}>
           <div ref={world} className="world" data-touring={isAtStop || undefined} style={size ? undefined : { visibility: "hidden" }}>
             <svg width="1" height="1" aria-hidden>
               <defs><marker id="map-tip" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" /></marker></defs>
@@ -534,7 +553,8 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
               note={mapNote} isPageNote={note !== undefined && !mapNote}
             />
           )}
-          <ZoomControls store={store} onFit={() => showFlow(undefined)} onZoom={zoom} />
+          {hasContext(model) && <Legend model={model} screen={focusedScreen} flow={flow} />}
+          <ZoomControls store={store} onFit={() => showFlow(undefined)} onZoom={zoom} onPrevious={goBack} onNext={goOn} />
           {children}
         </div>
         {questions.open && size && <QuestionDividers area={area} saved={questionPane} onSize={control.saveQuestionPane} />}
@@ -557,6 +577,20 @@ export function MapView({ discussionId, designs, control, waiting: unsent, disab
         control.open(revision);
       }} />}
     </div>
+  );
+}
+
+/** What is proposed here and what only shows the flow. */
+function Legend({ model: { screens, lanes, flowsOf }, screen, flow }: { model: MapModel; screen: MapScreen | undefined; flow: string | undefined }) {
+  const shown = flow === undefined ? screens : screens.filter(({ id }) => flowsOf.get(id)?.includes(flow));
+  const context = shown.filter(({ isContext }) => isContext).length;
+  const flows = lanes.filter(({ isFlow }) => isFlow);
+  const name = flow ?? (flows.length === 1 ? flows[0]!.name : flows.length > 1 && `${flows.length} flows`);
+  return (
+    <p className="map-legend" role="status">
+      <span>{screen ? (screen.isContext ? "Context · Excluded from review" : "Design · Proposed change") : [name, `${shown.length - context} ${shown.length - context === 1 ? "design" : "designs"}`, `${context} context`].filter(Boolean).join(" · ")}</span>
+      <span>{screen ? "Actions are simulated" : "Drag to pan · Click a screen to zoom"}</span>
+    </p>
   );
 }
 

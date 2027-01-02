@@ -12,9 +12,13 @@ function namedIn(brief: Pick<Brief, "goal" | "openQuestions" | "acceptanceChecks
   return new Set([brief.goal, brief.openQuestions, brief.acceptanceChecks, ...decisions.map(({ text }) => text)].join("\n").match(/(?<![\p{L}\p{N}_-])[A-Z]+\d+(?![\p{L}\p{N}_-])/gu));
 }
 
+/** Context pages only picture the flow, so none of them goes along or is missing. */
 const screensOf = (designs: Designs) => {
   const inOrder = new Set(designs.flows.flatMap(({ steps }) => steps.map(({ id }) => id)));
-  return [...inOrder].map((id) => designs.screens.find((screen) => screen.id === id)!);
+  return [...inOrder].flatMap((id) => {
+    const screen = designs.proposals.find((screen) => screen.id === id);
+    return screen ? [{ ...screen, options: screen.options.filter((revision) => !designs.isContext(revision)) }] : [];
+  });
 };
 
 /**

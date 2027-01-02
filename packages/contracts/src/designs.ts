@@ -184,7 +184,7 @@ export interface DesignsResults {
   "design.add": Added<"unknown-discussion" | "unknown-base" | "id-conflict">;
   "design.branch": Added<"unknown-base" | "id-conflict" | "copy-failed">;
   "design.organize": DesignsResults["design.approve"];
-  "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" };
+  "design.approve": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "id-conflict" | /** It proposes nothing. */ "context" };
   "design.set-aside": { status: "accepted" } | { status: "rejected"; reason: "unknown-revision" | "approved" };
   "design.review": { status: "accepted" };
   "design.answer": { status: "accepted" } | { status: "rejected"; reason: "unknown-discussion" };
@@ -224,6 +224,8 @@ export interface WantedPicture {
   revisionId: string;
   digest: string | null;
   device: "desktop" | "phone";
+  /** Takes one that failed once more. */
+  isRetry?: true;
 }
 export type PictureResult = { status: "ready"; address: string; outline: PageOutline } | { status: "failed" };
 
@@ -267,9 +269,9 @@ function parsePhoneSize(value: unknown, read: CommandReader): PhoneSize {
 const parseDigest = (value: unknown, read: CommandReader) => (value === null || (typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ? value : read.refuse("Invalid digest"));
 
 export function parseWantedPicture(value: unknown, read: CommandReader): WantedPicture {
-  const { revisionId, digest, device } = read.object(value, "revisionId", "digest", "device");
+  const { revisionId, digest, device, isRetry } = read.object(value, "revisionId", "digest", "device", "isRetry");
   if (device !== "desktop" && device !== "phone") return read.refuse("Invalid device");
-  return { revisionId: read.id(revisionId, "revisionId"), digest: parseDigest(digest, read), device };
+  return { revisionId: read.id(revisionId, "revisionId"), digest: parseDigest(digest, read), device, ...(isRetry === true && { isRetry }) };
 }
 
 /** Undefined when it is not markup of a size that is kept. */

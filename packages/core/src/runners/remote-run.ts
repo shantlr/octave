@@ -258,7 +258,7 @@ export class RemoteRun implements SteerableConnection {
     const workspace = !isImplementation && run.brainstormFolder;
     const prompt = [
       ...(workspace ? [`Work in this discussion folder only. The project is read-only at ${folders.project}. Never edit it.\nUse Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions.`,
-        "Use brief/brief.md for the discussion brief. Keep the existing brief format. For a Studio mockup create studio/<design>/<version>/index.html and design.json with a title in the same folder."]
+        "Use brief/brief.md for the discussion brief. Keep the existing brief format. For a Studio mockup create studio/<design>/<version>/index.html and design.json with a title in the same folder. When a flow is shown, a screen without a proposed change gets \"role\":\"context\" in its design.json."]
         : ["Use Octave's request_decision tool when a user decision is required. Respect denials and keep sandbox restrictions."]),
       run.briefEdit, workspace && run.studioNote, run.prompt,
     ].filter(Boolean).join("\n\n");

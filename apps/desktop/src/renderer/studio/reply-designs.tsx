@@ -32,7 +32,7 @@ export function ReplyDesigns({ runId, discussionId, designs, control }: ReplyDes
             <span className="thumbnail" aria-hidden="true">
               <Preview key={revision.studio?.digest} revisionId={revisionId} studio={revision.studio} title={revision.title} viewport="phone" isThumbnail />
             </span>
-            <strong>{revision.title}<small>{change} · {label}</small></strong>
+            <strong>{revision.title}<small>{change} · {label}{collection.isContext(revision) && " · Context"}</small></strong>
             <span className="open-studio">Open <span>in Studio</span>
               <Icon name="studio" />
             </span>

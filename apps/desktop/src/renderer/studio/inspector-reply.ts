@@ -16,6 +16,10 @@ export function readReply(data: unknown): InspectorReply | undefined {
     case "ready":
     case "toggle":
       return { type: message["type"] };
+    case "goes-to": {
+      const { screen } = message;
+      return typeof screen === "string" && /^[\w-]{1,120}$/.test(screen) ? { type: "goes-to", screen } : undefined;
+    }
     case "circled": {
       const requestId = message["requestId"];
       const parts = parseCircled(message["parts"]);

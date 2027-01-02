@@ -32,7 +32,7 @@ export function useReview({ discussionId, designs, model, view, control, camera,
   // A stop keeps what it was about, because passing it or commenting on it makes that old. Something newer takes its place, and new screens join at the end.
   useEffect(() => {
     if (!tour) return;
-    const known = tour.stops.filter((id) => model.find(id));
+    const known = tour.stops.filter((id) => model.find(id)?.isContext === false);
     const added = tour.isAuto ? [] : items.filter(({ screenId, fresh }) => fresh.length > 0 && !known.includes(screenId)).map(({ screenId }) => screenId);
     const fresher = items.filter(({ screenId, fresh }) => fresh.length > 0 && [...known, ...added].includes(screenId) && JSON.stringify(tour.items[screenId]?.fresh) !== JSON.stringify(withNewer(tour.items[screenId]?.fresh, fresh))).map((item) => ({ ...item, fresh: withNewer(tour.items[item.screenId]?.fresh, item.fresh) }));
     if (known.length === 0) return update(() => ({ tour: undefined }));

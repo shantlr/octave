@@ -62,6 +62,12 @@ The Studio shows a feature as one map ([model](../apps/desktop/src/renderer/stud
 
 - `design.json` has the name of the `screen`, its `purpose` and `device`, and for a branch `after` and `via` in its flow. `review` says what the last reply changed and why, and can ask a question or offer up to two ideas.
 - `studio/map.json` lists the `planned` screens without a page. A planned screen goes once a page has its slug.
+- `"role":"context"` in either file marks a screen that only shows how the flow works.
+- `data-goes-to="<slug>"` on an action in a page moves the map to that screen when someone uses it.
+
+Every other screen is a design. [designFlows](../packages/contracts/src/design-flows.ts) decides this in one place, and the review, its count, approval and Handoff all follow it. One page with a proposal makes its screen a design, and its context pages are then only what the review compares with. What the person approved stays a design, whatever an agent writes later. The core counts a context page as reviewed, so it is never new.
+
+When design.json can be read and its page cannot, the map keeps the screen with its name, role, purpose and arrows in the same placeholder as a planned one. **Retry this step** goes out with the next message and asks for that page alone. An existing page keeps its last working preview instead. **Try again** on a page without a picture takes only that picture again.
 
 The core keeps the page that the person last reviewed, and what agents told since then. Several replies are one set of changes. [design-outline.ts](../packages/contracts/src/design-outline.ts) compares the outlines of both pages and adds what the agent left out. For a redesigned screen, that is only what disappeared or works differently. Passing a stop, commenting on a page and approving it count as reviewing. Pages from before this feature count as reviewed.
 

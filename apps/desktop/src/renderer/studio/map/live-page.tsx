@@ -23,13 +23,15 @@ interface LivePageProps {
   isUsed: boolean;
   onLoaded: (live: LiveFrame | undefined) => void;
   onWheel?: (reply: Extract<InspectorReply, { type: "wheel" }>, frame: HTMLIFrameElement) => void;
+  /** An action in the page leads to the screen in this folder. */
+  onGo?: (folder: string) => void;
 }
 
 /** Drawn a moment after it has loaded. Until then its picture is seen through it. */
 const untilDrawn = 80;
 
 /** It lies over the picture of the same page, and is seen once it looks the same. */
-export function LivePage({ page: { revisionId, digest }, studio, title, isUsed, onLoaded, onWheel }: LivePageProps) {
+export function LivePage({ page: { revisionId, digest }, studio, title, isUsed, onLoaded, onWheel, onGo }: LivePageProps) {
   const hasScripts = studio !== undefined;
   const html = useMarkup(hasScripts ? undefined : revisionId);
   const design = useMemo(() => (typeof html === "string" ? prepareDesign(html).preview : undefined), [html]);
@@ -40,6 +42,8 @@ export function LivePage({ page: { revisionId, digest }, studio, title, isUsed, 
   useEffect(() => () => report(undefined), []);
   const turn = useEffectEvent((reply: InspectorReply) => {
     if (reply.type === "wheel" && frame.current) onWheel?.(reply, frame.current);
+    // A page that nobody uses has no say in where the map looks.
+    if (reply.type === "goes-to" && isUsed) onGo?.(reply.screen);
   });
   useEffect(() => {
     if (!hasScripts) return;

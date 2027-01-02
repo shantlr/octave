@@ -108,6 +108,8 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
   const [saving, setSaving] = useState(false);
   const busy = disabled || saving;
   const studio = designsOf(designs, id);
+  // A context screen is nothing to build. One that was linked before can still be taken out.
+  const linkable = studio.directions.filter(direction => node.mockups.includes(direction.id) || direction.revisions.some(revision => !studio.isContext(revision)));
   const { pages, brief } = plannedBrief({ discussion, projects, decisions, saved, node, designs: studio });
   const ready = !explainOutcome(row, rows, plan, feature, brief) && !brief!.openQuestions.trim() && !isPlanning;
 
@@ -199,8 +201,8 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
             {report && <><h2>Findings</h2><Markdown text={report.text} entryId={report.id} comments={undefined}/></>}
             {(type !== "experiment" || blocked) && <div className="plan-box" role="note" aria-label="Where this brief goes">{explainBrief(row, rows, plan, feature)}</div>}
             {pages.map(page => <DesignChoice key={page.id} revision={page} label={studio.label(page)} isApproved />)}
-            {!run && !!studio.directions.length && <details><summary>Linked mockups · {node.mockups.length}</summary>
-              {studio.directions.map(direction => {
+            {!run && !!linkable.length && <details><summary>Linked mockups · {node.mockups.length}</summary>
+              {linkable.map(direction => {
                 const checked = node.mockups.includes(direction.id);
                 return <label key={direction.id}><Checkbox checked={checked} disabled={busy} onChange={() => void save({ ...node, mockups: checked ? node.mockups.filter(key => key !== direction.id) : [...node.mockups, direction.id] })}/>{direction.letter} · {direction.revisions.at(-1)?.title}</label>;
               })}

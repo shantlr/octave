@@ -20,6 +20,15 @@ async function ask(key: string, wanted: WantedPicture) {
   for (const listener of listeners) listener();
 }
 
+/** Only this picture. Every other one stays as it is. */
+export function retryPicture(wanted: WantedPicture) {
+  const key = keyOf(wanted);
+  if (known.get(key)?.status !== "failed") return;
+  known.delete(key);
+  for (const listener of listeners) listener();
+  void ask(key, { ...wanted, isRetry: true });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);

@@ -17,6 +17,7 @@ import { ConversationButton, SendWaiting } from "./wide-tools.tsx";
 import { useQuestions, changeCount } from "./questions.tsx";
 import { reviewItems } from "./map/review-items.ts";
 import { mapOf } from "./map/map-model.ts";
+import { ContextTag } from "./map/role-tag.tsx";
 import { MapView } from "./map/map-view.tsx";
 import { designsOf, hasMap, lookAt } from "./studio-state.ts";
 import { TweakPalette } from "./tweak-palette.tsx";
@@ -141,6 +142,7 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
   const newest = direction.revisions.at(-1)!;
   const parent = designs.find(revision.parentId ?? undefined);
   const isApproved = designs.approvedIds.has(revision.id);
+  const isContext = designs.isContext(revision);
   const group = designs.screens.find(s => s.options.includes(revision))!;
   const replaces = group.approved;
   const questions = useQuestions(discussionId, control, disabled);
@@ -169,7 +171,7 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
         <Menu label="More actions" className="quiet" icon={<Icon name="more" />}>
           <Button type="button" disabled={disabled} onClick={({ detail }) => detail < 2 && control.branch(revision)}>Branch {label}</Button>
           {isApproved && <Button type="button" disabled={disabled} onClick={() => control.organize(revision, "remove")}>Remove {label} from selection</Button>}
-          {!revision.isSetAside && <AsideButton className="menu-aside" onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />}
+          {!revision.isSetAside && !isContext && <AsideButton className="menu-aside" onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />}
           {group.current !== revision && <Button type="button" disabled={disabled} onClick={() => control.organize(revision, "try")}>Try {label} in flow</Button>}
           {group.id !== revision.directionId && <Button type="button" disabled={disabled} onClick={() => control.organize(revision, "group", revision.directionId)}>Make {label} a separate screen</Button>}
           {designs.flows.flatMap(({ name, steps }) => {
@@ -189,8 +191,9 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
           {!onMap && <button type="button" disabled={disabled} onClick={() => control.startPaste(discussionId)}>Paste HTML…</button>}
         </Menu>
         <div className="approval-state" data-aside={revision.isSetAside}>
-          <AsideButton onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />
-          {(isApproved || !revision.isSetAside) && (
+          {isContext && <ContextTag />}
+          {(!isContext || revision.isSetAside) && <AsideButton onDone={onAside} revision={revision} designs={designs} control={control} disabled={disabled} />}
+          {!isContext && (isApproved || !revision.isSetAside) && (
             <Button
               type="button"
               className={isApproved ? "approve approved" : "primary approve"}
@@ -205,7 +208,7 @@ function Revision({ discussionId, designs, revision, control, waiting, disabled,
             </Button>
           )}
           {/* The button names what it does, so this says what is. Always there, so that screen readers notice a change. */}
-          <span role="status" id={approvalState}>{label} is {isApproved ? "approved" : "not approved"}</span>
+          <span role="status" id={approvalState}>{label} {isContext ? "shows the flow and needs no approval" : isApproved ? "is approved" : "is not approved"}</span>
         </div>
         {questions.trigger(changeCount(items), item ? () => control.reviewScreen(discussionId, group.id) : undefined)}
         <CloseButton discussionId={discussionId} control={control} />

@@ -8,7 +8,8 @@ import type { Tour } from "../use-studio.ts";
 import { LivePage, useFollowed, type LiveFrame } from "./live-page.tsx";
 import { beforeGap, footOf, frame, isGrouped, thumbsOf, thumbSize, versionTop, type Point } from "./map-layout.ts";
 import { versionsOf, type MapModel, type MapScreen } from "./map-model.ts";
-import { usePicture } from "./pictures.ts";
+import { retryPicture, usePicture } from "./pictures.ts";
+import { RoleTag } from "./role-tag.tsx";
 import { pageOf, type FreshVersion, type PageRef, type ReviewPoint } from "./review-items.ts";
 import { Button } from "../../ui/button.tsx";
 
@@ -25,6 +26,7 @@ export interface MapActions {
   comment: (screen: MapScreen) => void;
   loaded: (revisionId: string, live: LiveFrame | undefined) => void;
   wheel: (reply: Extract<InspectorReply, { type: "wheel" }>, frame: HTMLIFrameElement) => void;
+  goTo: (folder: string) => void;
 }
 
 /** What a review shows on this screen. */
@@ -74,7 +76,7 @@ interface ScreenNodeProps {
 }
 
 /** A page at its own size. It starts as a picture, and a live page takes over without a gap. */
-function ScreenPage({ revision, page, device, title, isLive, isUsed, onLoaded, onWheel, children }: { revision: DesignRevision; page: PageRef; device: MapScreen["device"]; title: string; isLive: boolean; isUsed: boolean; onLoaded: (live: LiveFrame | undefined) => void; onWheel?: MapActions["wheel"]; children?: ReactNode }) {
+function ScreenPage({ revision, page, device, title, isLive, isUsed, onLoaded, onWheel, onGo, children }: { revision: DesignRevision; page: PageRef; device: MapScreen["device"]; title: string; isLive: boolean; isUsed: boolean; onLoaded: (live: LiveFrame | undefined) => void; onWheel?: MapActions["wheel"]; onGo?: MapActions["goTo"]; children?: ReactNode }) {
   const picture = usePicture({ ...page, device });
   // The earlier picture stays until the new one is there.
   const last = useRef<{ digest: string | null; address: string }>(undefined);
@@ -87,9 +89,12 @@ function ScreenPage({ revision, page, device, title, isLive, isUsed, onLoaded, o
       {shown && !(isStale && hasFailed) && <img className="picture" src={shown.address} alt="" draggable={false} />}
       <Opal waiting={!shown && !hasFailed && !isUsed} label="Loading screen" />
       {hasFailed && (
-        <div className="blank"><strong>No picture</strong><span>This page could not be drawn. It can still be opened.</span></div>
+        <div className="blank no-picture">
+          <strong>No picture</strong><span>This page could not be drawn. It can still be opened.</span>
+          <button type="button" className="outline" aria-label={`Try the picture of ${title} again`} onClick={() => retryPicture({ ...page, device })}>Try again</button>
+        </div>
       )}
-      {isLive && <LivePage key={`${page.revisionId} ${page.digest}`} page={page} studio={revision.studio} title={title} isUsed={isUsed} onLoaded={onLoaded} {...(onWheel && { onWheel })} />}
+      {isLive && <LivePage key={`${page.revisionId} ${page.digest}`} page={page} studio={revision.studio} title={title} isUsed={isUsed} onLoaded={onLoaded} {...(onWheel && { onWheel })} {...(onGo && { onGo })} />}
       {children}
     </>
   );
@@ -177,6 +182,7 @@ export const ScreenNode = memo(function ScreenNode({ screen, model, designs, act
       <div className={planned ? "cap planned-cap" : "cap"} style={{ left: isPair ? -frame.left : 0, top: isPair ? -frame.top : 0, "--room": `${isPair ? size.width + frame.left : size.width}px` } as CSSProperties} title={purpose || undefined}>
         {title && (isFlowTitle ? <FlowName name={title} actions={actions} isShown={shownFlow === title} /> : <span className="flow">{title}</span>)}
         <button type="button" className="title" title="Move closer" onClick={() => actions.focus(id)}>{name}</button>
+        {hasContext(model) && <RoleTag isContext={screen.isContext} />}
         {news.size > 0 && <span className="state kind">{!screenHasBefore(designs, screen) ? "New" : isRedesign ? "Redesigned" : "Changed"}</span>}
         {main?.isSetAside && !isPair && <span className="state">Set aside</span>}
         {isApproved && !isPair && <span className="state"><Icon name="check" small /> Approved</span>}
@@ -193,12 +199,12 @@ export const ScreenNode = memo(function ScreenNode({ screen, model, designs, act
       </div>
 
       {planned && (
-        <article className="card planned" data-planned style={box} aria-label={`${name}, not designed yet`}>
+        <article className="card planned" data-planned style={box} aria-label={`${name}, ${planned.missing ? "preview missing" : screen.isContext ? "not drawn yet" : "not designed yet"}`}>
           <button type="button" className="hit" tabIndex={-1} aria-label={`Move closer to ${name}`} onClick={() => actions.focus(id)} />
           <div className={screen.device === "phone" ? "blank phone" : "blank"}>
-            <strong>Not designed yet</strong>
+            <strong>{planned.missing ? "Preview missing" : screen.isContext ? "Not drawn yet" : "Not designed yet"}</strong>
             {purpose && <span>{purpose}</span>}
-            <button type="button" className="outline" aria-pressed={isDraft} disabled={disabled} onClick={() => actions.draft(screen)}>{isDraft ? "Will be drafted" : "Draft this screen"}</button>
+            <button type="button" className="outline" aria-pressed={isDraft} disabled={disabled} onClick={() => actions.draft(screen)}>{planned.missing ? (isDraft ? "Will be retried" : "Retry this step") : isDraft ? "Will be drafted" : "Draft this screen"}</button>
             <button type="button" className="outline" aria-label={`Comment on ${name}`} disabled={disabled} onClick={() => actions.comment(screen)}>Comment</button>
           </div>
         </article>
@@ -227,7 +233,7 @@ export const ScreenNode = memo(function ScreenNode({ screen, model, designs, act
               {asBefore ? (
                 <EarlierPage key="before" screen={screen} tour={tour} revision={beforeRevision} page={before} />
               ) : (
-                <ScreenPage key="now" revision={revision} page={pageOf(revision)} device={revision.about?.device ?? "desktop"} title={`${name} · ${label}`} isLive={running.has(revision.id)} isUsed={isUsed} onLoaded={(live) => actions.loaded(revision.id, live)} onWheel={actions.wheel}>
+                <ScreenPage key="now" revision={revision} page={pageOf(revision)} device={revision.about?.device ?? "desktop"} title={`${name} · ${label}`} isLive={running.has(revision.id)} isUsed={isUsed} onLoaded={(live) => actions.loaded(revision.id, live)} onWheel={actions.wheel} onGo={actions.goTo}>
                   {isShownInTour && tour!.look !== "all" && <Marks tour={tour!} live={tour!.live} on="after" />}
                 </ScreenPage>
               )}
@@ -273,6 +279,9 @@ export const ScreenNode = memo(function ScreenNode({ screen, model, designs, act
     </div>
   );
 });
+
+/** Where everything is a proposal, nobody has to be told so. */
+export const hasContext = ({ screens }: MapModel) => screens.some(({ isContext }) => isContext);
 
 /** Whether the person has seen this screen in some form. */
 const screenHasBefore = ({ reviewed }: Designs, { main }: MapScreen) => reviewed.some(({ directionId }) => directionId === main?.directionId);
