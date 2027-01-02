@@ -9,6 +9,8 @@ export interface MapScreen {
   purpose: string;
   device: "desktop" | "phone";
   size: { width: number; height: number };
+  /** It pictures a step of the flow as it is. Nobody reviews or approves it. */
+  isContext: boolean;
   /** Set while it has no page. */
   planned?: PlannedScreen;
   /** The version that goes on for now. */
@@ -66,9 +68,13 @@ export interface MapModel {
   /** By screen: what comes before it, in the same case. */
   origins: Map<string, string>;
   flowsOf: Map<string, string[]>;
+  /** Every screen once, in the order in which someone walks through the flows, or through one of them. */
+  walk: (flow?: string) => string[];
   find: (id: string | undefined) => MapScreen | undefined;
   /** The screen of a version, and whether that version is on the map now. */
   screenOf: (revisionId: string | undefined) => MapScreen | undefined;
+  /** The screen whose files are in this folder below `studio`. */
+  inFolder: (folder: string) => MapScreen | undefined;
 }
 
 /** What someone opened on the map. */
@@ -88,12 +94,14 @@ const folderOf = (revision: DesignRevision) => revision.studio?.path.split("/")[
 function screensOf(designs: Designs, planned: PlannedScreen[], unfolded: MapView["unfolded"] = {}): MapScreen[] {
   const age = new Map(designs.screens.flatMap(({ options }) => options).map((revision) => [revision, revision.createdAt]));
   const byAge = (one: DesignRevision, other: DesignRevision) => (age.get(other)! > age.get(one)! ? 1 : -1);
-  const made = designs.screens.map(({ id, options, root, approved }): MapScreen => {
+  const made = designs.screens.map(({ id, options, root, approved, isContext }): MapScreen => {
+    // Pages from before something was proposed are no alternative to the proposal. A review compares with them.
+    const counts = (revision: DesignRevision) => isContext || !designs.isContext(revision);
     const directions = designs.directions.flatMap((direction) => {
-      const own = direction.revisions.filter((revision) => options.includes(revision));
+      const own = direction.revisions.filter((revision) => options.includes(revision) && counts(revision));
       return own.length > 0 ? [{ id: direction.id, own, shown: own.findLast(({ isSetAside }) => !isSetAside) }] : [];
     });
-    const trial = options.find((revision) => revision.id === root.trial && !revision.isSetAside);
+    const trial = options.find((revision) => revision.id === root.trial && !revision.isSetAside && counts(revision));
     const chosen = trial ?? approved;
     const first = directions.find((direction) => direction.id === chosen?.directionId && direction.shown) ?? directions.find(({ shown }) => shown) ?? directions.find((direction) => direction.id === root.directionId) ?? directions[0]!;
     const main = trial ?? first.shown ?? first.own.at(-1)!;
@@ -115,17 +123,18 @@ function screensOf(designs: Designs, planned: PlannedScreen[], unfolded: MapView
       purpose: about.find((each) => each?.purpose)?.purpose ?? "",
       device,
       size: screenSizes[device],
+      isContext,
       main,
       variants,
       aside: aside.filter((revision) => revision !== opened),
       ...(opened && { unfolded: opened }),
       ...(isOlder && { approved }),
-      ...(main.about?.review?.question && { question: main.about.review.question }),
+      ...(!isContext && main.about?.review?.question && { question: main.about.review.question }),
     };
   });
   const folders = new Set(designs.screens.flatMap(({ options }) => options.map(folderOf)));
   const open = planned.filter(({ id }) => !folders.has(id)).map((screen): MapScreen => ({
-    id: `planned:${screen.id}`, name: screen.title, purpose: screen.purpose ?? "", device: screen.device ?? "desktop", size: screenSizes[screen.device ?? "desktop"], planned: screen, variants: [], aside: [],
+    id: `planned:${screen.id}`, name: screen.title, purpose: screen.purpose ?? "", device: screen.device ?? "desktop", size: screenSizes[screen.device ?? "desktop"], isContext: screen.role === "context", planned: screen, variants: [], aside: [],
     ...(screen.question && { question: screen.question }),
   }));
   return [...made, ...open];
@@ -289,10 +298,13 @@ function buildMap(designs: Designs, view: MapView): MapModel {
     if (lane > 0) titles.set(loose[0]!, "Other screens");
   }
 
+  const stepsOf = [...flows].map(([name, steps]) => ({ name, ids: steps.map(({ id }) => id) }));
   const order = chains.flatMap((chain) => chain.screens);
   return {
     screens: order.map((id) => byId.get(id)!),
     lanes, chains, links, titles, joins, origins, flowsOf,
+    walk: (flow) => stepsOf.find(({ name }) => name === flow)?.ids ?? [...new Set([...stepsOf.flatMap(({ ids }) => ids), ...loose])],
+    inFolder: (folder) => byId.get(byFolder.get(folder) ?? ""),
     find: (id) => (id === undefined ? undefined : byId.get(id)),
     screenOf: (revisionId) => {
       const screen = revisionId === undefined ? undefined : designs.screens.find(({ options }) => options.some(({ id }) => id === revisionId));

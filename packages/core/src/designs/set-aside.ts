@@ -10,6 +10,8 @@ export interface Variant {
   path: string | null;
   isSetAside: boolean;
   isApproved: boolean;
+  /** It only pictures a step of a flow. */
+  isContext: boolean;
   /** Set while the last decision about it was the person's own, made in the Studio. */
   choice: { after: number; waiting: string[] } | undefined;
 }
@@ -87,8 +89,8 @@ const maxListed = 40;
 export function variantNote(variants: readonly Variant[]) {
   if (variants.length < 2) return undefined;
   const listed = variants.slice(-maxListed);
-  const lines = listed.map(({ label, path, title, isSetAside, isApproved, choice }) => {
-    const state = isApproved ? "approved" : isSetAside ? (choice ? `set aside by the person. If the message below wants ${label} itself back, bring it back and quote those words in newFeedback` : "set aside") : choice ? `brought back by the person, so it stays while others are refined. If the message below says that ${label} itself is out, set it aside and quote those words in newFeedback` : "in consideration";
+  const lines = listed.map(({ label, path, title, isSetAside, isApproved, isContext, choice }) => {
+    const state = isApproved ? "approved" : isSetAside ? (choice ? `set aside by the person. If the message below wants ${label} itself back, bring it back and quote those words in newFeedback` : "set aside") : choice ? `brought back by the person, so it stays while others are refined. If the message below says that ${label} itself is out, set it aside and quote those words in newFeedback` : isContext ? "context, shows the flow without a change" : "in consideration";
     return `${label} · ${path === null ? "no file" : `./studio/${path}`} · ${JSON.stringify(title.slice(0, 80))} · ${state}`;
   });
   return [

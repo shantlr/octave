@@ -28,4 +28,9 @@ window.addEventListener("keydown", (event) => {
   if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) return;
   say({ type: "toggle" });
 });
+// The page shows what the action does, and the map goes on to where it leads.
+window.addEventListener("click", ({ target }) => {
+  const action = target instanceof Element ? target.closest("[data-goes-to]") : null;
+  if (action && !action.matches(":disabled, [aria-disabled=true]")) say({ type: "goes-to", screen: action.getAttribute("data-goes-to")!.replace(/^(?:\.\/)?(?:studio\/)?/, "").split("/")[0]! });
+});
 say({ type: "ready" });

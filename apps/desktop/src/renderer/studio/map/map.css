@@ -59,6 +59,9 @@
 .world .card .blank span { color: var(--sub); }
 .world .card .blank .outline { height: auto; padding: 0.4em 0.8em; border-width: calc(1px / var(--s)); border-radius: 0.6em; font-size: 0.92em; pointer-events: auto; }
 .world .card .blank [aria-pressed="true"] { color: var(--accent); border-color: #c9c1ef; background: #efecff; }
+/* Above what leads closer, and beneath the page once that runs. */
+.world .card .no-picture { z-index: 1; }
+.world .card .no-picture:has(~ .live[data-ready]) { z-index: auto; }
 .world[data-tiny] .card .blank { font-size: min(calc(11px / var(--s)), 190px); line-height: 1.2; }
 .world[data-tiny] .card .blank.phone { font-size: min(calc(11px / var(--s)), 80px); }
 .world[data-tiny] .card .blank :is(span, button) { display: none; }
@@ -70,6 +73,13 @@
 .world .cap .state { max-width: 100%; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.45; color: var(--accent); background: #e6e2fc; }
 .world .cap .state svg { vertical-align: -2px; }
 .world .cap button.state:hover { background: #d9d3fa; }
+/* What is proposed, and what only shows the flow. Far out, this is the last thing to go. */
+.role { flex: none; max-width: 100%; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.45; color: #5940c4; background: #e6e1ff; }
+.role.context { color: #57596e; background: #e8e9f1; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.world[data-tiny] .role { padding: 1px 6px; font-size: 11px; }
+.world[data-small] .role { padding: 1px 4px; font-size: 10px; }
+.world[data-bare] .role { text-decoration: none; }
+.context-tip { position: fixed; z-index: 100; width: min(254px, calc(100vw - 16px)); padding: 9px 12px; border-radius: 8px; pointer-events: none; color: #fff; background: #29283e; font-size: 13px; line-height: 1.45; box-shadow: 0 3px 14px #201d3626; }
 .world .cap small { flex-basis: 100%; max-width: 440px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; color: var(--sub); }
 .world .cap p { flex-basis: 100%; max-width: 440px; margin: 7px 0 3px; font-size: 13px; line-height: 1.5; }
 .world .cap p { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
@@ -87,6 +97,7 @@ button.flow:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text
 /* No button here, but an arrow from above can end beside the words. */
 .world[data-tiny] .planned-cap { --button: 12px; }
 .world[data-tiny] .cap .title { flex-basis: 100%; font-size: 13px; }
+.world[data-tiny] .cap .title:has(+ .role) { flex-basis: auto; }
 .world[data-tiny] .cap small { font-size: 11px; }
 .world[data-tiny] .cap :is(p, .shared, .kind:has(~ button.state)) { display: none; }
 .world[data-small] .cap :is(small, .state) { display: none; }
@@ -152,6 +163,10 @@ button.flow:is(:hover, [aria-pressed="true"]) { text-decoration: underline; text
 .map-zoom { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; cursor: default; background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
 .map-zoom .outline { height: 28px; padding: 0 9px; font-size: 12px; }
 .map-zoom output { width: 40px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.map-legend { position: absolute; z-index: 3; left: 12px; bottom: 12px; max-width: calc(100% - 290px); min-height: 36px; margin: 0; padding: 4px 12px; display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; border-radius: 10px; cursor: default; font-size: 12px; color: #666781; background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
+.map-legend span:first-child { font-weight: 550; }
+.map:has(.comment-note) .map-legend { visibility: hidden; }
+@container map (max-width: 860px) { .map-legend span + span { display: none; } }
 .outline.map-return { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); font-weight: 600; color: #fff; border-color: transparent; background: var(--accent); }
 .outline.map-return:hover:enabled { background: #46359c; }
 .map .comment-layer { z-index: 2; }

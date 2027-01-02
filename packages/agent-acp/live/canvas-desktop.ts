@@ -13,6 +13,7 @@ import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { choose, chooseAgent } from "../../../tests/support/select.ts";
 import { branch, cards, circlePreview, mapDrawn, openCard, startPaste, toMap } from "../../../tests/support/studio.ts";
 import { changedPages, firstPages, plannedScreens, writeMap } from "../../../tests/support/map-pages.ts";
+import { conflictFlow } from "../../../tests/support/flow-pages.ts";
 import { separatePages } from "../../../tests/support/variant-pages.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
@@ -28,9 +29,10 @@ import { forget, settle } from "./agents.ts";
  * `--aside` has three start pages and only talks about them, and checks which of them the agent sets aside by itself, and which it leaves.
  * `--pasted` selects a page that has no file, asks for a change without naming it, and then asks about it again without sending it twice.
  * `--map` has a small feature designed with a branch, and then changes two of its screens in one message. The map and the review get what they show from the files of the agent. The answer to its question goes out from the expanded Studio.
+ * `--walkthrough` asks for a whole flow with one change in it, in words that name no role. Only the change may count for review and approval. The second request proposes nothing, and then nothing may.
  * `--rehearse` does the same with the scripted agent and uses nothing. `--save` keeps the replies and pictures in a folder.
  */
-const { values } = parseArgs({ options: { map: { type: "boolean" }, flows: { type: "boolean" }, alternatives: { type: "boolean" }, quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, aside: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { map: { type: "boolean" }, walkthrough: { type: "boolean" }, flows: { type: "boolean" }, alternatives: { type: "boolean" }, quick: { type: "boolean" }, brainstorm: { type: "boolean" }, comments: { type: "boolean" }, aside: { type: "boolean" }, pasted: { type: "boolean" }, save: { type: "string" }, only: { type: "string" }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 150_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -115,7 +117,7 @@ async function send(who: string, purpose: string, { backendId }: AgentSelection,
   const reply = (await workspace()).entries.filter(({ runId, role }) => runId === run.id && role === "agent").map(({ text }) => text).join("\n");
   if (values.save) writeFileSync(join(values.save, `${who}-${purpose.replaceAll(" ", "-")}.md`), reply);
   check(`${purpose}: it completed, and asked for no permission`, run.status === "completed" && !hasAsked);
-  if (values.flows || values.alternatives || values.quick || values.brainstorm || values.comments || values.pasted || values.aside || values.map) console.log("     reply", reply.slice(-400));
+  if (values.flows || values.alternatives || values.quick || values.brainstorm || values.comments || values.pasted || values.aside || values.map || values.walkthrough) console.log("     reply", reply.slice(-400));
   return { run };
 }
 
@@ -200,6 +202,7 @@ async function run(who: string, selection: AgentSelection) {
     return;
   }
   if (values.map) return feature(who, selection);
+  if (values.walkthrough) return walkthrough(who, selection);
   if (values.comments) return comments(who, selection);
   if (values.aside) return setAside(who, selection);
   if (values.pasted) return pastedPage(who, selection);
@@ -536,6 +539,45 @@ async function feature(who: string, selection: AgentSelection) {
   await inStudio("Conversation").click();
   check("the unfinished message is still there", (await message().inputValue()) === "An unfinished thought");
   await shoot(`${who}-map-5-back`);
+}
+/** Each of the two requests has a discussion of its own, so the second answer owes nothing to the first. */
+async function walkthrough(who: string, selection: AgentSelection) {
+  const ask = async (purpose: string, text: string, rehearsed: typeof conflictFlow) => {
+    await message().fill(text);
+    const { run: { discussionId } } = await send(who, purpose, selection, async (id) => {
+      if (!values.rehearse) return;
+      const { homeProjectId } = (await workspace()).discussions.find((discussion) => discussion.id === id)!;
+      writeMap(join(profile.root, "projects", homeProjectId, "discussions", id, "workspace", "studio"), rehearsed);
+    });
+    const { designs } = await workspace();
+    const { screens, proposals } = designFlows(designs, discussionId);
+    const planned = designs.maps?.[discussionId]?.planned ?? [];
+    for (const { root: { studio: files, about }, isContext, steps } of screens) console.log(`     ${files?.path} ${isContext ? "context" : "DESIGN"}`, JSON.stringify({ screen: about?.screen, review: about?.review, steps: steps.map(({ name, order, action }) => [name, order, action]) }));
+    console.log("     planned", JSON.stringify(planned));
+    const htmls = await Promise.all(screens.map(({ current }) => page.evaluate((id) => (globalThis as unknown as Global).octave.designs.get(id), current.id)));
+    const links = htmls.flatMap((result) => (result.status === "loaded" ? [...result.design.html.matchAll(/data-goes-to="([^"]+)"/g)].map(([, to]) => to!.split("/")[0]!) : []));
+    const folders = new Set([...screens.flatMap(({ options }) => options.map(({ studio: files }) => files!.path.split("/")[0]!)), ...planned.map(({ id }) => id)]);
+    console.log(`     actions lead to ${links.join(", ")}`);
+    check(`${purpose}: every step is there, got ${screens.length}`, screens.length >= 3 && new Set(screens.flatMap(({ steps }) => steps.map(({ name }) => name))).size === 1);
+    check(`${purpose}: the actions lead to screens that exist`, links.length > 0 && links.every((to) => folders.has(to)));
+    if (!(await studio().count())) await page.locator(".conversation > header").getByRole("button", { name: "Studio", exact: true }).click();
+    await mapDrawn({ page });
+    await shoot(`${who}-${purpose.replaceAll(" ", "-")}`);
+    return { screens, proposals };
+  };
+  const steps = "A reader borrows a book in a small library app: the page of the book, the basket, the pickup time, and the receipt.";
+  const one = await ask("one change in a flow", `${steps} All of that exists already. I want the page of the book to say how many copies are left. Show me the whole flow, so that I can picture where this sits. Keep every page tiny and plain, and the reply short.`, conflictFlow);
+  check(`one design, and the rest is context, got ${one.proposals.length} of ${one.screens.length}`, one.proposals.length === 1);
+  // A question opens the review by itself, and its only stop is also the last one.
+  check("the review has one screen", (await inStudio("Show me what changed · 1 screen").count()) + (await inStudio("Finish review").count()) === 1);
+
+  await button("New discussion").first().click();
+  await button("Create discussion").click();
+  await button("Create discussion").waitFor({ state: "hidden" });
+  if (!values.rehearse) await chooseAgent(page, "Model for this discussion", selection);
+  const none = await ask("a flow as it is", `${steps} All of that exists already and nothing should change. I only want to picture the whole flow from beginning to end. Keep every page tiny and plain, and the reply short.`, conflictFlow.map((each) => ({ ...each, design: { ...each.design, role: "context" } })));
+  check(`no design at all, got ${none.proposals.length} of ${none.screens.length}`, none.proposals.length === 0);
+  check("nothing to review", (await inStudio("Nothing new").count()) === 1);
 }
 /** The page goes along once, and the change arrives as a file. */
 async function pastedPage(who: string, selection: AgentSelection) {

@@ -1,4 +1,4 @@
-import { branchNameOf, branchRule, documentText, emptyBrief, mainRef, outcomeId, parsePlan, planRows, readDocument, splittingRule, type FeatureBranch, type Plan } from "@octave/contracts";
+import { branchNameOf, branchRule, designFlows, documentText, emptyBrief, mainRef, outcomeId, parsePlan, planRows, readDocument, splittingRule, type FeatureBranch, type Plan } from "@octave/contracts";
 import type { AgentTool } from "../agent.ts";
 import type { Store } from "../store.ts";
 
@@ -13,7 +13,9 @@ export function planningContext(store: Store, id: string, notCarriedOver?: Retur
     })),
   }));
   const designs = store.designs.of(id);
-  const mockups = designs.revisions.map(d => ({
+  // A screen that only pictures the flow is nothing to build.
+  const { proposals } = designFlows(designs, id);
+  const mockups = designs.revisions.filter(d => proposals.some(screen => screen.options.includes(d))).map(d => ({
     id: d.directionId, title: d.title, approved: designs.approvals.some(a => a.revisionId === d.id && !a.ended),
   }));
   return JSON.stringify({

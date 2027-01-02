@@ -110,6 +110,11 @@ export class DesignStore {
     this.#run("UPDATE design_revisions SET named = NULL WHERE direction_id = ? AND number <= (SELECT number FROM design_revisions WHERE id = ?)", directionId, id);
   }
 
+  /** The page becomes new to the person again. */
+  forgetReview(id: string) {
+    this.#run("DELETE FROM design_reviews WHERE revision_id = ?", id);
+  }
+
   reviewed(id: string) {
     return this.#all("SELECT revision_id AS revisionId, direction_id AS directionId, number, digest, title FROM design_reviews WHERE revision_id = ?", id)[0] as ReviewedDesign | undefined;
   }
@@ -128,6 +133,11 @@ export class DesignStore {
   saveMap(discussionId: string, map: StudioMap | null) {
     if (!map) return this.#all("DELETE FROM studio_maps WHERE discussion_id = ? RETURNING 1", discussionId).length > 0;
     return this.#all("INSERT INTO studio_maps (discussion_id, map) VALUES (?, ?) ON CONFLICT (discussion_id) DO UPDATE SET map = excluded.map WHERE map IS NOT excluded.map RETURNING 1", discussionId, JSON.stringify(map)).length > 0;
+  }
+
+  map(discussionId: string) {
+    const [row] = this.#all("SELECT map FROM studio_maps WHERE discussion_id = ?", discussionId) as { map: string }[];
+    return row && (JSON.parse(row.map) as StudioMap);
   }
 
   answer(discussionId: string, question: string) {

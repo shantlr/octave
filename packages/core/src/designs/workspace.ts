@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
-import { maxDesignTitleLength, maxExportLength, parseAbout, parseFlows, parseMap, parseTweaks, type FlowStep, type ScreenAbout, type StudioMap, type TweakPart } from "@octave/contracts";
+import { maxDesignTitleLength, maxExportLength, parseAbout, parseFlows, parseMap, parseTweaks, type FlowStep, type PlannedScreen, type ScreenAbout, type StudioMap, type TweakPart } from "@octave/contracts";
 
 export function brainstormPath(projects: string, project: string, discussion: string) {
   const parts = [basename(projects), project, "discussions", discussion, "workspace"];
@@ -66,6 +66,8 @@ function inventory(workspace: string) {
 export function scanStudio(workspace: string) {
   const { root, files, read } = inventory(workspace);
   const pages: StudioPage[] = [];
+  /** By screen: what its newest files say about it, although its page cannot be shown. */
+  const missing = new Map<string, PlannedScreen>();
   const present = new Set<string>();
   const invalid = new Set<string>();
   const unusable: string[] = [];
@@ -79,10 +81,15 @@ export function scanStudio(workspace: string) {
       const metadata = JSON.parse(read(file).toString());
       const { title, parent, tweaks } = metadata;
       if (typeof title !== "string" || !title.trim() || title.length > maxDesignTitleLength || (parent !== undefined && typeof parent !== "string")) continue;
-      const html = bundle(dir, read);
-      if (html.length > maxExportLength) continue;
       const flows = parseFlows(metadata.flows);
       const about = parseAbout(metadata);
+      const html = bundleIfComplete(dir);
+      if (html === undefined) {
+        const [id] = path.split("/") as [string];
+        // An alternative belongs to the screen of its parent, which is on the map already.
+        if (parent === undefined || parent.split("/")[0] === id) missing.set(id, { id, title: about?.screen ?? title.trim(), flows: flows ?? [], ...(about?.purpose && { purpose: about.purpose }), ...(about?.device && { device: about.device }), ...(about?.role && { role: about.role }), ...(about?.review?.question && { question: about.review.question }), missing: path });
+        continue;
+      }
       const parts = parseTweaks(tweaks);
       // The page still shows, so the notice has to say what is missing.
       if (!parts) unusable.push(`${path} (tweaks)`);
@@ -94,7 +101,16 @@ export function scanStudio(workspace: string) {
   for (const path of present) invalid.add(path);
   for (const page of pages) invalid.delete(page.path);
   for (const path of unusable) invalid.add(path);
-  return { pages, present, invalid, map: readMap() };
+  return { pages, present, invalid, missing: [...missing.values()], map: readMap() };
+
+  function bundleIfComplete(dir: string) {
+    try {
+      const html = bundle(dir, read);
+      return html.length > maxExportLength ? undefined : html;
+    } catch {
+      return undefined;
+    }
+  }
 
   /** `null` when there is none. Undefined while it cannot be read, so that the last one stays. */
   function readMap(): StudioMap | null | undefined {
@@ -187,7 +203,8 @@ function bundle(dir: string, read: (path: string) => Buffer<ArrayBuffer>) {
 export function branchStudio(workspace: string, source: string, requestId: string) {
   const { root, files, read } = inventory(workspace);
   const dir = join(root, source);
-  const metadata = JSON.parse(read(join(dir, "design.json")).toString());
+  // Whoever branches a screen wants to change it.
+  const { role: _role, ...metadata } = JSON.parse(read(join(dir, "design.json")).toString());
   const name = "branch-" + createHash("sha256").update(requestId).digest("hex").slice(0, 16);
   const parts = source.split("/");
   const original = join(root, parts[0]!);

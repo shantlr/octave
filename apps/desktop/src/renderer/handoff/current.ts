@@ -11,12 +11,16 @@ export function currentHandoff(workspace: Pick<WorkspaceData, "designs" | "brief
   const saved = workspace.briefs[discussion.id] ?? emptyBrief;
   const artifacts = withDesign(saved, null).filter(a => a.kind !== "studio-flow");
   for (const page of approved) artifacts.push(designReference(page, designs.label(page)));
-  if (approved.length && designs.screens.length > 1) {
+  if (approved.length && designs.proposals.length > 1) {
     for (const [index, flow] of designs.flows.entries()) {
       if (!flow.steps.some(step => step.approved)) continue;
-      const steps = flow.steps.map(({ approved: page, root, action, change }, i) => {
+      const proposed = flow.steps.filter(step => !step.isContext);
+      const steps = proposed.map((step, i) => {
+        const { approved: page, root, change } = step;
+        // The next one in Handoff is only where the action leads when no context screen lies between them.
+        const action = flow.steps[flow.steps.indexOf(step) + 1] === proposed[i + 1] ? step.action : "";
         const name = page ? `${designs.label(page)} · ${page.title}` : `Missing · ${root.title} (not approved)`;
-        return i === flow.steps.length - 1 || !action ? name : `${name} — ${action} · ${change}`;
+        return i === proposed.length - 1 || !action ? name : `${name} — ${action} · ${change}`;
       });
       artifacts.push({ id: `flow-${index}`, kind: "studio-flow", label: [flow.name, ...steps].join(" → ").replace(/\s+/g, " ").trim(), revision: null });
     }

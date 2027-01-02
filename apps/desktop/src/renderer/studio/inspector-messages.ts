@@ -52,5 +52,7 @@ export type InspectorReply =
   | { type: "followed"; places: Record<string, Place> }
   /** The page has no use for this turn of the wheel, so it moves what is around the page. `isZoom` for a pinch. */
   | { type: "wheel"; x: number; y: number; dx: number; dy: number; isZoom: boolean }
+  /** Someone used an action that leads to another screen, by its folder. */
+  | { type: "goes-to"; screen: string }
   /** Someone pressed C while the page had the focus. */
   | { type: "toggle" };

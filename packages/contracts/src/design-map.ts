@@ -43,6 +43,8 @@ export interface ScreenAbout {
   /** What the screen is for. */
   purpose?: string;
   device?: "phone";
+  /** It only pictures a step of a flow. Nothing on it is proposed, so nobody reviews or approves it. Missing for a design. */
+  role?: "context";
   review?: ScreenReview;
 }
 
@@ -53,8 +55,11 @@ export interface PlannedScreen {
   title: string;
   purpose?: string;
   device?: "phone";
+  role?: "context";
   flows: FlowStep[];
   question?: ScreenQuestion;
+  /** The folder of a page that is described but could not be read. `map.json` never says this. */
+  missing?: string;
 }
 
 /** `studio/map.json`: what no single mockup can say. */
@@ -122,12 +127,15 @@ function parseReview(value: unknown): ScreenReview | undefined {
 }
 
 /** Whatever is wrong is left out, because a mockup without an explanation is still worth looking at. Undefined when nothing is left. */
-export function parseAbout({ screen, purpose, device, review }: Record<string, unknown>): ScreenAbout | undefined {
-  const read = parseReview(review);
+export function parseAbout({ screen, purpose, device, role, review }: Record<string, unknown>): ScreenAbout | undefined {
+  const isContext = role === "context";
+  // There is nothing to decide where nothing changes.
+  const read = isContext ? undefined : parseReview(review);
   const about: ScreenAbout = {
     ...optional("screen", line(screen, 120)),
     ...optional("purpose", line(purpose)),
     ...(device === "phone" && { device }),
+    ...(isContext && { role: "context" as const }),
     ...(read && { review: read }),
   };
   return Object.keys(about).length > 0 ? about : undefined;
@@ -141,8 +149,9 @@ export function parseMap(value: unknown): StudioMap | undefined {
     if (!isObject(screen)) continue;
     const [id, title, flows] = [folderOf(screen["id"]), line(screen["title"], 120), parseFlows(screen["flows"])];
     if (id === "" || title === "" || !flows || planned.has(id)) continue;
-    const question = parseQuestion(screen["question"]);
-    planned.set(id, { id, title, flows, ...optional("purpose", line(screen["purpose"])), ...(screen["device"] === "phone" && { device: "phone" as const }), ...(question && { question }) });
+    const isContext = screen["role"] === "context";
+    const question = isContext ? undefined : parseQuestion(screen["question"]);
+    planned.set(id, { id, title, flows, ...optional("purpose", line(screen["purpose"])), ...(screen["device"] === "phone" && { device: "phone" as const }), ...(isContext && { role: "context" as const }), ...(question && { question }) });
   }
   return { planned: [...planned.values()] };
 }

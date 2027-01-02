@@ -31,6 +31,7 @@ export class StudioPictures {
   readonly #options: PicturesOptions;
   /** Also those that failed, so that a page that is stuck is tried once and not again and again. */
   readonly #known = new Map<string, Promise<PictureResult>>();
+  readonly #failed = new Set<string>();
   readonly #waiting: (() => void)[] = [];
   readonly #windows = new Set<BrowserWindow>();
   #running = 0;
@@ -43,10 +44,12 @@ export class StudioPictures {
 
   get(wanted: WantedPicture): Promise<PictureResult> {
     const name = nameOf(wanted);
+    if (wanted.isRetry && this.#failed.delete(name)) this.#known.delete(name);
     const known = this.#known.get(name);
     if (known) return known;
     const picture = this.#make(name, wanted).catch((): PictureResult => ({ status: "failed" }));
     this.#known.set(name, picture);
+    void picture.then(({ status }) => status === "failed" && this.#failed.add(name));
     return picture;
   }
 

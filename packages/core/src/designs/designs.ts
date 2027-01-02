@@ -1,4 +1,4 @@
-import { withAccount, designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type TweakCommit, type WorkspaceChange, withoutSelectedDesign } from "@octave/contracts";
+import { withAccount, designFlows, directionLetter, isSamePhoneName, type ArtifactReference, type DesignComment, type DesignDirection, type DesignDocument, type DesignPlace, type DesignRevision, type DesignsCommand, type DesignsResults, type NewDesignComment, type StudioMap, type TweakCommit, type WorkspaceChange, withoutSelectedDesign } from "@octave/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,7 +34,7 @@ export class Designs {
 
   /** Reconcile one complete inventory. During saves, wait for the final scan before removing missing revisions. */
   sync(discussionId: string, scan: ReturnType<typeof scanStudio>, final = true, runId?: string) {
-    const { pages, present, invalid, map } = scan;
+    const { pages, present, invalid } = scan;
     const store = this.#designs;
     const byPath = new Map(pages.map(page => [page.path, page]));
     const ordered: StudioPage[] = [];
@@ -61,11 +61,12 @@ export class Designs {
     const removed = final ? previous.filter(row => !present.has(row.studio!.path)) : [];
     const errors = [...invalid];
     const changedErrors = final && JSON.stringify(store.invalid.get(discussionId) ?? []) !== JSON.stringify(errors);
+    const withPage = new Set([...ordered.map(({ path }) => path), ...previous.filter(row => !removed.includes(row)).map(row => row.studio!.path)].map(path => path.split("/")[0]));
+    const map = this.#mapWith(discussionId, scan, withPage, final);
     if (!ordered.length && !removed.length && !changedErrors && map === undefined) return;
     this.#options.accept(() => {
       let changed = changedErrors || removed.length > 0;
-      // While files are being written, a missing one can still come back.
-      if (map !== undefined && (map !== null || final) && store.saveMap(discussionId, map)) changed = true;
+      if (map !== undefined && store.saveMap(discussionId, map)) changed = true;
       for (const row of removed) store.remove(row.id);
       for (const page of ordered) {
         const id = studioId(discussionId, page.path);
@@ -88,10 +89,16 @@ export class Designs {
           store.add({ id, discussionId, directionId, number, parentId, title: page.title, source: { kind: "paste" }, createdAt: new Date().toISOString() }, page.html);
         }
         if (!existing && iterate) store.followTrial(directionId, id);
+        const wasContext = existing?.about?.role === "context";
+        const isContext = page.about?.role === "context" && !store.isApproved(id);
+        // Nobody reviewed it as a proposal. Another page is compared with what the flow showed before.
+        if (wasContext && page.about?.role !== "context" && existing!.studio?.digest === page.digest && !store.isApproved(id)) store.forgetReview(id);
         const isTold = JSON.stringify(existing?.about?.review) !== JSON.stringify(page.about?.review);
         const isSeen = store.reviewed(id)?.digest === page.digest;
         const named = isSeen ? [] : isTold ? withAccount(existing?.named ?? [], page.about?.review, runId ?? null) : existing?.named;
         store.refresh(id, page.title, page.html, page.path, page.digest, { ...page, ...(named?.length && { named }) });
+        // It has nothing to review, and a later proposal is compared with it.
+        if (isContext) store.review(store.find(id)!);
         if (runId) store.recordChange(runId, id, !existing);
         changed = true;
       }
@@ -103,6 +110,18 @@ export class Designs {
       }
       return [this.#synced(discussionId)];
     });
+  }
+
+  /** What `map.json` says, and the screens whose page is missing although their files describe them. Undefined when nothing is known. */
+  #mapWith(discussionId: string, { map, missing }: ReturnType<typeof scanStudio>, withPage: ReadonlySet<string | undefined>, final: boolean): StudioMap | null | undefined {
+    const saved = this.#designs.map(discussionId);
+    // While files are being written, a missing one can still come back.
+    const isKept = map === undefined || (map === null && !final);
+    const file = isKept ? saved && { planned: saved.planned.filter(screen => !screen.missing) } : map;
+    const lost = (final ? missing : saved?.planned.filter(screen => screen.missing) ?? []).filter(({ id }) => !withPage.has(id));
+    if (isKept && !saved && !lost.length) return undefined;
+    if (!file && !lost.length) return null;
+    return { planned: [...(file?.planned ?? []).filter(({ id }) => !lost.some(screen => screen.id === id)), ...lost] };
   }
 
   handle(command: DesignsCommand): DesignsResults[DesignsCommand["type"]] {
@@ -396,9 +415,9 @@ export class Designs {
   #variants(discussionId: string): Variant[] {
     const { directions, revisions } = this.#designs.of(discussionId);
     const letters = new Map(directions.map(({ id, position }) => [id, directionLetter(position)]));
-    return revisions.map(({ id, directionId, number, title, studio, isSetAside = false }) => {
+    return revisions.map(({ id, directionId, number, title, studio, about, isSetAside = false }) => {
       const letter = letters.get(directionId)!;
-      return { id, letter, label: `${letter}${number}`, title, path: studio?.path ?? null, isSetAside, isApproved: this.#designs.isApproved(id), choice: this.#designs.personChoice(id) };
+      return { id, letter, label: `${letter}${number}`, title, path: studio?.path ?? null, isSetAside, isApproved: this.#designs.isApproved(id), isContext: about?.role === "context", choice: this.#designs.personChoice(id) };
     });
   }
 
@@ -436,8 +455,9 @@ export class Designs {
     if (existing) return existing.revisionId === revisionId ? { status: "accepted" } : { status: "rejected", reason: "id-conflict" };
     const { discussionId } = revision;
     // Approving what is approved already would only repeat a line in the discussion.
-    const { screens, active, approvedIds } = designFlows(this.#designs.of(discussionId), discussionId);
+    const { screens, active, approvedIds, isContext } = designFlows(this.#designs.of(discussionId), discussionId);
     if (approvedIds.has(revisionId)) return { status: "accepted" };
+    if (isContext(revision)) return { status: "rejected", reason: "context" };
     return this.#options.accept(() => {
       const approval = { id: approvalId, discussionId, revisionId, afterRunId: this.#designs.lastRunId(discussionId), createdAt: new Date().toISOString() };
       const screen = screens.find(s => s.options.some(r => r.id === revisionId))!;
