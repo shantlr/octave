@@ -61,3 +61,12 @@ export function describeModel({ usage, unclassifiedTokens, apiEquivalent }: { us
   if (apiEquivalent?.price && apiEquivalent.isRetrospective && apiEquivalent.ratesObservedAt) notes.push(`Priced afterwards: no price was known at the time, so this uses rates from ${formatDate(apiEquivalent.ratesObservedAt)}.`);
   return notes;
 }
+
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const billions = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Short enough for a column of a chart. */
+export const formatShortTokens = (count: number) => (count >= 999_950_000 ? `${billions.format(count / 1e9)}B` : compact.format(count));
+
+/** Whole dollars once cents no longer matter beside them. */
+export const formatShortUsd = (usd: number) => (usd >= 9.995 ? `$${numbers.format(Math.round(usd))}` : formatUsd(usd));

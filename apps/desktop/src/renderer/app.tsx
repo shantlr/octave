@@ -38,7 +38,7 @@ import "./review/associations.css";
 import "./review/review.css";
 import { Settings, type SettingsPage } from "./settings.tsx";
 import { askBeforeClosing } from "./session-close.tsx";
-import { UsageDashboard } from "./usage-dashboard.tsx";
+import { UsageDashboard } from "./usage/dashboard.tsx";
 import { Octies } from "./octies.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import "./updates/updates.css";
