@@ -32,7 +32,7 @@ export async function holding<Result>(work: (hold: (step: Cleanup) => void) => P
 }
 
 /**
- * The private folder of one run, below the temporary folder that this process has. Nothing may start before it exists. It goes
+ * The private folder of one run, usually below the temporary folder that this process has. Nothing may start before it exists. It goes
  * when the run ends, also when the run is killed.
  */
 export async function startPrivateRun({ records = recordsFolder, looks = usualLooks } = {}) {

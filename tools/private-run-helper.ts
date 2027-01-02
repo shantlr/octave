@@ -18,6 +18,13 @@ export type FromHelper = { type: "ready"; root: string; temporary: string; short
 /** A process that belongs to the run connects within 5 seconds, or ends by itself. */
 const grace = 5500;
 
+/**
+ * Chromium on Linux puts a socket into `TMPDIR`, and its path has at most 107 bytes. An agent on a runner has a long one. Its `/tmp`
+ * belongs to its session alone as well. macOS has the second folder for these sockets.
+ */
+const usualFolder = tmpdir();
+const parent = process.platform !== "darwin" && Buffer.byteLength(usualFolder) > 40 ? "/tmp" : usualFolder;
+
 if (!process.send) throw new Error("Expected an IPC channel");
 const [records, looks] = JSON.parse(process.argv[2]!) as [records: string, looks: number[]];
 // The terminal of a killed run can be gone as well.
@@ -34,13 +41,13 @@ try {
   mkdirSync(records, { recursive: true });
   // Another run that looks for what was left behind leaves this one alone for as long.
   if (!holdLock(recordLock(file))) throw new Error("The record of the run is locked");
-  const add = (parent: string) => {
-    const folder = createOwned(parent, "octave-run-", record.token);
+  const add = (place: string) => {
+    const folder = createOwned(place, "octave-run-", record.token);
     record.folders.push(folder);
     save();
     return folder.path;
   };
-  const root = add(tmpdir());
+  const root = add(parent);
   const temporary = join(root, "tmp");
   mkdirSync(temporary);
   // The path of a socket has at most 103 bytes, and the temporary folder of macOS alone can take half of it.

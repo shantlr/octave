@@ -177,7 +177,11 @@ function answer(id: number, command: CoreQuestion) {
     return;
   }
   if (simulated && (command.type === "runner.check" || command.type === "runner.setup") && simulated.id === command.id) {
-    if (command.type === "runner.check") return send({ type: "result", id, result: { codex: false, claude: false, ...(simulated.requirements && { requirements: simulated.requirements }) } });
+    if (command.type === "runner.check") {
+      const { requirements, builds } = simulated;
+      const found = builds && builds.length > 1 ? builds.shift() : builds?.[0];
+      return send({ type: "result", id, result: found === null ? null : { codex: false, claude: false, ...(requirements && { requirements }), ...(found && { builds: found }) } });
+    }
     const steps = simulated.steps[command.agent];
     if (command.action === "close") return send({ type: "result", id, result: { state: "closed" } });
     const step = steps?.shift();

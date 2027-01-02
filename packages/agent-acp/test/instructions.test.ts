@@ -16,6 +16,14 @@ test.each(asking)("%s asks when its sandbox stops something, and respects a deni
   expect(text).not.toMatch(/never request escalation|seek elevated|request unrelated escalation|Everything else outside your limits it refuses/i);
 });
 
+test("an implementation on a runner never offers system packages, and says what is blocked", () => {
+  for (const id of ["codex", "claude-code"] as const) {
+    expect(runnerRules(id, "implementation")).toContain("Never install or offer to install system packages.");
+    expect(runnerRules(id, "implementation")).toContain("report the checks that need it as blocked");
+    for (const kind of ["brainstorm", "discussion"] as const) expect(runnerRules(id, kind)).not.toContain("xvfb");
+  }
+});
+
 test("a draft asks nothing, because nobody could answer", () => {
   for (const text of [instructions.draft, resumed("draft")]) expect(text).toContain("Never request escalation.");
 });

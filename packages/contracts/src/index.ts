@@ -254,14 +254,28 @@ export interface SetupRequest {
 
 export const machinePackages = ["python3", "git", "npm"] as const;
 export const claudePackages = ["bubblewrap", "socat", "ripgrep"] as const;
-export type RunnerPackage = typeof machinePackages[number] | typeof claudePackages[number];
+/** Only for projects that need them. The person chooses each group in the setup of a runner, and nowhere else. */
+export const buildPackages = {
+  native: ["make", "g++"],
+  electron: ["xvfb", "xauth", "libgtk-3-0", "libnss3", "libgbm1", "libasound2"],
+} as const;
+export type BuildGroup = keyof typeof buildPackages;
+export type RunnerPackage = typeof machinePackages[number] | typeof claudePackages[number] | typeof buildPackages[BuildGroup][number];
 export interface RunnerRequirements {
   forClaude?: boolean;
   missing: RunnerPackage[];
   installer: "apt" | "no-sudo" | "manual";
 }
+/** What is missing for each group. Nothing else on the runner depends on it. */
+export interface RunnerBuilds {
+  missing: Record<BuildGroup, RunnerPackage[]>;
+  installer: RunnerRequirements["installer"];
+  /** Such as "Debian GNU/Linux 12 (bookworm)". Missing when the machine does not say. */
+  system?: string;
+}
 export interface RunnerProbe {
   requirements?: RunnerRequirements;
+  builds?: RunnerBuilds;
   codex: boolean;
   claude: boolean;
 }
@@ -891,7 +905,7 @@ export function parseCommand(value: unknown): Command {
       const { agent, action, input: data, packages } = input;
       if (agent === "system" && action === "install") {
         if (data !== undefined || !Array.isArray(packages) || !packages.length || new Set(packages).size !== packages.length ||
-          ![machinePackages, claudePackages].some((group: readonly string[]) => packages.every(pkg => group.includes(pkg)))) {
+          ![machinePackages, claudePackages, Object.values(buildPackages).flat()].some((group: readonly string[]) => packages.every(pkg => group.includes(pkg)))) {
           throw new InvalidCommandError("Invalid system packages");
         }
         return { type: "runner.setup", id: id("id"), session: id("session"), agent, action, packages };

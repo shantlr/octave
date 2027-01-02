@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixtureIds } from "@octave/core/scenarios";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
-import { emptyBrief, type OctaveBridge, type RunnerStorage } from "@octave/contracts";
+import { buildPackages, emptyBrief, type OctaveBridge, type RunnerPackage, type RunnerStorage } from "@octave/contracts";
 import type { Locator, Page } from "@playwright/test";
 import { openHandoff } from "../support/handoff.ts";
 import { expect, test, type Instance, type Lab } from "../support/lab.ts";
@@ -134,6 +134,116 @@ test("machine setup offers Git before agent setup and rechecks after the termina
   await dialog.screenshot({ path: "test-reports/screenshots/machine-install.png", scale: "css", animations: "disabled" });
   await expect(dialog.getByText("Signed in · Subscription verified")).toHaveCount(2);
   await expect(install).toHaveCount(0);
+});
+
+/** A runner with signed-in agents, in Settings. Each check finds the next of `builds`, and the last one stays. */
+async function openRunnerSetup(lab: Lab, profile: string, builds: NonNullable<SetupScript["builds"]>, system: SetupScript["steps"]["system"] = []) {
+  const instance = await lab.open(profile);
+  const { page } = instance;
+  const id = await page.evaluate(async () => {
+    const bridge = (globalThis as unknown as { octave: OctaveBridge }).octave;
+    await bridge.addRunner("Linux VPS", "linux-dev");
+    return (await bridge.getWorkspace()).runners![0]!.id;
+  });
+  const verified = { action: "check", result: { state: "verified" }, ms: 0 } as const;
+  await instance.controlAgent({ type: "runner-script", id, builds, steps: { codex: [verified, verified], claude: [verified, verified], system } });
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Runners" }).click();
+  await dialog.getByRole("button", { name: /Linux VPS/ }).click();
+  const optional = dialog.getByRole("region", { name: "Optional packages" });
+  await expect(optional).toBeVisible();
+  await expect(dialog.getByText("Signed in · Subscription verified")).toHaveCount(2);
+  return { page, dialog, optional, shot: async (name: string) => {
+    await optional.evaluate(element => element.scrollIntoView({ block: "end" }));
+    await shoot(dialog, `optional-packages-${name}`);
+  } };
+}
+/** Only Settings offers them. A project that needs them reports its checks as blocked. */
+const expectNoOffer = (page: Page) => expect(page.getByText(/optional packages|xvfb|libgtk|make g\+\+|Headless Electron/i)).toHaveCount(0);
+const debian = { installer: "apt", system: "Debian GNU/Linux 12 (bookworm)" } as const;
+const native: RunnerPackage[] = [...buildPackages.native];
+const electron: RunnerPackage[] = [...buildPackages.electron];
+
+test("optional packages are chosen, reviewed and installed each for itself, and a cancelled installation goes on with what is left", async ({ lab }) => {
+  const { page, dialog, optional, shot } = await openRunnerSetup(lab, "optional-packages", [
+    { ...debian, missing: { native, electron } },
+    { ...debian, missing: { native: [], electron } },
+    // Nobody can reach it right after the cancellation.
+    null,
+    { ...debian, missing: { native: [], electron: ["libnss3", "libgbm1"] } },
+    { ...debian, missing: { native: [], electron: [] } },
+  ], [
+    { action: "install", result: { state: "terminal" }, ms: 0 },
+    { action: "read", result: { state: "terminal", output: "Setting up make…\r\n" }, ms: 0 },
+    { action: "read", result: { state: "closed" }, ms: 1500 },
+    { action: "install", result: { state: "terminal" }, ms: 0 },
+    { action: "read", result: { state: "terminal", output: "Unpacking xvfb…\r\n" }, ms: 0 },
+    { action: "read", result: { state: "terminal" }, ms: 60_000 },
+    { action: "install", result: { state: "closed" }, ms: 0 },
+  ]);
+  const review = optional.getByRole("button", { name: "Review packages" });
+  const packages = optional.getByLabel("Packages");
+  const box = (name: string) => optional.getByRole("checkbox", { name });
+  const checkAgain = dialog.getByRole("button", { name: "Check again" }).first();
+  await expect(review).toBeDisabled();
+  await expect(dialog.getByText("Debian GNU/Linux 12 (bookworm)")).toBeVisible();
+  await box("Native builds").check();
+  await shot("choice");
+
+  // The keyboard goes through the review as well, and never past it.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(optional.getByText("Install on Linux VPS?")).toBeVisible();
+  await expect(packages).toHaveText("make g++");
+  await shot("review");
+  await optional.getByRole("button", { name: "Cancel" }).click();
+  await expect(box("Native builds")).toBeChecked();
+  await review.click();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(optional.locator(".xterm-rows")).toContainText("Setting up make");
+  await expect(checkAgain).toBeDisabled();
+  await shot("installing");
+  await expect(optional.getByText("Installed", { exact: true })).toHaveCount(1);
+  await expect(box("Native builds")).toHaveCount(0);
+  await expect(optional.getByRole("alert")).toHaveCount(0);
+  await shot("partial");
+
+  await box("Headless Electron").check();
+  await review.click();
+  await expect(packages).toHaveText("xvfb xauth libgtk-3-0 libnss3 libgbm1 libasound2");
+  await optional.getByRole("button", { name: "Install packages" }).click();
+  await expect(optional.locator(".xterm-rows")).toContainText("Unpacking xvfb");
+  await optional.getByRole("button", { name: "Cancel" }).click();
+  await expect(optional.getByRole("status")).toHaveText("Checking installed packages…");
+  await expect(dialog.getByRole("button", { name: /Linux VPS/ })).toContainText("Reconnecting");
+  await expect(optional.getByRole("alert")).toContainText("Still missing: libnss3 and libgbm1.", { timeout: 15_000 });
+  await expect(box("Headless Electron")).toBeChecked();
+  await shot("retry");
+
+  // The agents were not checked again meanwhile.
+  await expect(dialog.getByText("Signed in · Subscription verified")).toHaveCount(2);
+  await review.click();
+  await expect(packages).toHaveText("libnss3 libgbm1");
+  await optional.getByRole("button", { name: "Install packages" }).click();
+  await expect(optional.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(optional.getByRole("alert")).toHaveCount(0);
+  await expect(optional.getByRole("checkbox")).toHaveCount(0);
+  await shot("installed");
+});
+
+test("without sudo or apt the setup says what is missing and who can install it", async ({ lab }) => {
+  const { dialog, optional, shot } = await openRunnerSetup(lab, "optional-packages-closed", [
+    { installer: "no-sudo", system: debian.system, missing: { native, electron: [] } },
+    { installer: "manual", system: "Alpine Linux v3.22", missing: { native, electron } },
+  ]);
+  await expect(optional).toContainText("This account needs sudo to install packages.");
+  await expect(optional.getByRole("button")).toHaveCount(0);
+  await expect(optional.getByRole("checkbox")).toBeDisabled();
+  await shot("no-sudo");
+  await dialog.getByRole("button", { name: "Check again" }).first().click();
+  await expect(optional).toContainText("Automatic installation requires apt.");
+  await expect(dialog.getByText("Alpine Linux v3.22")).toBeVisible();
+  await shot("unsupported");
 });
 
 test("guided setup rechecks each provider after browser approval", async ({ lab }) => {
@@ -1275,6 +1385,8 @@ test("an implementation shows the tools of its project, names a missing one, and
   const line = () => page.getByLabel("Tools of the project");
   await expect(line()).toHaveText("The repository names no version · Node 18.20.4 of the machine");
   await shoot(page, "project-tools-none");
+  // It was resumed after a restart here.
+  await expectNoOffer(page);
   await change({ status: "started", tools: { tools: [pnpm], skipped: [{ name: "node", version: "99.0.0" }], machineNode: "18.20.4" } });
   await expect(line()).toHaveText("pnpm 11.25.0 from package.json · without Node 99.0.0 · Node 18.20.4 of the machine");
 
@@ -1298,18 +1410,21 @@ test("an implementation shows the tools of its project, names a missing one, and
 test("a launch on a runner offers the install command of the repository, and only takes it when asked", async ({ lab }) => {
   const { instance, page, ids } = await openProject(lab, "setup-offer", ["build-vps"]);
   writeFileSync(join(lab.root, "sample", "package.json"), JSON.stringify({ packageManager: "pnpm@11.25.0" }));
+  await instance.controlAgent({ type: "runner-script", id: ids[0]!, builds: [{ ...debian, missing: { native, electron } }], steps: { codex: [], claude: [] } });
   const handoff = await openReadyHandoff(instance);
   const offer = handoff.getByRole("checkbox", { name: "Run pnpm install before the agent starts" });
   await expect(handoff.getByRole("button", { name: "Approve & start" })).toBeEnabled();
   await expect(offer).toHaveCount(0);
   await choose(page, "Runner", "build-vps");
   await expect(offer).not.toBeChecked();
+  await expectNoOffer(page);
   await shoot(handoff, "setup-offer-handoff");
   await offer.check();
   const launches = await holdLaunches(instance);
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(launches.sent).toEqual([ids[0]]);
   expect(await instance.app.evaluate(() => (globalThis as unknown as { launches: { setupCommand: string | null }[] }).launches[0]!.setupCommand)).toBe("pnpm install");
+  await expectNoOffer(page);
 });
 
 test("Handoff offers the install command until the person writes one", async ({ lab }) => {

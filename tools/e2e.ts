@@ -42,7 +42,8 @@ try {
       root: own.root,
       database: join(own.root, "prepared.db"),
       reports: join(repositoryRoot, "test-reports", id),
-      headed: values.headed,
+      // A hidden window draws almost no frames on Linux. Its tests have a virtual display, which nobody sees.
+      headed: values.headed || process.platform === "linux",
     };
     const releaseTransforms = holdTransforms();
     hold(() => {

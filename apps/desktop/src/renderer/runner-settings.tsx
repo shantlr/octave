@@ -6,7 +6,7 @@ import { Button } from "./ui/button.tsx";
 import { Fold } from "./ui/fold.tsx";
 import { Form } from "./ui/form.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
-import { MachineSetupGuide, RunnerSetupGuide } from "./runner-setup.tsx";
+import { MachineSetupGuide, OptionalPackages, RunnerSetupGuide, type Installing } from "./runner-setup.tsx";
 import { RunnerStorageSetting } from "./runner-storage.tsx";
 import { Switch } from "./ui/switch.tsx";
 import "./runner-settings.css";
@@ -21,6 +21,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
   const [problem, report] = useState("");
   const [checks, update] = useState<Record<string, RunnerProbe | null | "checking">>({});
   const [unconfirmed, setUnconfirmed] = useState<{ id: string; forClaude: boolean | undefined }>();
+  const [installing, setInstalling] = useState<Installing>("");
   const pending = useRef("");
   const latest = useRef(new Map<string, number>());
   const [lost, setLost] = useState<Record<string, boolean>>({});
@@ -82,6 +83,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
         const result = checks[id];
         const connected = machine === local || (!!result && result !== "checking" && !lost[id]);
         const requirements = result && result !== "checking" ? result.requirements : undefined;
+        const builds = result && result !== "checking" ? result.builds : undefined;
         const state = !enabled ? "Disabled" : connected ? "Connected" : result === "checking" ? "" :
           result === null ? "Offline" : lost[id] ? "Reconnecting…" : "Not checked";
         return <Fragment key={id}>
@@ -98,6 +100,7 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
           <Fold id={details + id} open={open}><div className="machine-detail">
             <dl>
               <dt>Connection</dt><dd>{machine === local ? "Local" : "SSH · " + host}</dd>
+              {builds?.system && <><dt>System</dt><dd>{builds.system}</dd></>}
               <dt>Runner</dt><dd>{requirements?.forClaude ? "Claude setup required" : requirements ? "Setup required" : connected ? "Up to date" : state}</dd>
             </dl>
             {machine === local ? <p>Check local agents in Agents.</p> : <>
@@ -109,15 +112,17 @@ export function RunnerSettings({ machines, disabled }: { machines: RunnerMachine
                     else if (!enabled) void check(id);
                   }).catch(() => report("Could not update this runner."));
                 }} />
-                <Button className="outline" isWorking={result === "checking"} disabled={disabled || !enabled} onClick={() => check(id)}>Check again</Button>
+                <Button className="outline" isWorking={result === "checking"} disabled={disabled || !enabled || !!installing} onClick={() => check(id)}>Check again</Button>
               </div>
               {enabled && result === null && <p>Check the SSH host and connection.</p>}
               {enabled && !disabled && result && result !== "checking" && <>
                 {requirements && <MachineSetupGuide id={id} requirements={requirements}
+                  installing={installing} setInstalling={setInstalling}
                   unconfirmed={unconfirmed?.id === id && unconfirmed.forClaude === requirements.forClaude}
                   recheck={() => { setUnconfirmed({ id, forClaude: requirements.forClaude }); void check(id); }} />}
                 {(!requirements || requirements.forClaude || result.codex) && <RunnerSetupGuide id={id} agent="codex" onContact={onContact} />}
                 {(!requirements || (!requirements.forClaude && result.claude)) && <RunnerSetupGuide id={id} agent="claude" onContact={onContact} />}
+                {builds && <OptionalPackages id={id} name={name} found={builds} installing={installing} setInstalling={setInstalling} onContact={onContact} />}
                 {!requirements?.missing.includes("python3") && <RunnerStorageSetting id={id} name={name} saved={machine.storage} />}
               </>}
             </>}

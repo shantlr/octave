@@ -2052,7 +2052,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await openHandoff(octave.page);
   await button(octave, "Edit brief").click();
   await page.getByRole("textbox", { name: "Brief" }).fill("Show the currency next to each price. Keep the amount and its currency together.\n\n## Acceptance checks\n- Show a currency for each price.\n- Keep the original precision.\n- Use the selected currency.\n- Preserve the sort order.\n\n## Ruled out\n- Converting amounts.");
-  await page.keyboard.press("Meta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
   await expect(button(octave, "Approve & start")).toBeEnabled();
   await expect(page.getByRole("region", { name: "Destination" })).toContainText("shop");
   await expect(field(page, "Merge into")).toHaveText("main");
@@ -2076,7 +2076,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   expect(await footer.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await octave.screenshot("compact-narrow");
   await chooseModel(page, "Implementation model", "Haiku 5.5");
-  await page.keyboard.press("Meta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
   const claude = await agents.claude("Implement the approved brief “Agent diagnostics” (Ready 1).");
   await claude.message(1);
   expect(claude.folder).not.toBe(root);

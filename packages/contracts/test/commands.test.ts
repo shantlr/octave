@@ -5,7 +5,10 @@ test("runner installation accepts only named prerequisites and keeps terminal in
   const request = { type: "runner.setup", id: "host", session: "setup", agent: "system", action: "install" };
   const install = { ...request, packages: ["python3", "git", "npm"] };
   expect(parseCommand(install)).toEqual(install);
-  for (const invalid of [request, { ...install, packages: ["other"] }, { ...install, input: "yes" },
+  const builds = { ...request, packages: ["make", "g++", "xvfb"] };
+  expect(parseCommand(builds)).toEqual(builds);
+  // Nobody approves the optional packages together with the required ones.
+  for (const invalid of [request, { ...install, packages: ["git", "make"] }, { ...install, packages: ["other"] }, { ...install, input: "yes" },
     { ...install, agent: "codex" }, { ...request, action: "login" }]) {
     expect(() => parseCommand(invalid)).toThrow(InvalidCommandError);
   }

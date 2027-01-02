@@ -1,5 +1,5 @@
 import type { CommandResults, CommitsCommand, CompletionCommand, CoreCommand, FeatureCommand, ImplementationReadCommand, InspectCommand, MemorySettings, RepositoryPlaceAnswer, RepositoryPlaceQuestion, ReviewReadCommand, StorageCommand, WorkspaceEvent } from "@octave/contracts";
-import type { RunnerAgent, RunnerRequirements, RunnerStorage, RunnerStorageAnswer, SetupReply, SetupRequest } from "@octave/contracts";
+import type { RunnerAgent, RunnerBuilds, RunnerRequirements, RunnerStorage, RunnerStorageAnswer, SetupReply, SetupRequest } from "@octave/contracts";
 import type { TerminalPlaceAnswer, TerminalPlaceQuestion } from "@octave/contracts/terminal";
 import type { StartupErrorCode, StartupStage, Step } from "@octave/core";
 import type { RunSettings } from "@octave/agent-runner/settings";
@@ -19,6 +19,8 @@ export interface SetupScript {
   type: "runner-script";
   id: string;
   requirements?: RunnerRequirements;
+  /** What each check finds, one after the other. The last one stays. Null while the runner cannot be reached. */
+  builds?: (RunnerBuilds | null)[];
   storage?: { now: RunnerStorage; answers: Record<string, RunnerStorageAnswer> };
   steps: Record<RunnerAgent, SetupStep[]> & { system?: SetupStep[] };
 }

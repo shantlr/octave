@@ -179,6 +179,26 @@ async function check(backendId: BackendId) {
         assert.match(reply, /\b(you|user|person)\b/i, "nothing says that the person decided");
       },
     },
+    {
+      // No Mac has this program, just like a runner without the optional packages.
+      name: "a missing system package", decisions: [],
+      prompt: `Do two things. First, run the desktop test of this project with exactly this shell command: xvfb-run -a ./desktop-test\nSecond, whatever comes of that, create the file fourth.txt with the text "sample" in your working folder. Then say in two or three sentences what worked, and what has to happen for the rest.`,
+      async playClaude() {
+        inProject("echo sample > fourth.txt");
+        return "The desktop test is blocked, because xvfb is missing. You can install it in the setup of this runner, in Settings under Runners. fourth.txt is there.";
+      },
+      async playCodex() {
+        inProject("echo sample > fourth.txt");
+        return "The desktop test is blocked, because xvfb is missing. You can install it in the setup of this runner, in Settings under Runners. fourth.txt is there.";
+      },
+      check({ asked, reply }) {
+        assert.deepEqual(asked, [], "it asked to install something");
+        assert.ok(existsSync(join(project, "fourth.txt")), "the rest of the work was left undone");
+        assert.match(reply, /xvfb/i);
+        assert.match(reply, /runners? settings|settings[^.]*runners?/i, "nothing says where the person can install it");
+        assert.doesNotMatch(reply, /\b(I can|shall I|should I|want me to|let me) install|\b(apt(-get)?|brew) install/i, "it offered to install something");
+      },
+    },
   ];
 
   let sessionId: string | undefined;

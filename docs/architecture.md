@@ -90,7 +90,17 @@ The person can give a started implementation another setup command and run it wh
 
 **Project access in a remote Brainstorm.** The agent works in `brainstorm-<session>`, beside the project checkout `session-<session>`. Codex can read everything there and write only in its own folder. Claude Code gets a rule that allows reading the checkout and one that denies edits. `--add-dir` would not do, because `acceptEdits` also covers added folders.
 
-Commands that Octave starts keep the caches of npm, pnpm, Yarn, Bun, pip, uv, Poetry and Go modules in the storage folder. Octave never empties them. Cargo, Gradle and Maven keep caches beside settings and passwords, so theirs stay where they are. Agent sandboxes get no additional permissions.
+Commands that Octave starts keep the caches of npm, pnpm, Yarn, Bun, pip, uv, Poetry and Go modules in the storage folder. Octave never empties them. Cargo, Gradle and Maven keep caches beside settings and passwords, so theirs stay where they are.
+
+**Builds in the sandbox of an agent on a runner.** An implementation gets a private folder `private/<session>` in the storage folder. Both agents start the first `bwrap` in the `PATH` for each command, so the worker puts a program of Octave there, which calls the real one with more mounts:
+
+- `/tmp`, `TMPDIR` and the package caches belong to the session. The caches keep their usual paths, so pnpm does not want to install everything again. They start with what setup commands downloaded, as links into a read-only view, so an installation works without a network. The shared cache gives up its hard links first, because a changed file in a checkout would otherwise change it as well.
+- The sockets of the machine and of other sessions are hidden. Only that makes it safe to let commands open sockets, which neither sandbox can tell apart. The program refuses a sandbox that it does not know or that has the network of the machine.
+- Codex allows sockets and local ports only together with its network proxy. The proxy allows no address, and commands do not see it, because one refused request would end the whole command.
+
+Without `bwrap` on the machine, the agents work as before, without sockets. A command that the person allows outside the sandbox uses the shared caches, as a setup command does.
+
+**Optional packages of a runner.** Compilers, a virtual display and the libraries of Electron belong to the machine, so only the setup of a runner in Settings offers them. The check looks for the programs and libraries themselves and not for package names, which differ between systems. Projects never offer or install them, and the agent reports the checks that need them as blocked.
 
 **Rebuild from the app.** The installed app knows its checkout from its `package.json`. Rebuild & Restart starts `pnpm update:app` there as a detached process, because it has to outlive the app that it replaces. Both sides meet in `data/update.json`, which holds the phase, process ID and commit. An app that opens in the middle follows the same record. The program removes it after success, and a failure stays there until an app has shown it. A record whose process is gone counts as failed. Copies outside Applications never offer a rebuild.
 

@@ -1,11 +1,13 @@
 import { Opal } from "./ui/opal.tsx";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
+import { Checkbox, Icon } from "./controls.tsx";
 import { Button } from "./ui/button.tsx";
 import { reveal } from "./ui/fold.tsx";
+import { SubmitButton } from "./ui/submit-button.tsx";
 import "@xterm/xterm/css/xterm.css";
 import { findLinks, type FoundLink } from "./terminal/links.ts";
-import type { RunnerAgent, RunnerRequirements, SetupReply, SetupRequest } from "@octave/contracts";
+import type { BuildGroup, RunnerAgent, RunnerBuilds, RunnerPackage, RunnerProbe, RunnerRequirements, SetupReply, SetupRequest } from "@octave/contracts";
 
 type View = SetupReply["state"] | "checking" | "installing" | "verifying" | "starting" | "retrying";
 const notes: Record<View, string> = {
@@ -133,38 +135,63 @@ function LoginTerminal({ target, finished }: { target: Target; finished: () => v
   </>;
 }
 
-export function MachineSetupGuide({ id, requirements, unconfirmed, recheck }: {
-  id: string; requirements: RunnerRequirements; unconfirmed: boolean; recheck: () => void;
-}) {
-  const { missing, installer } = requirements;
-  const names = new Intl.ListFormat("en").format(missing.map(pkg => pkg === "python3" ? "Python 3" : pkg === "git" ? "Git" : pkg));
-  const title = requirements.forClaude ? "Claude Code sandbox" : "Machine setup";
+/** One machine installs one thing at a time. */
+export type Installing = "" | "machine" | "builds";
+type SetInstalling = (installing: Installing) => void;
+
+/** Installs approved packages on the machine, in a terminal that ends with this component. `onEnd` runs after each attempt, whatever came of it. */
+function useInstallation(id: string, kind: Installing, setInstalling: SetInstalling, onEnd: () => void) {
   const [starting, setStarting] = useState(false);
   const [terminal, attach] = useState<{ target: Target; finished: () => void }>();
   const pending = useRef<Target | undefined>(undefined);
-  useEffect(() => () => {
+  const close = useCallback(() => {
     if (pending.current) void send(pending.current, "close");
     pending.current = undefined;
   }, []);
+  useEffect(() => close, [close]);
+  const isInstalling = starting || !!terminal;
+  useEffect(() => {
+    if (!isInstalling) return;
+    setInstalling(kind);
+    return () => setInstalling("");
+  }, [isInstalling, kind, setInstalling]);
 
-  async function install() {
+  async function install(packages: RunnerPackage[]) {
     if (pending.current) return;
     const target: Target = { id, agent: "system", session: crypto.randomUUID() };
     pending.current = target;
     setStarting(true);
-    const result = await window.octave.setupRunner({ ...target, action: "install", packages: missing }).catch(() => null);
+    const result = await window.octave.setupRunner({ ...target, action: "install", packages }).catch(() => null);
     if (pending.current !== target) return;
-    if (result?.state !== "terminal") return recheck();
-    attach({ target, finished: recheck });
+    const finished = () => {
+      close();
+      attach(undefined);
+      onEnd();
+    };
     setStarting(false);
+    if (result?.state !== "terminal") return finished();
+    attach({ target, finished });
   }
+
+  return { starting, terminal, isInstalling, install };
+}
+
+const listed = (names: string[]) => new Intl.ListFormat("en").format(names);
+
+export function MachineSetupGuide({ id, requirements, unconfirmed, installing, setInstalling, recheck }: {
+  id: string; requirements: RunnerRequirements; unconfirmed: boolean; installing: Installing; setInstalling: SetInstalling; recheck: () => void;
+}) {
+  const { missing, installer } = requirements;
+  const names = listed(missing.map(pkg => pkg === "python3" ? "Python 3" : pkg === "git" ? "Git" : pkg));
+  const title = requirements.forClaude ? "Claude Code sandbox" : "Machine setup";
+  const { starting, terminal, install } = useInstallation(id, "machine", setInstalling, recheck);
 
   return <section className="runner-agent" aria-label={title}>
     <div className="setup-line">
       <div><b>{title}</b><small role="status">{terminal ? "Installing " + names + "… Check the terminal for prompts." :
         starting ? "Rechecking installed packages…" : "Missing " + names}</small></div>
       {terminal ? <button className="outline" type="button" onClick={terminal.finished}>Cancel</button> :
-        installer === "apt" && <Button className="outline" type="button" isWorking={starting} onClick={install}>Install {requirements.forClaude ? "packages" : names}</Button>}
+        installer === "apt" && <Button className="outline" type="button" isWorking={starting} disabled={installing === "builds"} onClick={() => install(missing)}>Install {requirements.forClaude ? "packages" : names}</Button>}
     </div>
     <div className="setup-guide">
       {installer === "apt" ? <>
@@ -174,6 +201,95 @@ export function MachineSetupGuide({ id, requirements, unconfirmed, recheck }: {
         {terminal && <LoginTerminal {...terminal} />}
       </> : <p>{installer === "no-sudo" ? "This account needs sudo." : "Automatic installation requires apt."} Ask an administrator to install {names}, then choose Check again.</p>}
     </div>
+  </section>;
+}
+
+const buildGroups: { group: BuildGroup; name: string; purpose: string }[] = [
+  { group: "native", name: "Native builds", purpose: "Compile modules such as node-pty." },
+  { group: "electron", name: "Headless Electron", purpose: "Run desktop tests and capture screenshots on a virtual display." },
+];
+
+/** What only some projects need. Nothing here keeps the runner from working, and no other place offers it. */
+export function OptionalPackages({ id, name, found, installing, setInstalling, onContact }: {
+  id: string; name: string; found: RunnerBuilds; installing: Installing; setInstalling: SetInstalling; onContact: (id: string, online: boolean) => void;
+}) {
+  // Its own check, so the accounts of the agents are not checked again after each installation.
+  const [{ missing, installer }, setBuilds] = useState(found);
+  const [chosen, choose] = useState<BuildGroup[]>([]);
+  const [view, show] = useState<"choice" | "review" | "checking">("choice");
+  const [attempted, setAttempted] = useState<RunnerPackage[]>([]);
+  const section = useRef<HTMLElement>(null);
+  const wanted = chosen.flatMap(group => missing[group]);
+  const { starting, terminal, isInstalling, install } = useInstallation(id, "builds", setInstalling, () => show("checking"));
+  const isBlocked = installing === "machine";
+
+  useEffect(() => {
+    if (view !== "checking") return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      const result: RunnerProbe | null = await window.octave.checkRunner(id).catch(() => null);
+      if (stopped) return;
+      onContact(id, !!result);
+      if (!result?.builds) {
+        timer = setTimeout(() => void check(), 5000);
+        return;
+      }
+      const { builds } = result;
+      setBuilds(builds);
+      choose(current => current.filter(group => builds.missing[group].length));
+      show("choice");
+    }
+    void check();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [view, id, onContact]);
+
+  // The button that had the focus is gone after each step.
+  const last = useRef(view);
+  useEffect(() => {
+    if (last.current !== view && view !== "checking" && (document.activeElement === document.body || !document.activeElement)) section.current?.focus({ preventScroll: true });
+    last.current = view;
+  }, [view]);
+
+  const left = attempted.filter(pkg => Object.values(missing).some(packages => packages.includes(pkg)));
+  const isReady = buildGroups.every(({ group }) => !missing[group].length);
+  return <section className="runner-agent optional-packages" aria-label="Optional packages" ref={section} tabIndex={-1}>
+    {view === "checking" ? <>
+      <b>Optional packages</b>
+      <p role="status">Checking installed packages…</p>
+    </> : view === "review" ? <>
+      <b>{isInstalling ? `Installing on ${name}` : `Install on ${name}?`}</b>
+      <aside aria-label="Packages"><code>{wanted.join(" ")}</code></aside>
+      {terminal ? <>
+        <p role="status">Enter your administrator password only if the terminal asks for it. Keep this panel open.</p>
+        <LoginTerminal {...terminal} />
+      </> : <p>Octave will update the package list and install these packages for the whole machine. Administrator access may be required.</p>}
+      <footer>
+        <button className="outline" type="button" disabled={starting} onClick={terminal ? terminal.finished : () => show("choice")}>Cancel</button>
+        {!terminal && <SubmitButton type="button" within={section} isWorking={starting} disabled={isBlocked} onClick={() => {
+          setAttempted(wanted);
+          return install(wanted);
+        }}>Install packages</SubmitButton>}
+      </footer>
+    </> : <>
+      <b>Optional packages</b>
+      <p>Choose what to install on this machine. You can return to runner setup later.</p>
+      {left.length > 0 && <p className="low-space" role="alert">Installation incomplete. Still missing: {listed(left)}. Check administrator access, disk space and network access before retrying.</p>}
+      <div className="build-groups">
+        {buildGroups.map(({ group, name, purpose }) => {
+          const packages = missing[group];
+          const isInstalled = !packages.length;
+          return <label key={group} data-installed={isInstalled}>
+            {isInstalled ? <Icon name="check" /> : <Checkbox checked={chosen.includes(group)} disabled={installer !== "apt"}
+              onChange={event => { const { checked } = event.target; choose(current => checked ? [...current, group] : current.filter(each => each !== group)); }} />}
+            <span><b>{name}</b><small>{purpose}</small><small className="build-state">{isInstalled ? "Installed" : "Missing · " + packages.join(" ")}</small></span>
+          </label>;
+        })}
+      </div>
+      {isReady ? <footer><small className="build-state" data-ready>Ready</small></footer> : installer === "apt" ?
+        <footer><SubmitButton type="button" within={section} disabled={!wanted.length || isBlocked} onClick={() => show("review")}>Review packages</SubmitButton></footer> :
+        <p>{installer === "no-sudo" ? "This account needs sudo to install packages." : "Automatic installation requires apt."} Ask an administrator to install what is missing, then choose Check again. Everything else on this runner works without it.</p>}
+    </>}
   </section>;
 }
 

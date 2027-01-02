@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { checkPlan } from "../../../tools/check.ts";
-import { acquireElectronSlot, acquireTestLock, electronCapacity, electronWorkers, tryTestLock } from "../../../tools/test-lock.ts";
+import { acquireElectronSlot, acquireTestLock, electronCapacity, electronWorkers, queueFolder, tryTestLock } from "../../../tools/test-lock.ts";
 import { runKind } from "../../../tools/unit-tests.ts";
 
 test("full and integration runs need process inspection and exclusive access", () => {
@@ -32,6 +32,20 @@ test("Electron capacity respects both CPU and memory with room for at least one 
   expect(electronCapacity(18, 128 * gib)).toBe(6);
   expect(electronCapacity(18, 8 * gib)).toBe(2);
   expect(electronCapacity(2, 2 * gib)).toBe(1);
+});
+
+test("a run that cannot write to the usual queue has one of its own", () => {
+  const folder = mkdtempSync(join(tmpdir(), "octave-runs-"));
+  try {
+    expect(queueFolder(join(folder, "usual"), "/own", "linux")).toBe(join(folder, "usual"));
+    chmodSync(folder, 0o500);
+    expect(queueFolder(join(folder, "closed", "deep"), "/own", "linux")).toBe("/own");
+    // On a Mac a second queue would start more windows at once than the computer can take.
+    expect(queueFolder(join(folder, "closed", "deep"), "/own", "darwin")).toBe(join(folder, "closed", "deep"));
+  } finally {
+    chmodSync(folder, 0o700);
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("Electron scenarios share slots across runs even with a full suite queued", async () => {

@@ -55,11 +55,20 @@ export function runnerRules(backendId: BackendId, kind: "implementation" | "brai
     !isWriting && "You only read the project here. An implementation changes it, so request an edit of it only when the person wants that now.",
     askRules(exits[backendId]),
     unclear,
+    isWriting && builds,
     // The sandbox of Claude Code writes this below the output, and calls it an allowlist elsewhere.
     hasShell && !isCodex && `When the output of a command says "user denied" about an address, the person was asked about it and denied it, also where the output blames an allowlist. Say that the person denied it.`,
     hasShell && "Any other failure that comes from the sandbox is nobody's decision.",
   ].filter(Boolean).join("\n");
 }
+
+/** The sandbox looks the same to an agent whether the machine lacks something or the sandbox keeps it away. */
+const builds = [
+  "Commands have a /tmp, a TMPDIR and package caches of their own, which last for this session, and can open sockets and local ports. The file tools see another /tmp, so give them files from the workspace or TMPDIR. Do not change the paths of the caches.",
+  "Run desktop tests with xvfb-run -a. Electron starts here without a sandbox of its own, and another Chromium needs --no-sandbox for that.",
+  "A compiler, a virtual display and the libraries for Electron are optional system packages. The person installs them only in the setup of this runner, in Settings under Runners. Never install or offer to install system packages. When one is missing, report the checks that need it as blocked, name what is missing and that place, and go on with everything else.",
+  "When a build or a desktop test fails, say which it is: a program for another processor (Exec format error, Illegal instruction), a missing library (ldd shows it), no display, no network, the sandbox, or the test itself. Check before you name one.",
+].join("\n");
 
 const openedFor = (hosts: string[]) => `The person allowed network access to ${JSON.stringify(hosts)}, after the command that needed it had ended. Commands can reach it now.`;
 

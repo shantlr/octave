@@ -8,6 +8,7 @@ import selectors
 import shutil
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import codecs
@@ -99,10 +100,11 @@ def journal(key, text):
 def run_environment(session, source=None):
     """For the setup command and the agent of a session. Both find the tools of its project before those of the machine."""
     env = cache_environment(root / ("session-" + session), os.environ if source is None else source)
-    tools = tool_paths(session)
-    if tools:
-        env["PATH"] = ":".join([*tools, env.get("PATH", "/usr/local/bin:/usr/bin:/bin")])
-    return env
+    return first_in_path(env, tool_paths(session))
+
+
+def first_in_path(env, folders):
+    return dict(env, PATH=":".join([*folders, env.get("PATH", "/usr/local/bin:/usr/bin:/bin")])) if folders else env
 
 
 def cache_environment(folder, source):
@@ -114,6 +116,8 @@ def cache_environment(folder, source):
         "npm_config_cache": "npm", "npm_config_store_dir": "pnpm", "pnpm_config_store_dir": "pnpm",
         "YARN_GLOBAL_FOLDER": "yarn-berry", "BUN_INSTALL_CACHE_DIR": "bun", "PIP_CACHE_DIR": "pip",
         "UV_CACHE_DIR": "uv", "POETRY_CACHE_DIR": "poetry", "GOMODCACHE": "go",
+        # What a package compiles against, and what Electron downloads after its package.
+        "npm_config_devdir": "node-gyp", "electron_config_cache": "electron",
     }
     # Later versions of Yarn use this for a cache that belongs to the repository.
     if not (Path(folder) / ".yarnrc.yml").exists():
@@ -121,6 +125,136 @@ def cache_environment(folder, source):
     names = {name.lower() for name in places}
     env = {name: value for name, value in source.items() if name.lower() not in names}
     return dict(env, **{name: str(cache / place) for name, place in places.items()})
+
+
+def private_place(session):
+    """What only the sandbox of this session writes, besides its checkout. Short, because the path of a socket has at most 107 characters."""
+    return root / "private" / hashlib.sha256(session.encode()).hexdigest()[:12]
+
+
+# Claude Code and Codex both start the first bwrap in PATH for each command, and this takes its place. It gives the command its own
+# /tmp and package caches, and hides the sockets of the machine and of other sessions. Only that makes it safe to allow sockets at
+# all, because neither sandbox can tell one from another. So whatever it does not understand does not start.
+sandbox_program = r"""
+import json, os, stat, sys
+real, own, private, cache, checkout, kept = json.loads(PLACES)
+args = sys.argv[1:]
+end = args.index("--") if "--" in args else len(args)
+command = args[end + 1:]
+# Both agents look first whether it works. These commands do nothing, and see nothing that matters.
+if args in (["--version"], ["--help"]) or command in ([os.path.abspath(__file__), "--version"], ["/usr/bin/true"], ["/bin/true"]):
+    os.execv(real, ["bwrap", *args])
+start = next((at + 3 for at in range(end - 2) if args[at] in ("--ro-bind", "--bind") and args[at + 1:at + 3] == ["/", "/"]), None)
+if start is None or "--unshare-net" not in args[:end]:
+    sys.exit("Octave does not know this sandbox, so it did not start the command.")
+inside = lambda path, folder: path == folder or path.startswith(folder + "/")
+hidden = ["/run", "/tmp", private]
+mounts = ["--tmpfs", "/run", "--ro-bind-try", "/run/current-system", "/run/current-system", "--bind", own + "/tmp", "/tmp"]
+for folder in kept:
+    if any(inside(folder, place) for place in hidden[:2]):
+        mounts += ["--ro-bind", folder, folder]
+mounts += ["--tmpfs", private, "--ro-bind", own, own, "--ro-bind", cache, own + "/shared", "--bind", own + "/cache", cache]
+# The others, such as in a home folder. Abstract ones belong to the network of the machine, which the command does not have.
+with open("/proc/net/unix", errors="surrogateescape") as sockets:
+    paths = {line.rstrip("\n").split(None, 7)[7] for line in sockets if "/" in line and len(line.split(None, 7)) == 8}
+for path in sorted({os.path.realpath(path) for path in paths if path.startswith("/")}):
+    try:
+        if not stat.S_ISSOCK(os.lstat(path).st_mode) or any(inside(path, folder) for folder in [*hidden, checkout]):
+            continue
+    except OSError:
+        continue
+    mounts += ["--ro-bind", "/dev/null", path]
+# These name sockets that are hidden now. Chromium cannot make its own sandbox inside of another one.
+for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK"):
+    mounts += ["--unsetenv", name]
+mounts += ["--setenv", "ELECTRON_DISABLE_SANDBOX", "1"]
+# The proxy of Codex ends a whole command when one program in it asks for any address, also for its own port. It allows none, so
+# programs get along without it as they always did, and find no network. Codex itself needs these names until the command starts.
+if os.environ.get("CODEX_NETWORK_PROXY_ACTIVE") and "--" in command:
+    at = end + 1 + command.index("--") + 1
+    names = [name for name in os.environ if "proxy" in name.lower() and not name.startswith("CODEX_")]
+    args[at:at] = ["/usr/bin/env", *(part for name in names for part in ("-u", name))]
+# What the sandbox itself mounts comes after these, and counts.
+os.execv(real, ["bwrap", *args[:start], *mounts, *args[start:]])
+"""
+
+
+def prepare_private(session):
+    """Before an agent starts in an implementation. What its commands left in there stays from one message to the next."""
+    place = private_place(session)
+    real = shutil.which("bwrap")
+    if not real:
+        # Codex then brings its own. It works as before, without sockets.
+        (place / "bin/bwrap").unlink(missing_ok=True)
+        return
+    cache = root / "cache"
+    with open(root / "private-lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for name in ("run", "tmp", "bin", "shared"):
+            (place / name).mkdir(parents=True, exist_ok=True)
+        cache.mkdir(exist_ok=True)
+        separate(cache)
+        if not (place / "cache").exists():
+            delete_tree(place / "cache.new")
+            fill_cache(cache, place / "cache.new", place / "shared")
+            (place / "cache.new").rename(place / "cache")
+        places = [str(path) for path in (real, place, place.parent, cache, root / ("session-" + session))] + [[str(path) for path in {root, home, programs, Path.home()}]]
+        write_file(place / "bin/bwrap", ("#!" + sys.executable + " -I\n" + sandbox_program.replace("PLACES", repr(json.dumps(places)))).encode())
+        (place / "bin/bwrap").chmod(0o500)
+
+
+def is_private(session):
+    return (private_place(session) / "bin/bwrap").exists()
+
+
+def separate(cache):
+    """
+    Package managers link files of the cache into a checkout. An agent writes there, and would change the cache and every other
+    checkout with it. So the cache gets a file of its own for each of them.
+    """
+    copy = root / "cache-copy"
+    for folder, _, names in os.walk(cache):
+        for name in names:
+            path = Path(folder) / name
+            try:
+                status = path.lstat()
+                if stat.S_ISREG(status.st_mode) and status.st_nlink > 1:
+                    shutil.copy2(path, copy)
+                    os.replace(copy, path)
+            except FileNotFoundError:
+                # A setup command of another session removed it meanwhile.
+                continue
+
+
+def fill_cache(cache, target, view):
+    """
+    What setup commands downloaded, so that the agent can install it again without a network. Large files that never change are only
+    links to where its sandbox shows the shared cache. Others start empty, because their package managers write into what is there.
+    """
+    target.mkdir()
+    fixed = re.compile(r"pnpm/[^/]+/files/|npm/_cacache/content-v2/|electron/|node-gyp/")
+    for start in ("pnpm", "npm/_cacache", "electron", "node-gyp"):
+        # A record names files, so it comes before them. Files that come later are then only unknown.
+        for path in (cache / start).glob("*/*.db"):
+            copy = target / path.relative_to(cache)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            source, result = sqlite3.connect(path), sqlite3.connect(copy)
+            source.backup(result)
+            source.close()
+            result.close()
+        for folder, _, names in os.walk(cache / start):
+            place = target / Path(folder).relative_to(cache)
+            place.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                path = Path(folder) / name
+                relative = str(path.relative_to(cache))
+                if fixed.match(relative):
+                    (place / name).symlink_to(view / relative)
+                elif not re.search(r"\.db(-wal|-shm|-journal)?$", name):
+                    try:
+                        shutil.copy2(path, place / name, follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
 
 
 def start_child(key, args, **options):
@@ -376,6 +510,7 @@ def finish_removal(session):
             if found and (kind == "dropped" or found == head):
                 git(bare, "update-ref", "-d", ref, found)
     delete_tree(aside_of(session))
+    delete_tree(private_place(session))
     with db:
         db.execute("DELETE FROM removals WHERE session=?", (session,))
 
@@ -1993,7 +2128,11 @@ def login_environment():
 
 
 def agent_environment(session, record):
-    return run_environment(session, login_environment() if record.get("login") else None)
+    env = run_environment(session, login_environment() if record.get("login") else None)
+    if not record.get("private"):
+        return env
+    place = private_place(session)
+    return dict(first_in_path(env, [str(place / "bin")]), TMPDIR=str(place / "run"), CLAUDE_CODE_TMPDIR=str(place / "run"))
 
 
 def agent_programs(forget=False):
@@ -2305,6 +2444,14 @@ def prepare_agent(data):
         return {"problem": error.problem, "detail": error.detail}
     if wanted:
         return {"wanted": wanted}
+    if db.execute("SELECT 1 FROM implementations WHERE session=?", (session,)).fetchone():
+        import errno
+        try:
+            prepare_private(session)
+        except OSError as error:
+            if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+                raise
+            return {"problem": "full", "detail": str(root) + " has " + str(free_space(root) // 1000000) + " MB free"}
     # The text for the agent names folders of this machine.
     return {"project": str(root / ("session-" + session)), "workspace": str(root / ("brainstorm-" + session))}
 
@@ -2334,7 +2481,8 @@ def start_agent(data):
                 if not paths:
                     raise ValueError("The programs changed. Prepare again.")
             has_tools = bool(writing and tool_paths(session))
-            details = dict(data["runtime"], paths={part: str(path) for part, path in paths.items()}, login=has_tools and data["run"]["selection"]["backendId"] == "codex")
+            details = dict(data["runtime"], paths={part: str(path) for part, path in paths.items()}, login=has_tools and data["run"]["selection"]["backendId"] == "codex",
+                           private=bool(writing and is_private(session)))
             record = json.dumps(details)
             if not state:
                 if writing and not inactive(session):
@@ -2357,7 +2505,7 @@ def start_agent(data):
         journal_file = agent_journal(key)
         journal_file.parent.mkdir(parents=True, exist_ok=True)
         note_use(key, paths)
-        launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"]), **({"hasTools": True} if has_tools else {})}}
+        launch = {"run": run, "place": {"kind": kind, "folder": str(folder), "project": str(project), "adapters": str(paths["adapters"]), **({"hasTools": True} if has_tools else {}), **({"isPrivate": True} if details["private"] else {})}}
         if "agents" in data:
             launch["agents"] = data["agents"]
         try:

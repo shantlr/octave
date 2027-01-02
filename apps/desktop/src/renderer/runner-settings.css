@@ -41,6 +41,20 @@
 .runner-settings .machine-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .runner-settings form label { display: grid; gap: 6px; margin: 12px 0; font-weight: 550; }
 .runner-settings form input { min-width: 0; height: auto; font: inherit; font-weight: 400; padding: 9px; border: 1px solid var(--line); border-radius: 8px; }
+.runner-settings .optional-packages:focus { outline: none; }
+.runner-settings .optional-packages p { margin: 3px 0 0; }
+.runner-settings .optional-packages .low-space { margin-top: 10px; color: #9a4a1c; }
+.runner-settings .build-groups { margin-top: 12px; padding: 0 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.runner-settings .build-groups label { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; }
+.runner-settings .build-groups label + label { border-top: 1px solid var(--line); }
+.runner-settings .build-groups label > span:not(.round-checkbox) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.runner-settings .build-groups .round-checkbox { margin-top: 1px; }
+.runner-settings .build-groups label > svg { flex: none; width: 16px; height: 16px; margin-top: 1px; color: #246951; }
+.runner-settings :is([data-installed=true] .build-state, .build-state[data-ready]) { color: #246951; }
+.runner-settings .optional-packages aside { margin: 12px 0; padding: 14px; background: #f6f7fc; border: 0; border-radius: 12px; }
+.runner-settings .optional-packages code { overflow-wrap: anywhere; }
+.runner-settings .build-groups + p { margin-top: 10px; }
+.runner-settings .optional-packages footer { display: flex; padding: 0; border: 0; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .runner-settings .runner-storage { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; scroll-margin-bottom: 20px; }
 .runner-settings .runner-storage form { border: 0; border-radius: 0; margin: 0; padding: 0; overflow: visible; }
 .runner-settings .low-space { margin-top: 10px; padding: 9px 12px; border-radius: 9px; background: #fff3e5; color: #9a4a1c; }

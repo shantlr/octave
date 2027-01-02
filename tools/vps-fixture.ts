@@ -2,6 +2,7 @@ import { release, temporaryFolder, type Cleanup } from "../tests/support/lifetim
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildPackages } from "@octave/contracts";
 
 export interface Fixture {
   cleanup: Cleanup[];
@@ -17,8 +18,9 @@ function docker(...args: string[]) {
 }
 
 /** `arch` is the one of this Mac by default. Docker emulates the other one, which takes several times as long. */
-export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: boolean | "sandbox" | "bootstrap" | "storage" | "old-node" = false, arch?: "x64" | "arm64") {
+export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: boolean | "sandbox" | "bootstrap" | "storage" | "old-node" | "builds" = false, arch?: "x64" | "arm64") {
   const platform = arch ? ["--platform", arch === "x64" ? "linux/amd64" : "linux/arm64"] : [];
+  const builds = mode === "builds";
   const auth = mode === true || mode === "sandbox";
   const bootstrap = mode === "bootstrap";
   const storage = mode === "storage";
@@ -37,9 +39,9 @@ export async function withVps(use: (fixture: Fixture) => Promise<void>, mode: bo
     execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
     // Bound the credential lifetime even if the terminal is forcibly closed.
     const lifetime = "timeout -k 5s 30m ";
-    execFileSync("docker", ["build", "-q", "--label", label, ...platform, "-t", tag, "-"], { input: `FROM ${auth || bootstrap || storage || mode === "old-node" ? "node:22-bookworm-slim" : "debian:bookworm-slim"}
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-server ${bootstrap ? "sudo" : "python3 git"} ca-certificates ${auth ? "bubblewrap socat ripgrep" : ""} && mkdir -p /run/sshd && useradd -u 11001 -m -s /bin/bash runner && passwd -d runner && rm /etc/ssh/ssh_host_*
-${bootstrap ? "RUN echo 'runner ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get install --no-install-recommends --no-remove -y python3 git, /usr/bin/apt-get install --no-install-recommends --no-remove -y bubblewrap socat ripgrep' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner" : ""}
+    execFileSync("docker", ["build", "-q", "--label", label, ...platform, "-t", tag, "-"], { input: `FROM ${auth || builds || bootstrap || storage || mode === "old-node" ? "node:22-bookworm-slim" : "debian:bookworm-slim"}
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server ${bootstrap ? "sudo" : "python3 git"} ca-certificates ${auth || builds ? "bubblewrap socat ripgrep" : ""} ${builds ? Object.values(buildPackages).flat().join(" ") : ""} && mkdir -p /run/sshd && useradd -u 11001 -m -s /bin/bash runner && passwd -d runner && rm /etc/ssh/ssh_host_*
+${bootstrap ? `RUN echo 'runner ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/dpkg --configure -a, /usr/bin/apt-get install --no-install-recommends --no-remove -y -o DPkg\\:\\:Lock\\:\\:Timeout\\=300 *' > /etc/sudoers.d/runner && chmod 440 /etc/sudoers.d/runner && visudo -c` : ""}
 CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o StreamLocalBindMask=0111"]
 ` });
     built = true;
@@ -49,9 +51,9 @@ CMD ["sh","-c","ssh-keygen -A && exec ${lifetime}/usr/sbin/sshd -D -e -o Passwor
     if (storage) docker("volume", "create", "--label", label, tag);
     const disks = storage ? ["-v", tag + ":/data", "--tmpfs", "/noexec:noexec,uid=11001,mode=0700", "--tmpfs", "/full:size=64k,uid=11001,mode=0700", "--tmpfs", "/small:size=48m,exec,uid=11001,mode=0700"] : [];
     // What Octave installs for its agents is large, so later checks take it from the first one.
-    const runtime = auth ? [] : ["-v", "octave-test-runtime:/runtime"];
+    const runtime = auth || builds ? [] : ["-v", "octave-test-runtime:/runtime"];
     // Docker keeps the sandbox of an agent from starting. Only for a container in which no account is signed in.
-    const nested = mode === "sandbox" ? ["seccomp", "apparmor", "systempaths"].flatMap((name) => ["--security-opt", `${name}=unconfined`]) : [];
+    const nested = mode === "sandbox" || builds ? ["seccomp", "apparmor", "systempaths"].flatMap((name) => ["--security-opt", `${name}=unconfined`]) : [];
     container = docker("run", "-d", "--label", label, ...platform, ...nested, ...privacy, ...disks, ...runtime, "-p", "127.0.0.1::22", tag);
     docker("exec", container, "install", "-d", "-o", "runner", "-m", "700", "/home/runner/.ssh");
     execFileSync("docker", ["exec", "-i", "-u", "runner", container, "sh", "-c",

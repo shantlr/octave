@@ -40,6 +40,17 @@ test("Codex keeps its sandbox, and only the person lets a command out of it", ()
   for (const line of ['{"id":1,"result":{}}', '{"id":2,"method":"turn/start","params":{"approvalPolicy":"on-request"}}']) expect(unattendedRequest(line)).toBe(line);
 });
 
+test("sockets are allowed only where the worker hides those of the machine", () => {
+  const settings = (more: object) => {
+    const config = JSON.parse(unattended(providers.codex, { ...place, ...more, kind: "implementation" }).env["CODEX_CONFIG"]!) as Record<string, unknown>;
+    const { sessionMeta } = unattended(providers["claude-code"], { ...place, ...more, kind: "implementation" });
+    return [config["sandbox_workspace_write"], config["features"], (sessionMeta as { claudeCode: { options: { sandbox: { network?: object } } } }).claudeCode.options.sandbox.network];
+  };
+  expect(settings({})).toEqual([undefined, undefined, undefined]);
+  // `network_access` without the proxy would open the network.
+  expect(settings({ isPrivate: true })).toEqual([{ network_access: true, exclude_slash_tmp: true }, { network_proxy: { enabled: true, dangerously_allow_all_unix_sockets: true } }, { allowAllUnixSockets: true }]);
+});
+
 test("nothing on the runner can turn a subscription into a bill", () => {
   expect(runnerEnvironment({ PATH: "/bin", OPENAI_API_KEY: "a", CODEX_API_KEY: "a", OPENAI_BASE_URL: "a", ANTHROPIC_API_KEY: "a", ANTHROPIC_AUTH_TOKEN: "a", ANTHROPIC_BASE_URL: "a", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1" })).toEqual({ PATH: "/bin" });
 });

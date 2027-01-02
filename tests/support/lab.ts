@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { isLeft } from "../../packages/agent-runner/src/keeper.ts";
 import { lifetime, release, stopChild, type Cleanup } from "./lifetime.ts";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { copyFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import { prepareProfile } from "../../apps/desktop/src/main/profile.ts";
 import { launchEnvironment, newId } from "../../tools/launch.ts";
 import { keepEvidence } from "../../tools/run-folders.ts";
 import { holdBuild } from "../../tools/test-build.ts";
-import { expectGone, isAlive, listeners, processTree, stillListening } from "./processes.ts";
+import { expectGone, isAlive, listeners, openFiles, processTree, startOf, stillListening } from "./processes.ts";
 import { readDiagnostics, writeReport, type ReportedInstance } from "./report.ts";
 import { testRun, testRunVariable } from "./test-run.ts";
 
@@ -155,12 +155,11 @@ export class Instance {
     this.#uncertain = true;
     const suffix = role === "execute" ? ".worker" : ".lease";
     // Require the specific journal's open SQLite lease, not a matching command line.
-    const identity = () => execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8", timeout: 3000 }).trim();
-    const started = identity();
-    const files = execFileSync("/usr/sbin/lsof", ["-nP", "-p", String(pid), "-Fn"], { encoding: "utf8", timeout: 3000 }).split("\n");
+    const started = startOf(pid);
+    const files = openFiles(pid);
     const owns = readdirSync(directory).filter((name) => name.endsWith(".db")).some((name) => {
       const file = join(directory, name);
-      if (!files.includes("n" + file + suffix)) return false;
+      if (!files.includes(file + suffix)) return false;
       const db = new DatabaseSync(file, { readOnly: true });
       try {
         return db.prepare("SELECT supervisor, runner FROM state").get()?.[role === "execute" ? "runner" : "supervisor"] === pid;
@@ -168,7 +167,7 @@ export class Instance {
         db.close();
       }
     });
-    if (!owns || !started || identity() !== started) throw Error(`Cannot confirm runner identity in ${directory}`);
+    if (!owns || !started || startOf(pid) !== started) throw Error(`Cannot confirm runner identity in ${directory}`);
     process.kill(pid, "SIGKILL");
     this.#uncertain = false;
   }
