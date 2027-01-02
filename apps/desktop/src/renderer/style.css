@@ -887,6 +887,16 @@ button.download:hover { color: var(--accent); background: var(--selected); }
 .closed-row .title { flex: 1; overflow: hidden; text-overflow: ellipsis; text-decoration: line-through #b9bccd; }
 .closed-row button { color: var(--accent); padding: 4px 8px; }
 .closed-row button:hover { background: #dedff5; }
+/* Undo stays in reach. Where a line has no room for it, the state goes below the title, as in a nested brief. */
+@container (width < 330px) {
+  :is(.closed-row:has(> [role="alert"]), [data-deep] > .closed-row) {
+    > :is(.title, button) { translate: 0 -6.5px; }
+    > button { padding-block: 1px; line-height: 18px; }
+    > span[role] { position: absolute; bottom: 2px; font-size: 10px; line-height: 12px; }
+  }
+  .sessions [data-deep] > .closed-row > [role="status"] { margin-left: 20px; }
+  .sessions .closed-row > [role="alert"] { margin-left: min(20px, 100cqw - var(--indent, 34px) - 88px); }
+}
 .projects:has(~ .close-notice) { padding-bottom: 116px; scroll-padding-bottom: 116px; }
 .selection-actions + .close-notice { bottom: 56px; }
 .close-notice {

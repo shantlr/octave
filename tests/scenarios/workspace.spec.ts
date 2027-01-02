@@ -2197,6 +2197,256 @@ test("a closed session keeps its icon and its branch until it disappears", async
   await octave.quit();
 });
 
+/** Follows every line of a group to both ends. Returns the ends that meet neither a marker nor the row of the discussion. */
+const looseEnds = (group: Locator) => group.evaluate((node: any) => {
+  const { getComputedStyle } = node.ownerDocument.defaultView;
+  const head = node.previousElementSibling.getBoundingClientRect();
+  const strokes: { x: number; top: number; bottom: number; branch?: number }[] = [];
+  const markers: { left: number; middle: number; top: number; bottom: number }[] = [];
+  for (const item of node.querySelectorAll("li")) {
+    const row = item.querySelector(":scope > :is(.discussion, .draft-brief, .closed-row)");
+    const box = row.getBoundingClientRect(), icon = row.querySelector(":scope > svg")?.getBoundingClientRect();
+    if (icon) markers.push({ left: icon.left, middle: icon.left + icon.width / 2, top: icon.top, bottom: icon.bottom });
+    for (const line of item.querySelectorAll(":scope > :is(.tree-line, .session-rail)")) {
+      const { left, width, top, bottom } = line.getBoundingClientRect();
+      strokes.push({ x: left + width / 2, top, bottom });
+    }
+    const curve = getComputedStyle(row, "::before");
+    if (curve.display === "none" || curve.content === "none") continue;
+    const left = box.left + parseFloat(curve.left), top = box.top + parseFloat(curve.top), border = parseFloat(curve.borderLeftWidth);
+    const branch = parseFloat(curve.borderBottomWidth) ? left + parseFloat(curve.width) : undefined;
+    strokes.push({ x: left + (border || parseFloat(curve.width)) / 2, top, bottom: top + parseFloat(curve.height), ...(branch !== undefined && { branch }) });
+  }
+  const loose: string[] = [];
+  const near = (one: number, other: number, by = 1) => Math.abs(one - other) <= by;
+  const joins = (x: number, y: number, own: object) => strokes.some(line => line !== own && near(line.x, x) && line.top - 1 <= y && line.bottom + 1 >= y);
+  for (const line of strokes) {
+    const name = `${line.x - head.left}, ${line.top - head.bottom} to ${line.bottom - head.bottom}`;
+    // A marker is drawn with a little room around it.
+    const above = near(line.top, head.bottom) || joins(line.x, line.top, line) || markers.some(({ middle, bottom }) => near(middle, line.x) && near(bottom, line.top, 4));
+    const below = line.branch !== undefined
+      ? markers.some(({ left, top, bottom }) => near(left, line.branch!, 4) && top < line.bottom && bottom > line.bottom)
+      : joins(line.x, line.bottom, line) || markers.some(({ middle, top }) => near(middle, line.x) && near(top, line.bottom, 4));
+    if (!above) loose.push(`top of ${name}`);
+    if (!below) loose.push(`bottom of ${name}`);
+  }
+  return { loose, markers: markers.length, branches: strokes.filter(({ branch }) => branch !== undefined).length };
+});
+
+test("closing several sessions in a row keeps their tree together", async ({ lab }) => {
+  const parent = "Report options";
+  const chain = ["Create and reuse report templates", "Set up, run and follow up on reports", "Ideas from earlier and current reports", "Fix report recovery, limits and scheduling", "Keep long report template conversations"] as const;
+  const sibling = "Resolve conflicts with main";
+  const { octave, page, row, openTitles } = await openFamilies(lab, [
+    { title: "Spelling", children: [] },
+    { title: "Keyboard shortcuts", children: [] },
+    { title: parent, children: [...chain.map((title, index) => ({ title, briefId: `step-${index}`, merged: true })), { title: sibling, running: true }] },
+  ]);
+  const setWidth = (width: number) => page.evaluate(width => (globalThis as unknown as { octave: OctaveBridge }).octave.saveSidebarWidth(width), width);
+  const saved = await page.evaluate(async brief => (globalThis as unknown as { octave: OctaveBridge }).octave.saveBrief("parent-2", brief), {
+    ...emptyBrief, plan: { branch: "main", outcomes: chain.map((title, index) => ({ id: `step-${index}`, title, document: title, requires: index ? [`step-${index - 1}`] : [], mockups: [] })) },
+  });
+  expect(saved.status).toBe("accepted");
+  await setWidth(415);
+  await page.reload();
+  await row("Spelling").click();
+  const group = page.locator(".sessions:has([data-tree])");
+  const titles = group.locator(".title");
+  const closed = page.locator(".closed-row");
+  const closedRow = (title: string) => closed.filter({ has: page.getByText(title, { exact: true }) });
+  const undo = (title: string) => closedRow(title).getByRole("button", { name: "Undo" });
+  const shot = (name: string) => page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/closing-several-${name}.png`, animations: "disabled" });
+  const rest = async () => {
+    await page.locator(".project-link", { hasText: "Octave" }).hover();
+    await page.evaluate(() => (globalThis as any).document.activeElement?.blur());
+  };
+  const leave = () => page.mouse.move(700, 400);
+  /** `branches` are the rows that the line of the discussion leads to. The others hang below the row before them. */
+  const expectTree = async (rows: readonly string[], branches: number) => {
+    await expect(titles).toHaveText([...rows]);
+    await expect.poll(() => looseEnds(group)).toEqual({ loose: [], markers: rows.length, branches });
+  };
+  const close = async (title: string) => {
+    await row(title).hover();
+    await row(title).locator("..").locator(":scope > .session-more").click();
+    await page.keyboard.press("c");
+    await expect(undo(title)).toBeFocused();
+  };
+  const all = [...chain, sibling];
+
+  await rest();
+  await expectTree(all, 2);
+  await shot("open");
+
+  await test.step("five closed rows before an active one", async () => {
+    for (const title of chain) {
+      await close(title);
+      await expectTree(all, 2);
+    }
+    await expect(closed.getByRole("status")).toHaveText(chain.map(() => "Closed"));
+    await rest();
+    await shot("closed");
+    await row(sibling).click();
+    await rest();
+    await expectTree(all, 2);
+    await shot("closed-implementation-open");
+  });
+
+  await test.step("closed discussions beside them have no lines", async () => {
+    const discussions = ["Keyboard shortcuts", "Spelling"];
+    for (const title of discussions) await close(title);
+    await rest();
+    await expectTree(all, 2);
+    for (const title of discussions) expect(await closedRow(title).evaluate((node: any) => node.ownerDocument.defaultView.getComputedStyle(node, "::before").content)).toBe("none");
+    await shot("discussions");
+    for (const title of discussions) {
+      await undo(title).click();
+      await expect(row(title)).toBeFocused();
+    }
+    await expect(closed).toHaveCount(chain.length);
+  });
+
+  await test.step("Undo in the middle reopens only that session", async () => {
+    await undo(chain[2]).click();
+    await expect(row(chain[2])).toBeFocused();
+    await expect(closed).toHaveCount(4);
+    expect(await openTitles()).toEqual(expect.arrayContaining([chain[2], sibling]));
+    for (const title of chain.filter(title => title !== chain[2])) expect(await openTitles()).not.toContain(title);
+    await rest();
+    await expectTree(all, 2);
+    await shot("undone");
+  });
+
+  await test.step("a failed reopen can be read and tried again in a narrow sidebar", async () => {
+    await octave.app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get("octave:command");
+      handlers.set("octave:command", (event: unknown, input: { type: string }) => {
+        if (input.type !== "discussion.reopen") return original(event, input);
+        handlers.set("octave:command", original);
+        return { status: "rejected" };
+      });
+    });
+    await undo(chain[1]).click();
+    const failed = closedRow(chain[1]);
+    await expect(failed.getByRole("alert")).toHaveText("Could not reopen");
+    await rest();
+    await shot("failed");
+    const divider = (await page.getByRole("separator", { name: "Resize sidebar" }).boundingBox())!;
+    await page.mouse.move(divider.x + divider.width / 2, 400);
+    await page.mouse.down();
+    await page.mouse.move(100, 400, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await page.locator(".sidebar").boundingBox())!.width).toBe(sidebarWidths.min);
+    await rest();
+    await shot("failed-narrow");
+    const edge = (await failed.boundingBox())!;
+    for (const part of [failed.getByRole("alert"), undo(chain[1])]) {
+      const { x, width } = (await part.boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(edge.x);
+      expect(x + width).toBeLessThanOrEqual(edge.x + edge.width);
+    }
+    await expectTree(all, 2);
+    await undo(chain[1]).click();
+    await expect(row(chain[1])).toBeVisible();
+    await rest();
+    await expectTree(all, 2);
+  });
+
+  await test.step("the tree closes up when the rows are gone, also after the last one", async () => {
+    await leave();
+    await expect(closed).toHaveCount(0, { timeout: 15_000 });
+    await expectTree([chain[1], chain[2], sibling], 2);
+    await shot("gone-narrow");
+    await close(chain[1]);
+    await expectTree([chain[1], chain[2], sibling], 2);
+    await leave();
+    await page.getByRole("button", { name: "New discussion", exact: true }).focus();
+    await expect(closed).toHaveCount(0, { timeout: 15_000 });
+    await expectTree([chain[2], sibling], 2);
+    await shot("first-gone");
+
+    // Merged work alone folds the group, as without a closed row.
+    await close(sibling);
+    await expectTree([chain[2], sibling], 2);
+    await shot("last-closed");
+    await leave();
+    await page.getByRole("button", { name: "New discussion", exact: true }).focus();
+    await expect(closed).toHaveCount(0, { timeout: 15_000 });
+    await row(parent).press("ArrowRight");
+    await expect(row(chain[2])).toBeFocused();
+    await expectTree([chain[2]], 1);
+    await shot("last-gone");
+    await close(chain[2]);
+    await expectTree([chain[2]], 1);
+    await leave();
+    await page.getByRole("button", { name: "New discussion", exact: true }).focus();
+    await expect(closed).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator(".sessions")).toHaveCount(0);
+    await expect(row(parent).locator(".discussion-marker")).toBeVisible();
+  });
+  await octave.quit();
+});
+
+test("closed rows keep their state and Undo in reach at the minimum width", async ({ lab }) => {
+  // A fork at every level, so each one goes a step to the right.
+  const briefs: [id: string, title: string, ...requires: string[]][] = [["root", "Prepare templates"]];
+  for (let level = 1; level <= 4; level++) {
+    const parent = level === 1 ? "root" : `deep-${level - 1}`;
+    briefs.push([`side-${level}`, `Check step ${level}`, parent], [`deep-${level}`, `Build step ${level}`, parent]);
+  }
+  const { octave, page, row } = await openFamilies(lab, [
+    { title: "Compare the exports", children: [{ title: "Measure both formats" }, { title: "Export as a table" }] },
+    { title: "Keyboard shortcuts", children: [] },
+    { title: "Report options", children: briefs.map(([briefId, title]) => ({ briefId, title })) },
+  ]);
+  const saved = await page.evaluate(async ([brief, width]) => {
+    const { octave } = globalThis as unknown as { octave: OctaveBridge };
+    await octave.saveSidebarWidth(width);
+    return octave.saveBrief("parent-2", brief);
+  }, [{ ...emptyBrief, plan: { branch: "main", outcomes: briefs.map(([id, title, ...requires]) => ({ id, title, document: title, requires, mockups: [] })) } }, sidebarWidths.min] as const);
+  expect(saved.status).toBe("accepted");
+  await octave.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1180, 1100));
+  await octave.app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as any)._invokeHandlers;
+    const original = handlers.get("octave:command");
+    handlers.set("octave:command", (event: unknown, input: { type: string }) => input.type === "discussion.reopen" ? { status: "rejected" } : original(event, input));
+  });
+  await page.reload();
+  await expect(page.locator(".sessions [data-tree] .title")).toHaveText(briefs.map(([, title]) => title));
+  const closed = page.locator(".closed-row");
+  const shot = (name: string) => page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/closed-narrow-${name}.png`, animations: "disabled" });
+  const targets = ["Prepare templates", "Build step 2", "Build step 4", "Measure both formats", "Keyboard shortcuts"];
+  for (const title of targets) {
+    await row(title).hover();
+    await row(title).locator("..").locator(":scope > .session-more").click();
+    await page.keyboard.press("c");
+    await expect(closed.filter({ hasText: title }).getByRole("button", { name: "Undo" })).toBeFocused();
+  }
+  const expectReach = async () => {
+    for (const title of targets) {
+      const item = closed.filter({ hasText: title });
+      const undo = item.getByRole("button", { name: "Undo" });
+      const [edge, button, state] = await Promise.all([item, undo, item.locator("span[role]")].map(async part => (await part.boundingBox())!));
+      expect(edge!.height).toBe(35);
+      for (const part of [button!, state!]) {
+        expect(part.x, title).toBeGreaterThanOrEqual(edge!.x);
+        expect(part.x + part.width, title).toBeLessThanOrEqual(edge!.x + edge!.width);
+      }
+      const isApart = state!.x + state!.width <= button!.x || state!.y >= button!.y + button!.height;
+      expect(isApart, `${title}: the state beside or below Undo`).toBe(true);
+    }
+  };
+  await shot("closed");
+  await expectReach();
+  for (const title of targets) await closed.filter({ hasText: title }).getByRole("button", { name: "Undo" }).click();
+  await expect(closed.getByRole("alert")).toHaveText(targets.map(() => "Could not reopen"));
+  await shot("failed");
+  await expectReach();
+  for (const group of await page.locator(".sessions:has(li)").all()) expect((await looseEnds(group)).loose).toEqual([]);
+  await octave.quit();
+});
+
 test("N and C in the menu of a session act on that session, only while the menu has focus", async ({ lab }) => {
   const { octave, page, row, openTitles } = await openFamilies(lab, [
     { title: "Plan the search", children: [{ title: "Build the index" }, { title: "Rank the results", running: true }] },
