@@ -5,7 +5,7 @@ import { gitHistory } from "./history-git.ts";
 import { historyTools } from "./session-history.ts";
 import { goalOfBrief, goalOfScope, openings, searchMessages } from "./project-history.ts";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { experimentPaneWidths, filePaneWidths, isLive, plainLine, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type DiscussionContent, type DiscussionDetails, type Entry, type HistoryPage, type HistoryTopic, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type AgentStartError, type UsageScope, type UsageSource, type WorkspaceSnapshot, type WorkspaceView } from "@octave/contracts";
+import { attachmentIdsIn, experimentPaneWidths, filePaneWidths, isLive, plainLine, sidebarWidths, type FilePanePart, type AccountProblem, type AgentCatalog, type AgentDefault, type AgentQuota, type AgentSelection, type DecisionRecord, type Discussion, type DiscussionContent, type DiscussionDetails, type Entry, type HistoryPage, type HistoryTopic, type InventoryResult, type ModelRef, type QueueHold, type RunOutage, type RunPause, type PassageComment, type PermissionRequest, type Project, type ProjectAgentOverride, type PromptPlace, type RequestStatus, type Run, type RunFailure, type RunStatus, type RunUsage, type SessionInventory, type Steer, type SubmittedPrompt, type UndeliveredAttachment, type RunnerSetupIssue, type AgentStartError, type UsageScope, type UsageSource, type WorkspaceSnapshot, type WorkspaceView } from "@octave/contracts";
 import { BriefStore } from "./brief/store.ts";
 import { DesignCommentStore } from "./designs/comment-store.ts";
 import { DesignStore } from "./designs/store.ts";
@@ -464,7 +464,7 @@ export class Store {
     return (this.#all(`UPDATE passage_comments SET steer_id = NULL WHERE steer_id = ? AND run_id IS NULL RETURNING ${commentColumns}`, steerId) as CommentRow[]).map(readComment);
   }
 
-  /** Include history outside the window, pending steering and goals awaiting a checkout. */
+  /** Include history outside the window, pending steering and goals awaiting a checkout. Also removed ideas, which lose their files only when nobody can bring them back. */
   referencedAttachments() {
     const ids = new Set<string>();
     const rows = this.#all(`
@@ -473,9 +473,10 @@ export class Store {
       UNION ALL SELECT text FROM entries WHERE role = 'user' AND instr(text, '.octave/attachments/')
       UNION ALL SELECT text FROM steers WHERE resolution IS NULL AND instr(text, '.octave/attachments/')
       UNION ALL SELECT scope FROM implementations WHERE instr(scope, '.octave/attachments/')
+      UNION ALL SELECT text FROM ideas WHERE instr(text, '.octave/attachments/')
     `) as { text: string }[];
     for (const { text } of rows) {
-      for (const match of text.matchAll(/\.octave\/attachments\/([a-f0-9-]+)\//g)) ids.add(match[1]!);
+      for (const id of attachmentIdsIn(text)) ids.add(id);
     }
     return ids;
   }

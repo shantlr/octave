@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { AgentSelection, CoreCommand, IdeaSource, WorkspaceEvent } from "@octave/contracts";
+import { attachment, ideaTitle, matchesSearch, splitAttachments, withAttachments, type AgentSelection, type Attachment, type CoreCommand, type IdeaSource, type WorkspaceChange, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Ideas } from "../src/ideas/ideas.ts";
@@ -56,7 +56,7 @@ test("a note keeps its text, its source and its place after a restart, and can c
   first.save("a", "voice\n\ncommands");
   first.save("b", "Second", source);
   first.save("b", "Second, longer", null);
-  first.handle({ type: "idea.remove", ideaId: "a" });
+  first.handle({ type: "idea.remove", ideaId: "a", canUndo: true });
   expect(first.ideas().notes.map(({ id }) => id)).toEqual(["b"]);
   first.handle({ type: "idea.restore", ideaId: "a" });
   first.handle({ type: "ideas.resize", width: 420 });
@@ -86,13 +86,17 @@ test("notes start one ordinary discussion, and each start is a new one", () => {
   const begin = (discussionId: string) => octave.handle({ type: "idea.start", discussionId, projectId, ideaIds: ["b", "a"] });
   const text = "Phone approvals\n\n---\n\nVoice commands\n\nHands are busy.\n\n---\n\nHelp me explore these ideas together.";
   expect(begin("new")).toEqual({ status: "accepted", text });
-  expect(begin("new")).toEqual({ status: "rejected", reason: "id-conflict" });
+  // Its answer got lost. The same discussion is there once, with the same draft.
+  expect(begin("new")).toEqual({ status: "accepted", text });
+  expect(octave.handle({ type: "idea.start", discussionId: diagnostics, projectId, ideaIds: ["b", "a"] })).toEqual({ status: "rejected", reason: "id-conflict" });
+  expect(octave.workspace().discussions.filter(({ id }) => id === "new")).toHaveLength(1);
   expect(octave.workspace().drafts["new"]).toBe(text);
 
   const { connections } = octave.agent.stats;
   expect(octave.submit("new", "s", text)).toMatchObject({ status: "accepted", duplicate: false });
   expect(octave.submit("new", "s", text)).toMatchObject({ status: "accepted", duplicate: true });
   expect(octave.agent.stats.connections).toBe(connections + 1);
+  expect(begin("new")).toEqual({ status: "rejected", reason: "id-conflict" });
   octave.finish("s");
 
   // What was sent stays, whatever happens to the note or the discussion.
@@ -126,7 +130,7 @@ test("empty, removed and oversized notes start nothing", () => {
   octave.save("empty", " ");
   octave.save("long", "x".repeat(100_000));
   octave.save("gone", "Gone");
-  octave.handle({ type: "idea.remove", ideaId: "gone" });
+  octave.handle({ type: "idea.remove", ideaId: "gone", canUndo: true });
   const reasons = ["empty", "long", "gone"].map((id) => octave.handle({ type: "idea.start", discussionId: "new", projectId, ideaIds: [id] }));
   expect(reasons).toMatchObject([{ reason: "empty-idea" }, { reason: "too-long" }, { reason: "unknown-idea" }]);
   expect(octave.workspace().drafts["new"]).toBeUndefined();
@@ -188,7 +192,7 @@ test("a suggestion comes back when the note that settled it is removed", () => {
   octave.submit(diagnostics, "one", "We could support voice commands later.");
   const [suggestion] = octave.pending();
   const source = { ...suggestion!.sources[0]!, start: 0 };
-  const remove = (ideaId: string) => octave.handle({ type: "idea.remove", ideaId });
+  const remove = (ideaId: string) => octave.handle({ type: "idea.remove", ideaId, canUndo: true });
   octave.save("a", "By mistake", source);
   expect(octave.pending()).toEqual([]);
   remove("a");
@@ -271,7 +275,7 @@ test("evidence never falls through to a later agent echo or another discussion",
     expect(store.ideas.evidence(projectId,diagnostics,quote)).toBeUndefined();
     expect(store.ideas.evidence(projectId,diagnostics,quote,entryId)?.role).toBe("user");
     expect(store.ideas.evidence(projectId,checkout,quote,entryId)).toBeUndefined();
-    const ideas = new Ideas({store,accept(work){store.transaction(work);return {status:"accepted"};},addDiscussion(){throw new Error();}});
+    const ideas = new Ideas({store,accept(work){store.transaction(work);return {status:"accepted"};},addDiscussion(){throw new Error();},isReadable:()=>true,release(){}});
     const reflect = ideaTool(store,ideas,[projectId],null,()=>true);
     const proposal = {project:projectId,discussionId:diagnostics,entryId,quote,raisedBy:"You",goal:"Review the garden",benefit:"Check the plans"};
     expect(reflect.call(proposal).isError).toBe(true);
@@ -289,7 +293,7 @@ test("live and past discussions share outcomes, preserve authors and enrich save
   const store = new Store(databasePath(folder));
   try {
     const ideas = new Ideas({ store, accept(work) { store.transaction(work); return { status: "accepted" }; },
-      addDiscussion() { throw new Error(); } });
+      addDiscussion() { throw new Error(); }, isReadable: () => true, release() {} });
     const live = ideaTool(store, ideas, [projectId], diagnostics, () => true);
     const reflect = ideaTool(store, ideas, [projectId], null, () => true);
     const proposal = { project: projectId, quote, raisedBy: "You", goal: "Run jobs on a VPS", benefit: "Keep jobs going offline." };
@@ -368,4 +372,164 @@ test("reflection counts cumulative research reports once and independently of me
     expect(store.octieBalance().used).toBe(22000);
     expect(memory.tokensSince(0)).toBe(700);
   } finally { store.close(); }
+});
+
+const file = (digit: number, name: string) => attachment(`00000000-0000-4000-8000-00000000000${digit}`, name);
+const [picture, notesFile, sheet] = [file(1, "Search.png"), file(2, "Notes.pdf"), file(3, "Sheet.csv")];
+
+/** A core with a disk that only knows which files are there. */
+function withFiles(files: Attachment[]) {
+  const disk = new Set(files.map(({ id }) => id));
+  const stuck = new Set<string>();
+  const open = () => {
+    const core = Core.start({
+      databasePath: databasePath(folder), scenario: scenarios["busy-workspace"], agent: new ScriptedAgent({ script: scenarios["busy-workspace"].script }), record: () => {}, onEvent: () => {},
+      attachments: {
+        isReadable: ({ id }) => disk.has(id),
+        remove: (ids, referenced) => {
+          const keep = referenced();
+          return ids.filter((id) => {
+            if (keep.has(id)) return false;
+            if (!stuck.has(id)) disk.delete(id);
+            return stuck.has(id);
+          });
+        },
+      },
+    });
+    const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
+    return {
+      core, handle,
+      save: (ideaId: string, text: string) => handle({ type: "idea.save", ideaId, projectId, text, source: null }),
+      remove: (ideaId: string, canUndo: boolean) => handle({ type: "idea.remove", ideaId, canUndo }),
+      draft: (text: string) => handle({ type: "prompt.save", place: { type: "idea", projectId }, text }),
+      text: (ideaId: string) => core.handle({ type: "workspace.get" }).ideas.notes.find(({ id }) => id === ideaId)?.text,
+    };
+  };
+  return { open, disk, stuck, has: (...wanted: Attachment[]) => wanted.map(({ id }) => disk.has(id)) };
+}
+
+test("an idea can hold only files, is named after the first, and is found by their names", () => {
+  const { open } = withFiles([picture, notesFile]);
+  const { core, handle, text } = open();
+  const only = withAttachments("", [picture, notesFile]);
+  handle({ type: "prompt.save", place: { type: "idea", projectId }, text: only });
+  expect(handle({ type: "idea.capture", ideaId: "a", projectId, text: only })).toEqual({ status: "accepted" });
+  expect(text("a")).toBe(only);
+  expect(ideaTitle(only)).toBe("Search.png");
+  expect(["notes search", "PDF"].map((words) => matchesSearch({ text: only, sources: [] }, words))).toEqual([true, true]);
+  // The path of a stored file is nobody's word.
+  expect(["octave", "attachment"].map((words) => matchesSearch({ text: only, sources: [] }, words))).toEqual([false, false]);
+  core.close();
+});
+
+test("a removed file leaves the disk once the change is saved, and not while something else needs it", () => {
+  const { open, has, stuck } = withFiles([picture, notesFile, sheet]);
+  const { core, save, draft, handle } = open();
+  save("a", withAttachments("Words", [picture, notesFile]));
+  save("b", withAttachments("", [notesFile]));
+  save("a", "Words");
+  expect(has(picture, notesFile)).toEqual([false, true]);
+  save("a", "Words again");
+  save("b", "Other words");
+  expect(has(notesFile)).toEqual([false]);
+
+  // In the quick capture, which is a draft.
+  draft(withAttachments("Later", [sheet]));
+  stuck.add(sheet.id);
+  draft("Later");
+  expect(has(sheet)).toEqual([true]);
+  // What could not be deleted goes with the next occasion, also when that is about another file.
+  stuck.clear();
+  handle({ type: "idea.discard-files", attachmentIds: [picture.id] });
+  expect(has(sheet)).toEqual([false]);
+  core.close();
+});
+
+test("a change that is not saved deletes nothing", () => {
+  const store = new Store(databasePath(folder));
+  const released: string[] = [];
+  let isFailing = false;
+  const accept = (work: () => WorkspaceChange[]) => {
+    store.transaction(() => {
+      work();
+      if (isFailing) throw new Error("Disk full");
+    });
+    return { status: "accepted" } as const;
+  };
+  store.addProject({ id: "p", name: "P", color: "#000000", agentOverride: { type: "inherit" } } as never);
+  const ideas = new Ideas({ store, accept, addDiscussion() { throw new Error(); }, isReadable: () => true, release: (ids) => released.push(...ids) });
+  const text = withAttachments("Words", [picture]);
+  ideas.handle({ type: "idea.save", ideaId: "a", projectId: "p", text, source: null });
+  isFailing = true;
+  expect(() => ideas.handle({ type: "idea.save", ideaId: "a", projectId: "p", text: "Words", source: null })).toThrow("Disk full");
+  expect(() => ideas.handle({ type: "idea.remove", ideaId: "a", canUndo: false })).toThrow("Disk full");
+  expect(store.ideas.find("a")).toMatchObject({ text, isRemoved: false });
+  expect(released).toEqual([]);
+  store.close();
+});
+
+test("the files of a deleted idea stay while Undo is there, and then go", () => {
+  const { open, has } = withFiles([picture, notesFile, sheet]);
+  const first = open();
+  const text = withAttachments("Words", [picture]);
+  first.save("a", text);
+  first.remove("a", true);
+  expect(has(picture)).toEqual([true]);
+  first.handle({ type: "idea.restore", ideaId: "a" });
+  expect(first.text("a")).toBe(text);
+  // Undo ended, but this one had come back. So it still has its file.
+  first.handle({ type: "idea.forget", ideaIds: ["a"] });
+  expect(has(picture)).toEqual([true]);
+  first.remove("a", true);
+  first.handle({ type: "idea.forget", ideaIds: ["a", "a", "unknown"] });
+  first.handle({ type: "idea.forget", ideaIds: ["a"] });
+  expect(has(picture)).toEqual([false]);
+
+  first.save("b", withAttachments("", [notesFile]));
+  first.remove("b", false);
+  expect(has(notesFile)).toEqual([false]);
+
+  // Octave ended before Undo did. The next start finds a file that nothing names.
+  first.save("c", withAttachments("", [sheet]));
+  first.remove("c", true);
+  first.core.close();
+  const second = open();
+  expect(second.core.referencedAttachments()).toEqual(new Set());
+  second.core.close();
+});
+
+test("a discussion gets the files of all its ideas, and keeps them when the ideas are deleted", () => {
+  const { open, has } = withFiles([picture, notesFile, sheet]);
+  const { core, save, remove, handle } = open();
+  save("a", withAttachments("Voice commands", [picture, sheet]));
+  save("b", withAttachments("", [notesFile, sheet]));
+  const started = handle({ type: "idea.start", discussionId: "new", projectId, ideaIds: ["a", "b"] });
+  expect(started.status).toBe("accepted");
+  const { body, files } = splitAttachments(started.status === "accepted" ? started.text : "");
+  expect(body).toBe("Voice commands\n\nAttached: Search.png, Sheet.csv\n\n---\n\nNotes.pdf, Sheet.csv\n\n---\n\nHelp me explore these ideas together.");
+  expect(files).toEqual([picture, sheet, notesFile]);
+
+  for (const ideaId of ["a", "b"]) remove(ideaId, false);
+  expect(has(picture, notesFile, sheet)).toEqual([true, true, true]);
+  handle({ type: "message.submit", discussionId: "new", submissionId: "s", text: started.status === "accepted" ? started.text : "", selection: sampleSelection });
+  handle({ type: "idea.discard-files", attachmentIds: [picture.id, notesFile.id, sheet.id] });
+  expect(has(picture, notesFile, sheet)).toEqual([true, true, true]);
+  core.close();
+});
+
+test("a file that cannot be read is named, and nothing starts until it is there or removed", () => {
+  const { open, disk } = withFiles([picture]);
+  const { core, save, text, handle } = open();
+  const words = withAttachments("Voice commands", [picture, notesFile, sheet]);
+  save("a", words);
+  const begin = () => handle({ type: "idea.start", discussionId: "new", projectId, ideaIds: ["a"] });
+  expect(begin()).toEqual({ status: "rejected", reason: "missing-files", names: ["Notes.pdf", "Sheet.csv"] });
+  expect(text("a")).toBe(words);
+  expect(handle({ type: "workspace.get" })).toMatchObject({ ideas: { links: [] } });
+  expect(handle({ type: "workspace.get" }).discussions.some(({ id }) => id === "new")).toBe(false);
+  for (const { id } of [notesFile, sheet]) disk.add(id);
+  const started = begin();
+  expect(splitAttachments(started.status === "accepted" ? started.text : "").files).toEqual([picture, notesFile, sheet]);
+  expect(handle({ type: "workspace.get" }).discussions.filter(({ id }) => id === "new")).toHaveLength(1);
+  core.close();
 });

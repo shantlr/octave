@@ -44,8 +44,9 @@ export function LinkedNotes({ discussion, control, coreStopped, onOpenIdea }: Li
         </ul>
       )}
       <NoteEditor key={open.id} ideaId={open.id} projectId={open.projectId} idea={open} label="Linked idea" placeholder="Empty note" disabled={coreStopped}>
-        {({ status }) => (
+        {({ status, attach }) => (
           <footer>
+            {attach}
             <span>{origin(open)}</span>
             {status}
             <button type="button" className="quiet" onClick={() => onOpenIdea(open.id)}>

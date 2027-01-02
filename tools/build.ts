@@ -28,7 +28,7 @@ function contentSecurityPolicy(): Plugin {
       const content = server
         ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: octave-studio:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
         : "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: octave-studio:; font-src data:";
-      return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: content + "; media-src octave-video:; frame-src octave-studio: 'self'" }, injectTo: "head-prepend" }];
+      return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: content + "; media-src octave-video:; frame-src octave-studio: octave-pdf: 'self'" }, injectTo: "head-prepend" }];
     },
   };
 }

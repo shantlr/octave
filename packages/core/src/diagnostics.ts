@@ -43,6 +43,7 @@ export type DiagnosticName =
   | "startup.background-failed"
   | "recovery.failed"
   | "recent-sessions.failed"
+  | "attachments.cleanup-failed"
   | "recovery.unattached"
   | "recovery.settled"
   | "core.ready"

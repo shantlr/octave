@@ -58,7 +58,7 @@ async function discard(ideaId: string) {
   // Also when the answer gets lost, because the core may have removed it.
   discarded.add(ideaId);
   try {
-    const result = await window.octave.ideas.remove(ideaId);
+    const result = await window.octave.ideas.remove(ideaId, false);
     // It is not there when its first save failed.
     return result.status === "accepted" || result.reason === "unknown-idea";
   } catch {

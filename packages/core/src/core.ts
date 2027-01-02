@@ -61,6 +61,8 @@ import {
   type WorkspaceEvent,
   titleSource,
   splitAttachments,
+  attachmentIdsIn,
+  type Attachment,
   branchRule,
   splittingRule,
   type FeatureCommand,
@@ -122,6 +124,12 @@ export interface CoreOptions {
   implementationFolder?: string;
   /** Profile root for per-project Brainstorm workspaces. */
   projectsFolder?: string;
+  /** The stored files of messages and ideas. Without it, every file counts as readable and none is deleted. */
+  attachments?: {
+    isReadable: (file: Attachment) => boolean;
+    /** Deletes those that are not in `referenced`. Returns the ones that it could not delete. */
+    remove: (ids: string[], referenced: () => Set<string>) => string[];
+  };
   /** What a new profile starts with, and how requests in the background work. Without it, agents may report, and there are no such requests. */
   memory?: MemoryOptions;
   /** Hears of every piece of work that a start has done, so whoever waits can tell slow from stuck. */
@@ -219,6 +227,8 @@ export class Core {
   readonly #tallies = new Map<string, Tally>();
   /** Provider sessions by run, as long as nothing shows that they know the discussion. */
   readonly #unprovenSessions = new Map<string, string>();
+  /** Could not be deleted yet. */
+  #unusedAttachments = new Set<string>();
   #sequence = 0;
   #rates: RateSnapshot;
   #nextDownload: number;
@@ -269,7 +279,7 @@ export class Core {
       noteFor: (...message) => this.#memory.previewNote(...message),
     });
     this.#projectKnowledge = new ProjectKnowledgePage({ store: this.#store, change: (work) => this.#change(work) });
-    this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId) });
+    this.#ideas = new Ideas({ store: this.#store, accept: (work) => this.#accept(work), addDiscussion: (id, projectId) => this.#addDiscussion(id, projectId), isReadable: (file) => options.attachments?.isReadable(file) ?? true, release: (ids) => this.#releaseAttachments(ids) });
     this.#designs = new Designs({ store: this.#store, projectsFolder: options.projectsFolder, accept: (work) => this.#accept(work) });
     this.#turns = new Turns({
       store: this.#store,
@@ -459,7 +469,10 @@ export class Core {
       for (const [name, work] of [
         ["briefs", () => this.#briefs.recover()],
         ["scenario", () => this.#seed()],
-        ["ideas", () => this.#store.transaction(() => this.#ideas.catchUp())],
+        ["ideas", () => this.#store.transaction(() => {
+          this.#ideas.endUndo();
+          this.#ideas.catchUp();
+        })],
         ["implementations", () => this.#implementations.recover()],
         ["features", () => this.#features.recover()],
         ["completions", () => this.#completions.recover()],
@@ -1068,6 +1081,22 @@ export class Core {
     });
   }
 
+  /**
+   * Call it after the change is saved. What fails here is tried again with the next one, and the next start looks at every file.
+   * Nothing else can be saved between the look at the references and the deletion.
+   */
+  #releaseAttachments(ids: readonly string[]) {
+    const { attachments } = this.#options;
+    if (!attachments) return;
+    for (const id of ids) this.#unusedAttachments.add(id);
+    try {
+      this.#unusedAttachments = new Set(attachments.remove([...this.#unusedAttachments], () => this.#store.referencedAttachments()));
+    } catch {
+      // They stay in the list.
+    }
+    if (this.#unusedAttachments.size > 0) this.#options.record("attachments.cleanup-failed");
+  }
+
   referencedAttachments() {
     return this.#store.referencedAttachments();
   }
@@ -1240,11 +1269,15 @@ export class Core {
       if (id !== null && !store.hasDiscussion(id)) return { status: "rejected", reason: "unknown-discussion" };
     }
     if (command.type === "prompt.get") return { status: "loaded", text: store.prompt(place) };
+    const before = place.type === "idea" ? store.prompt(place) : "";
     store.transaction(() => {
       if (command.type === "prompt.save") return store.savePrompt(place, command.text);
       store.saveDraft(command.discussionId, command.text);
       store.clearSubmittedPrompt(command);
     });
+    const kept = attachmentIdsIn(command.text);
+    const gone = [...attachmentIdsIn(before)].filter((id) => !kept.has(id));
+    if (gone.length > 0) this.#releaseAttachments(gone);
     if (command.type === "prompt.move" && command.text.trim() !== "") this.#noteInteraction(command.discussionId, { status: "saved" });
     return { status: "saved" };
   }

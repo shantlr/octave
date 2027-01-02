@@ -43,6 +43,25 @@ function thumbnailOf(file: Attachment) {
   return next;
 }
 
+/** The thumbnail of a stored image, drawn when it is first on screen. `null` when the file holds no image. */
+export function useThumbnail(file: Attachment) {
+  const [drawn, setDrawn] = useState<string | null | undefined>(() => (isImageName.test(file.name) ? thumbnails.get(file.id) : null));
+  useEffect(() => {
+    if (drawn !== undefined) return;
+    let current = true;
+    thumbnailOf(file).then(
+      (address) => { if (current) setDrawn(address); },
+      () => { if (current) setDrawn(null); },
+    );
+    return () => { current = false; };
+    // The same id always stands for the same stored file.
+  }, [file.id]);
+  return drawn;
+}
+
+/** Its file is on the way out. */
+export const forgetThumbnail = (id: string) => void thumbnails.delete(id);
+
 /** Only one time each. Pasted lines can name a file twice. */
 const withoutRepeats = (files: Attachment[]) => files.filter(({ id }, index) => files.findIndex((file) => file.id === id) === index);
 

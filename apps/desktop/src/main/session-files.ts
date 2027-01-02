@@ -3,7 +3,7 @@ import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, rename, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
-import type { SessionFile } from "@octave/contracts";
+import type { Attachment, SessionFile } from "@octave/contracts";
 import type { CoreProcess } from "./core-process.ts";
 
 type Disk = { path: string; identity: string };
@@ -11,12 +11,21 @@ const identity = (stats: BigIntStats) => [stats.dev, stats.ino, stats.ctimeNs].j
 
 async function resolveFile(core: Pick<CoreProcess, "handle">, data: string, file: SessionFile) {
   if (file.type === "review.preview") return core.handle({ ...file, type: "session.source" });
+  return storedFile(data, file.attachmentId, file.name);
+}
+
+async function storedFile(data: string, id: string, name: string): Promise<Disk> {
   const root = join(data, "attachments");
-  const folder = join(root, file.attachmentId);
-  const path = join(folder, file.name);
+  const folder = join(root, id);
+  const path = join(folder, name);
   const info = await lstat(path, { bigint: true });
   if (!info.isFile() || info.nlink !== 1n || !(await lstat(root)).isDirectory() || !(await lstat(folder)).isDirectory()) throw new Error("Restricted attachment");
   return { path, identity: identity(info) };
+}
+
+/** The caller closes the handle. */
+export async function openAttachment(data: string, { id, name }: Pick<Attachment, "id" | "name">) {
+  return verified(await storedFile(data, id, name));
 }
 
 async function verified(source: Disk) {

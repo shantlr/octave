@@ -1,3 +1,5 @@
+import { attachmentId, splitAttachments, titleSource, withAttachments, type Attachment } from "./attachments.ts";
+
 /** Where a note came from. It never changes, whatever happens to the note. */
 export interface IdeaSource {
   discussionId: string;
@@ -17,6 +19,7 @@ export interface IdeaSource {
 export interface Idea {
   id: string;
   projectId: string;
+  /** Its files are lines at the end, as in a message. `splitAttachments` takes them apart. */
   text: string;
   sources: IdeaSource[];
   /** ISO time. */
@@ -59,8 +62,13 @@ export type IdeasCommand =
   | { type: "idea.save"; ideaId: string; projectId: string; text: string; source: IdeaSource | null }
   /** Makes the idea draft of a project a note. The draft empties in the same step, unless it has newer words by then. */
   | { type: "idea.capture"; ideaId: string; projectId: string; text: string }
-  | { type: "idea.remove"; ideaId: string }
+  /** With `canUndo`, its files stay until `idea.forget`, or until the next start. Without it, they go at once. */
+  | { type: "idea.remove"; ideaId: string; canUndo: boolean }
   | { type: "idea.restore"; ideaId: string }
+  /** Nobody can take back these removals any more. An idea that came back is left alone. */
+  | { type: "idea.forget"; ideaIds: string[] }
+  /** Files that were stored and then did not become a part of any text. One that is in use stays. */
+  | { type: "idea.discard-files"; attachmentIds: string[] }
   /** Creates a discussion with the notes as its draft. Sending the draft is an ordinary `message.submit`. */
   | { type: "idea.start"; discussionId: string; projectId: string; ideaIds: string[] }
   | { type: "suggestion.save"; projectId: string; items: { suggestionId: string; ideaId: string }[] }
@@ -75,7 +83,13 @@ export interface IdeasResults {
   "idea.capture": Result<"unknown-project" | "unknown-idea" | "empty-idea">;
   "idea.remove": Result<"unknown-idea">;
   "idea.restore": Result<"unknown-idea">;
-  "idea.start": { status: "accepted"; text: string } | { status: "rejected"; reason: "unknown-project" | "unknown-idea" | "empty-idea" | "too-long" | "id-conflict" };
+  "idea.forget": null;
+  "idea.discard-files": null;
+  "idea.start":
+    | { status: "accepted"; text: string }
+    | { status: "rejected"; reason: "unknown-project" | "unknown-idea" | "empty-idea" | "too-long" | "id-conflict" }
+    /** These files cannot be read. Nothing was started. */
+    | { status: "rejected"; reason: "missing-files"; names: string[] };
   "suggestion.save": Result<"unknown-suggestion" | "already-decided" | "id-conflict">;
   "suggestion.dismiss": Result<"unknown-suggestion" | "already-decided">;
   "suggestion.restore": Result<"unknown-suggestion" | "already-decided">;
@@ -89,8 +103,10 @@ export interface IdeasBridge {
   get(projectId: string): Promise<ProjectIdeas>;
   save(ideaId: string, projectId: string, text: string, source: IdeaSource | null): Promise<IdeasResults["idea.save"]>;
   capture(ideaId: string, projectId: string, text: string): Promise<IdeasResults["idea.capture"]>;
-  remove(ideaId: string): Promise<IdeasResults["idea.remove"]>;
+  remove(ideaId: string, canUndo: boolean): Promise<IdeasResults["idea.remove"]>;
   restore(ideaId: string): Promise<IdeasResults["idea.restore"]>;
+  forget(ideaIds: string[]): Promise<null>;
+  discardFiles(attachmentIds: string[]): Promise<null>;
   start(discussionId: string, projectId: string, ideaIds: string[]): Promise<IdeasResults["idea.start"]>;
   saveSuggestions(projectId: string, items: { suggestionId: string; ideaId: string }[]): Promise<IdeasResults["suggestion.save"]>;
   dismissSuggestion(suggestionId: string): Promise<IdeasResults["suggestion.dismiss"]>;
@@ -98,21 +114,41 @@ export interface IdeasBridge {
   savePaneWidth(width: number): Promise<null>;
 }
 
-/** The message that starts a discussion. The first line of the first note comes first, because it names the discussion. */
+const namesOf = (files: readonly Attachment[]) => files.map(({ name }) => name).join(", ");
+
+/**
+ * The message that starts a discussion. The first line of the first note comes first, because it names the discussion.
+ * All files stand at the end, as in any message. So several ideas say which ones are theirs.
+ */
 export function renderIdeas(texts: readonly string[]) {
-  return [...texts.map((text) => text.trim()), texts.length === 1 ? "Help me explore this idea." : "Help me explore these ideas together."].join(texts.length === 1 ? "\n\n" : "\n\n---\n\n");
+  const ideas = texts.map(splitAttachments);
+  const words = ideas.map(({ body, files }) => {
+    const text = body.trim();
+    if (text === "") return namesOf(files);
+    return ideas.length > 1 && files.length > 0 ? `${text}\n\nAttached: ${namesOf(files)}` : text;
+  });
+  const message = [...words, ideas.length === 1 ? "Help me explore this idea." : "Help me explore these ideas together."].join(ideas.length === 1 ? "\n\n" : "\n\n---\n\n");
+  const files = new Map(ideas.flatMap((idea) => idea.files).map((file) => [file.id, file]));
+  return withAttachments(message, [...files.values()]);
 }
 
-/** The first line with words, for lists. */
+/** An idea for a reader that gets no files: its words, and what is attached. */
+export function ideaWords(text: string) {
+  const { body, files } = splitAttachments(text);
+  return files.length === 0 ? text : [body.trim(), `Attached: ${namesOf(files)}`].filter(Boolean).join("\n\n");
+}
+
+/** The first line with words, for lists. An idea with only files is named after the first one. */
 export function ideaTitle(text: string) {
-  const line = text.split("\n").find((candidate) => candidate.trim() !== "");
+  const line = titleSource(text).split("\n").find((candidate) => candidate.trim() !== "");
   return line === undefined ? "Empty note" : line.trim().replace(/^(?:#{1,6}|[-*+])\s+/, "").slice(0, 200);
 }
 
-/** Every word of the search has to be in the note or in one of its passages. */
+/** Every word of the search has to be in the note, in the name of a file or in one of its passages. */
 export function matchesSearch({ text, sources }: Pick<Idea, "text" | "sources">, search: string) {
   const fold = (value: string) => value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
-  const content = fold([text, ...sources.map(({ quote }) => quote)].join("\n"));
+  const { body, files } = splitAttachments(text);
+  const content = fold([body, ...files.map(({ name }) => name), ...sources.map(({ quote }) => quote)].join("\n"));
   return fold(search).split(/\s+/).every((word) => content.includes(word));
 }
 
@@ -139,10 +175,21 @@ export function parseIdeasCommand(input: Record<string, unknown>, read: CommandR
     case "idea.capture":
       read.fields("ideaId", "projectId", "text");
       return { type: "idea.capture", ideaId: read.id(input["ideaId"], "ideaId"), projectId: read.id(input["projectId"], "projectId"), text: read.text(input["text"], "text") };
-    case "idea.remove":
+    case "idea.remove": {
+      read.fields("ideaId", "canUndo");
+      const { canUndo } = input;
+      if (typeof canUndo !== "boolean") return read.refuse("Invalid canUndo");
+      return { type: "idea.remove", ideaId: read.id(input["ideaId"], "ideaId"), canUndo };
+    }
     case "idea.restore":
       read.fields("ideaId");
-      return { type: input["type"], ideaId: read.id(input["ideaId"], "ideaId") };
+      return { type: "idea.restore", ideaId: read.id(input["ideaId"], "ideaId") };
+    case "idea.forget":
+      read.fields("ideaIds");
+      return { type: "idea.forget", ideaIds: list(input["ideaIds"], "ideaIds", (value) => read.id(value, "ideaIds")) };
+    case "idea.discard-files":
+      read.fields("attachmentIds");
+      return { type: "idea.discard-files", attachmentIds: list(input["attachmentIds"], "attachmentIds", (value) => (typeof value === "string" && attachmentId.test(value) ? value : read.refuse("Invalid attachment id"))) };
     case "idea.start":
       read.fields("discussionId", "projectId", "ideaIds");
       return { type: "idea.start", discussionId: read.id(input["discussionId"], "discussionId"), projectId: read.id(input["projectId"], "projectId"), ideaIds: [...new Set(list(input["ideaIds"], "ideaIds", (value) => read.id(value, "ideaIds")))] };

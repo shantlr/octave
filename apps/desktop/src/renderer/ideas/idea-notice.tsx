@@ -34,7 +34,7 @@ export function NoticeLine({ notice, projectId, coreStopped, onOpenIdea, onRetry
       <button type="button" className="quiet" onClick={() => onOpenIdea(notice.ideaId)}>
         Open
       </button>
-      <Button type="button" className="quiet" disabled={coreStopped} onClick={() => window.octave.ideas.remove(notice.ideaId).catch(() => {})}>
+      <Button type="button" className="quiet" disabled={coreStopped} onClick={() => window.octave.ideas.remove(notice.ideaId, false).catch(() => {})}>
         Undo
       </Button>
     </span>

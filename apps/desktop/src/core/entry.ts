@@ -4,7 +4,7 @@ import { isCommitsCommand, isCompletionCommand, isFeatureCommand, isImplementati
 import { Core, defaultRunnerFolder, downloadPrices, RunnerSetup, ScriptedAgent, SshCommands, sshDiscussions, StartupError, scenarios, type StartupStage } from "@octave/core";
 import type { RunnerStorage, RunnerStorageAnswer } from "@octave/contracts";
 import { createDiagnostics } from "@octave/core/diagnostics";
-import { cleanAttachments, createAgents, listAttachments, readAttachment, readRuntime, supervise, sweepJournals } from "@octave/agent-runner";
+import { cleanAttachments, createAgents, isReadable, listAttachments, readAttachment, readRuntime, supervise, sweepJournals } from "@octave/agent-runner";
 import type { AgentControl, AgentStats, CoreQuestion, CoreSettings, FromCore, SetupScript, ToCore } from "./protocol.ts";
 
 const setup = new RunnerSetup();
@@ -77,7 +77,7 @@ async function start(settings: CoreSettings) {
       if (!client) throw Error("Runner unavailable");
       return client;
     }, (file) => readAttachment(data, file));
-    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices, discussionRunners }) });
+    const core: Core = Core.open({ onProgress, databasePath: settings.databasePath, backupBeforeMigration: !!settings.backupBeforeMigration, attachments: { isReadable: (file) => isReadable(data, file), remove: (ids, referenced) => cleanAttachments(data, ids, referenced) }, implementationFolder: settings.implementationFolder, projectsFolder: join(dirname(settings.databasePath), "..", "projects"), scenario, agent: agents.connector, record, onEvent: (event) => send({ type: "event", event }), ...(settings.memory && { memory: { defaults: settings.memory } }), ...(settings.agents?.mode === "live" && { downloadPrices, discussionRunners }) });
     core.recover();
     onProgress(undefined);
     const quotaChecks = new AbortController();
@@ -95,7 +95,9 @@ async function start(settings: CoreSettings) {
       };
       core.startBackground();
       attempt("quotas", () => agents.startQuotas(core.quotas, quotaChecks.signal));
-      attempt("attachments", () => cleanAttachments(data, attachments.splice(0), () => core.referencedAttachments()));
+      attempt("attachments", () => {
+        if (cleanAttachments(data, attachments.splice(0), () => core.referencedAttachments()).length > 0) throw new Error("Some files are left for the next start");
+      });
       attempt("journals", () => sweepJournals(settings.databasePath));
     };
     running = { startBackground, quotaChecks, core, record, agent, agents, allowAgentControl: settings.allowAgentControl };

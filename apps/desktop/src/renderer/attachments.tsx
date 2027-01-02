@@ -9,6 +9,23 @@ import { Button } from "./ui/button.tsx";
 /** React also passes on what happens in an open preview, which is a dialog of its own. */
 const isInside = ({ currentTarget, target }: ClipboardEvent | DragEvent) => currentTarget.contains(target as Node);
 
+/** Files that are pasted or dropped anywhere in an element. Text goes where it always goes. */
+export const fileEvents = (attach: (files: File[]) => void) => ({
+  onPaste(event: ClipboardEvent<HTMLElement>) {
+    if (!isInside(event) || !event.clipboardData.files.length) return;
+    event.preventDefault();
+    attach(Array.from(event.clipboardData.files));
+  },
+  onDragOver(event: DragEvent<HTMLElement>) {
+    if (isInside(event) && event.dataTransfer.types.includes("Files")) event.preventDefault();
+  },
+  onDrop(event: DragEvent<HTMLElement>) {
+    if (!isInside(event) || !event.dataTransfer.files.length) return;
+    event.preventDefault();
+    attach(Array.from(event.dataTransfer.files));
+  },
+});
+
 /**
  * Local agents can open these paths again on later turns, even after the original moves. Files take a moment, so they join the
  * draft that they were given to, whatever is on screen by then.
@@ -79,20 +96,6 @@ export function useAttachments(field: RefObject<HTMLTextAreaElement | null>, pla
       </>
     ),
     error: error && <span role="alert">{error}</span>,
-    events: {
-      onPaste(event: ClipboardEvent<HTMLElement>) {
-        if (!isInside(event) || !event.clipboardData.files.length) return;
-        event.preventDefault();
-        void attach(Array.from(event.clipboardData.files));
-      },
-      onDragOver(event: DragEvent<HTMLElement>) {
-        if (isInside(event) && event.dataTransfer.types.includes("Files")) event.preventDefault();
-      },
-      onDrop(event: DragEvent<HTMLElement>) {
-        if (!isInside(event) || !event.dataTransfer.files.length) return;
-        event.preventDefault();
-        void attach(Array.from(event.dataTransfer.files));
-      },
-    },
+    events: fileEvents((files) => void attach(files)),
   };
 }

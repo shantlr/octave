@@ -1,5 +1,5 @@
 import type { WorkspaceData } from "../workspace-state.ts";
-import { ideaTitle, maxMessageLength, type Discussion } from "@octave/contracts";
+import { ideaTitle, maxMessageLength, splitAttachments, type Discussion } from "@octave/contracts";
 import { notesAround } from "./ideas-state.ts";
 
 interface HandoffNotesProps {
@@ -11,7 +11,8 @@ interface HandoffNotesProps {
 
 /** Offers the notes a discussion was started with. A note joins the goal only on request, below whatever is written there. */
 export function HandoffNotes({ discussion, workspace, goal, onGoal }: HandoffNotesProps) {
-  const notes = notesAround(workspace.ideas, discussion).linked.filter(({ text }) => text.trim() !== "");
+  // The files of an idea are in the discussion already. A goal takes its words only.
+  const notes = notesAround(workspace.ideas, discussion).linked.map(({ id, text }) => ({ id, text: splitAttachments(text).body })).filter(({ text }) => text.trim() !== "");
   if (notes.length === 0) return null;
   return (
     <fieldset>

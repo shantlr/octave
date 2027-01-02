@@ -3,7 +3,11 @@ import { pathToFileURL } from "node:url";
 import { channels } from "@octave/contracts";
 import { app, BrowserWindow } from "electron";
 import type { Launch } from "./launch.ts";
+import { pdfAddress } from "./attachment-files.ts";
 import { mockupPage } from "./mockup-pages.ts";
+
+/** Chromium loads it into the frame of a PDF. */
+const pdfViewer = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/";
 
 const rendererFolder = join(import.meta.dirname, "renderer");
 
@@ -26,6 +30,8 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      // The viewer for PDFs, which has a process of its own. The page's policy says which frames can have one.
+      plugins: true,
       backgroundThrottling: !launch.hidden,
       // A hidden test window cannot transition to a macOS fullscreen space.
       disableHtmlFullscreenWindowResize: launch.hidden,
@@ -36,9 +42,9 @@ export function createWindow(launch: Launch, onLoadFailed: () => void, { address
   window.webContents.on("will-navigate", (event) => {
     if (event.url !== address) event.preventDefault();
   });
-  // The only frames inside the page are previews of mockups. A link in one must not take it anywhere.
+  // The only frames inside the page are previews of mockups and of attached PDFs. A link in one must not take it anywhere.
   window.webContents.on("will-frame-navigate", (event) => {
-    if (!event.isMainFrame && !mockupPage(event.url)) event.preventDefault();
+    if (!event.isMainFrame && !mockupPage(event.url) && !pdfAddress(event.url) && !event.url.startsWith(pdfViewer)) event.preventDefault();
   });
   // A mockup without scripts cannot report the key itself, and its closed sandbox hides it from the page around it.
   window.webContents.on("before-input-event", (event, { type, key, isAutoRepeat, isComposing, shift, control, alt, meta }) => {

@@ -1152,8 +1152,11 @@ test("the quick idea keeps one draft for each project, and saves only on submit"
     expect(box.y).toBeGreaterThan(0);
     await expect(modal).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Tab");
+    await expect(modal.getByRole("button", { name: "Attach" })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(modal.getByRole("button", { name: "Close" })).toBeFocused();
     await expect(modal.getByRole("button", { name: "Close" })).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("ControlOrMeta+Enter");
     await page.keyboard.type("   ");
@@ -1171,7 +1174,7 @@ test("the quick idea keeps one draft for each project, and saves only on submit"
   await test.step("every way to close keeps the draft for the whole project", async () => {
     await save.click();
     await page.keyboard.type("Group checks by result");
-    await expect(modal.getByRole("status")).toHaveText("Esc keeps your draft");
+    await expect(modal.getByText("Paste or drop files")).toBeVisible();
     await shot(octave, "quick-idea-draft");
     await page.keyboard.press("Escape");
     await closed();
@@ -1387,7 +1390,7 @@ test("Ideas comes back as it was left", async ({ lab }) => {
   const placeOf = async (name: string) => (await row(name).boundingBox())!.y - (await body.boundingBox())!.y;
   /** Like another window would, so the page does not take part. */
   const save = (id: string, text: string) => page.evaluate(([id, text]) => (globalThis as unknown as Window).octave.ideas.save(id!, "project-octave", text!, null), [id, text]);
-  const remove = (id: string) => page.evaluate((id) => (globalThis as unknown as Window).octave.ideas.remove(id), id);
+  const remove = (id: string) => page.evaluate((id) => (globalThis as unknown as Window).octave.ideas.remove(id, false), id);
   const leave = () => closeIdeas(octave);
   const name = (index: number) => `Garden bed ${String(index).padStart(2, "0")}`;
 
@@ -1577,7 +1580,7 @@ test("live and reflected suggestions explain the benefit and show evidence inlin
   const store = new Store(join(first.launch.profile.root, "data", "octave.db"));
   try {
     const ideas = new Ideas({ store, accept(work) { store.transaction(work); return { status: "accepted" }; },
-      addDiscussion() { throw new Error(); } });
+      addDiscussion() { throw new Error(); }, isReadable: () => true, release() {} });
     const project = fixtureIds.octave;
     const proposal = { project, goal: "Run tasks on a VPS", benefit: "Keep builds running while the laptop is offline.", raisedBy: "You", quote };
     const live = ideaTool(store, ideas, [project], fixtureIds.diagnostics, () => true);

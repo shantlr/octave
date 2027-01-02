@@ -60,12 +60,15 @@
 .idea-meta .quiet { margin: 0 -6px 0 auto; font-size: 13px; font-weight: 500; }
 .idea-meta .quiet:hover:enabled { background: #fff0ee; color: #b33441; }
 .idea-editor > .idea-counts { flex: none; }
+.idea-writing { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ideas .idea-writing { flex: 1 0 auto; }
+.ideas .idea-files { margin-top: 5px; }
 .dialog.ideas .note-text { flex: 1 0 110px; margin-top: 16px; padding: 0; border: 0; border-radius: 0; font-size: 16px; line-height: 1.6; }
 .idea-around { flex: none; margin-top: 8px; }
 .ideas .idea-around h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 550; color: var(--sub); }
 .idea-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--sub); }
 .idea-actions > span { margin-right: auto; min-width: 0; }
-.idea-actions .outline { color: var(--accent); font-weight: 600; }
+.idea-actions .idea-attach { margin-left: -6px; }
 .idea-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 18px; border-top: 1px solid var(--line); background: var(--side); font-size: 13px; color: var(--sub); }
 .idea-bar > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .idea-bar > .quiet { font-weight: 550; color: var(--accent); }
@@ -114,6 +117,9 @@
 /* The caret shows the focus. The field fills the dialog, so a ring would only draw lines across it. */
 .dialog.quick-idea .quick-idea-text:focus-visible { outline: none; }
 .quick-idea-text::placeholder { color: var(--sub); }
+.quick-idea-files { padding: 0 20px 8px; }
+.quick-idea-files:empty { display: none; }
+.quick-idea footer .idea-attach.quiet { height: 32px; margin-left: -6px; padding: 0 6px; font-size: 14px; font-weight: 400; color: var(--accent); }
 .dialog.quick-idea footer { gap: 10px; margin: 0; padding: 10px 14px 14px 20px; border: 0; }
 .dialog.quick-idea footer > span { font-size: 12px; }
 .quick-idea .primary { padding: 0 12px; }
@@ -126,6 +132,8 @@
 .linked-notes li button:hover { background: var(--bubble); }
 .linked-notes li [aria-current="true"] { background: var(--selected); color: var(--accent); }
 .linked-notes .note-text { flex: 1; min-height: 60px; padding: 4px 20px; font-size: 14px; }
+.linked-notes .idea-files { margin: 0; padding: 4px 17px; }
+.linked-notes .idea-files-problem { padding: 0 20px; }
 .linked-notes footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 14px 14px 20px; font-size: 12px; color: var(--sub); }
 .linked-notes footer > :first-child { flex: 1 0 auto; }
 

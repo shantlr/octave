@@ -1,9 +1,11 @@
-import { maxMessageLength, type Project } from "@octave/contracts";
+import type { Project } from "@octave/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, Icon } from "../controls.tsx";
 import { Select } from "../select.tsx";
 import { SubmitButton } from "../ui/submit-button.tsx";
-import { useDraft } from "../workspace.ts";
+import { useShortcuts } from "../ui/keys.ts";
+import { useDraft, useWorkspaceStore } from "../workspace.ts";
+import { useIdeaAttachments } from "./attachments.tsx";
 import type { IdeasControl } from "./use-ideas.ts";
 
 interface QuickIdeaProps {
@@ -25,6 +27,20 @@ export function QuickIdea({ projects, initialProjectId, discussionId, control, c
   const field = useRef<HTMLTextAreaElement>(null);
   const draft = useDraft({ type: "idea", projectId });
   const isBlank = draft.text.trim() === "";
+  const changeDraft = useWorkspaceStore((state) => state.changeDraft);
+  const attachments = useIdeaAttachments({
+    place: `draft of ${projectId}`,
+    text: draft.text,
+    disabled: coreStopped || isSaving,
+    field,
+    onEdit: draft.edit,
+    onAdd: async (change) => {
+      await changeDraft({ type: "idea", projectId }, change);
+      return true;
+    },
+  });
+  const content = useRef<HTMLDivElement>(null);
+  useShortcuts(content, [attachments.shortcut]);
   const hasFailed = control.notice?.hasFailed === true && control.notice.projectId === projectId;
 
   // The dialog has opened by now. Its first control is the project.
@@ -54,6 +70,7 @@ export function QuickIdea({ projects, initialProjectId, discussionId, control, c
 
   return (
     <Dialog label="New idea" className="quick-idea" onClose={leave}>
+      <div ref={content} {...attachments.events}>
       <div className="quick-idea-top">
         <Icon name="idea" />
         New idea <span>in</span>
@@ -74,21 +91,24 @@ export function QuickIdea({ projects, initialProjectId, discussionId, control, c
         className="quick-idea-text"
         aria-label="New idea"
         placeholder="What would you like to come back to?"
-        maxLength={maxMessageLength}
+        maxLength={attachments.maxLength}
         readOnly={coreStopped || isSaving}
-        value={draft.text}
-        onChange={({ target }) => draft.edit(target.value)}
+        value={attachments.body}
+        onChange={({ target }) => attachments.edit(target.value)}
       />
+      <div className="quick-idea-files">{attachments.list}</div>
       <footer>
+        {attachments.button}
         {hasFailed || draft.problem ? (
           <span role="alert">{hasFailed ? "Your idea is not saved. Try again." : draft.problem}</span>
         ) : (
-          <span role="status">{isBlank ? "" : "Esc keeps your draft"}</span>
+          <span>Paste or drop files</span>
         )}
-        <SubmitButton type="button" disabled={coreStopped || isSaving || isBlank} onClick={submit}>
+        <SubmitButton type="button" disabled={coreStopped || isSaving || isBlank || attachments.isImporting} onClick={submit}>
           Save idea
         </SubmitButton>
       </footer>
+      </div>
     </Dialog>
   );
 }

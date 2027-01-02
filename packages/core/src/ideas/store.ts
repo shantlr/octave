@@ -47,6 +47,11 @@ export class IdeaStore {
     this.#run(`UPDATE ideas SET removed_at = ? WHERE id = ?`, removedAt, id);
   }
 
+  /** With files that only an Undo still needs. */
+  removedWithFiles() {
+    return this.#ideas(`WHERE removed_at IS NOT NULL AND instr(text, '.octave/attachments/')`);
+  }
+
   /** Also the removed ones. */
   ofProject(projectId: string) {
     return this.#ideas(`WHERE project_id = ?`, projectId);
@@ -54,6 +59,10 @@ export class IdeaStore {
 
   link({ ideaId, discussionId }: IdeaLink) {
     this.#run(`INSERT INTO idea_links (idea_id, discussion_id) VALUES (?, ?)`, ideaId, discussionId);
+  }
+
+  hasLink({ ideaId, discussionId }: IdeaLink) {
+    return this.#all(`SELECT 1 FROM idea_links WHERE idea_id = ? AND discussion_id = ?`, ideaId, discussionId).length > 0;
   }
 
   addSuggestion({ id, projectId, text, sources, status }: IdeaSuggestion, topic: string) {

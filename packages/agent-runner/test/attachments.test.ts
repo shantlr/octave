@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { attachmentMarker, cleanAttachments, listAttachments, prepareAttachments } from "../src/attachments.ts";
+import { attachmentMarker, cleanAttachments, isReadable, listAttachments, prepareAttachments } from "../src/attachments.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -84,4 +84,48 @@ test("a file that arrives while Octave runs is never cleaned up", () => {
   writeFileSync(join(data, "attachments", id, ".gitignore"), attachmentMarker(id));
   cleanAttachments(data, before, () => new Set());
   expect(existsSync(join(data, "attachments", id))).toBe(true);
+});
+
+test("whatever an import or a cleanup left between two steps goes with the next one", () => {
+  const { data } = fixture();
+  const left = (...files: [name: string, text: (id: string) => string][]) => {
+    const id = randomUUID();
+    mkdirSync(join(data, "attachments", id));
+    for (const [name, text] of files) writeFileSync(join(data, "attachments", id, name), text(id));
+    return id;
+  };
+  const marker = [".gitignore", attachmentMarker] as [string, (id: string) => string];
+  const ours = [left(), left(marker), left([".gitignore", (id) => attachmentMarker(id).slice(0, 9)]), left(marker, ["half.pdf", () => "%PD"])];
+  const others = [left(["photo.png", () => "x"]), left([".gitignore", () => "node_modules"]), left(marker, ["one", () => "1"], ["two", () => "2"])];
+  expect(cleanAttachments(data, listAttachments(data), () => new Set())).toEqual([]);
+  const there = readdirSync(join(data, "attachments"));
+  expect(ours.filter((id) => there.includes(id))).toEqual([]);
+  expect(others.filter((id) => there.includes(id))).toEqual(others);
+  // A repeated removal finds nothing, and that is fine.
+  expect(cleanAttachments(data, ours, () => new Set())).toEqual([]);
+});
+
+test("one file that cannot be deleted is reported, and does not keep the others", () => {
+  const { data, id } = fixture();
+  const folder = join(data, "attachments", id);
+  writeFileSync(join(folder, ".gitignore"), attachmentMarker(id));
+  const second = randomUUID();
+  mkdirSync(join(data, "attachments", second));
+  chmodSync(folder, 0o500);
+  try {
+    expect(cleanAttachments(data, [id, second], () => new Set())).toEqual([id]);
+    expect(existsSync(join(data, "attachments", second))).toBe(false);
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+  expect(cleanAttachments(data, [id], () => new Set())).toEqual([]);
+  expect(existsSync(folder)).toBe(false);
+});
+
+test("only a file that is there can be sent", () => {
+  const { data, id } = fixture();
+  expect(isReadable(data, { id, name: 'a "quoted" file.txt' })).toBe(true);
+  expect(isReadable(data, { id, name: "other.txt" })).toBe(false);
+  symlinkSync(join(data, "attachments", id, 'a "quoted" file.txt'), join(data, "attachments", id, "link.txt"));
+  expect(isReadable(data, { id, name: "link.txt" })).toBe(false);
 });

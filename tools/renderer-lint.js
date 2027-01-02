@@ -17,6 +17,7 @@ export const submitsNothing = {
   "conversation/message-thread.tsx": ["Allow once", "Allow for session"],
   "conversation/pane-button.tsx": ["header-action pane-button"],
   "handoff/suggestions-panel.tsx": ["Add all"],
+  "ideas/idea-editor.tsx": ["Start discussion"],
   "ideas/ideas-view.tsx": ["New idea"],
   "implementation/implementation-view.tsx": ["nameChoice(choice, implementation)"],
   "implementation/process-warning.tsx": ["View {count}"],

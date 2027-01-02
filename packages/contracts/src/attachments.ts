@@ -4,6 +4,16 @@ export interface Attachment {
   path: string;
 }
 
+/** What the preview of a stored file shows. */
+export type AttachmentPreview =
+  /** `data` is Base64. */
+  | { type: "image"; bytes: number; mediaType: string; data: string }
+  | { type: "text"; bytes: number; text: string; /** There is more in the file. */ isCut: boolean }
+  /** For a frame. */
+  | { type: "pdf"; bytes: number; address: string }
+  | { type: "other"; bytes: number }
+  | { type: "missing" };
+
 export const attachmentId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
 export function validAttachmentName(name: unknown): name is string {
@@ -36,10 +46,19 @@ export function splitAttachments(draft: string) {
   return { body: body.join("\n"), files };
 }
 
+/** Every stored file that a saved text refers to, wherever the text names it. Whoever deletes files asks this first. */
+export const attachmentIdsIn = (text: string) => new Set([...text.matchAll(/\.octave\/attachments\/([a-f0-9-]+)\//g)].map((match) => match[1]!));
+
 /** The words to name a message after. A message with only attachments is named after the first file. */
 export function titleSource(text: string) {
   const { body, files } = splitAttachments(text);
   return body.trim() || files[0]?.name || text;
+}
+
+/** Adds files to a text that can have some already. A file that is there stays where it is. */
+export function addAttachments(text: string, added: readonly Attachment[]) {
+  const { body, files } = splitAttachments(text);
+  return withAttachments(body, [...files, ...added.filter(({ id }) => !files.some((file) => file.id === id))]);
 }
 
 export function withAttachments(body: string, files: Attachment[]) {

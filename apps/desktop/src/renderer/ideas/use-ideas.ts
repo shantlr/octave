@@ -5,7 +5,8 @@ import { sendDraft } from "../submissions.ts";
 import type { DiscussionPanes } from "../panes.ts";
 import type { WorkspaceState } from "../workspace-state.ts";
 import { newId, type PageView } from "./page-view.ts";
-import { ensureSaved } from "./written-notes.ts";
+import { filesSettled, listNames } from "./idea-files.ts";
+import { ensureSaved, writtenNote } from "./written-notes.ts";
 
 /** A passage to go to. The conversation takes it once. */
 export interface SourceJump {
@@ -29,11 +30,17 @@ interface IdeasOptions {
   onReopen: (discussionId: string) => Promise<boolean>;
 }
 
-type StartRejection = Extract<IdeasResults["idea.start"], { status: "rejected" }>["reason"];
-const refusals: Partial<Record<StartRejection, string>> = {
+type StartRejection = Extract<IdeasResults["idea.start"], { status: "rejected" }>;
+const refusals: Partial<Record<StartRejection["reason"], string>> = {
   "empty-idea": "One of these notes is empty. Write something in it, or leave it out.",
   "too-long": "These notes are too long for one message. Choose fewer.",
 };
+
+function refusalOf(answer: StartRejection) {
+  if (answer.reason !== "missing-files") return refusals[answer.reason] ?? "No discussion was started. Try again.";
+  const names = listNames(answer.names);
+  return `${names} could not be read, so no discussion was started. Your ideas are unchanged. Remove ${answer.names.length === 1 ? "it" : "them"} or attach ${answer.names.length === 1 ? "it" : "them"} again.`;
+}
 
 const without = <Item>(items: ReadonlySet<Item>, gone: Item[]) => new Set([...items].filter((item) => !gone.includes(item)));
 
@@ -50,6 +57,8 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
   /** Of the editor in the Ideas dialog, until the window closes. */
   const editorWidth = useRef<number>(undefined);
   const isStarting = useRef(false);
+  /** The last try that got no answer. */
+  const starting = useRef<{ key: string; discussionId: string }>(undefined);
   /** By project, until the window closes. Nothing on screen depends on it while the dialog is open. */
   const views = useRef(new Map<string, PageView>());
 
@@ -62,11 +71,19 @@ export function useIdeas({ panes, onProblem, onShow, onReopen }: IdeasOptions) {
     if (!workspace || !project || isStarting.current) return;
     isStarting.current = true;
     try {
+      // Files that were just pasted belong to the idea, too.
+      const unfinished = (await Promise.all(ideaIds.map(filesSettled))).filter(Boolean);
+      if (unfinished.length > 0) return onProblem(`${unfinished.join(" ")} No discussion was started.`);
       const areSaved = await Promise.all(ideaIds.map(ensureSaved));
       if (areSaved.includes(false)) return onProblem("The last words of a note are not saved, so nothing was sent. Try again.");
-      const discussionId = `discussion-${crypto.randomUUID()}`;
+      const { notes } = useWorkspaceStore.getState().workspace!.ideas;
+      const key = JSON.stringify([projectId, ideaIds.map((id) => [id, writtenNote(id)?.text ?? notes.find((note) => note.id === id)?.text])]);
+      // Until there is an answer, the same ideas ask for the same discussion, so trying again never starts two.
+      const discussionId = starting.current?.key === key ? starting.current.discussionId : `discussion-${crypto.randomUUID()}`;
+      starting.current = { key, discussionId };
       const created = await window.octave.ideas.start(discussionId, projectId, ideaIds).catch(() => undefined);
-      if (created?.status !== "accepted") return onProblem((created && refusals[created.reason]) ?? "No discussion was started. Try again.");
+      if (created) starting.current = undefined;
+      if (created?.status !== "accepted") return onProblem(created ? refusalOf(created) : "No discussion was started. Try again.");
       const agent = resolveAgent(workspace, project, { agent: null });
       const sent = agent && await sendDraft(discussionId, created.text, (id) =>
         window.octave.submitMessage(discussionId, id, created.text, agent),

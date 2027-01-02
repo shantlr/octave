@@ -1,3 +1,4 @@
+import { ideaWords } from "@octave/contracts";
 import type { AgentTool } from "../agent.ts";
 import type { Store } from "../store.ts";
 import type { Ideas } from "./ideas.ts";
@@ -28,7 +29,7 @@ export function ideaTool(store: Store, ideas: Ideas, projects: string[], live: s
         if (!available() || typeof project !== "string" || !projects.includes(project)) return error;
         if (goal === undefined) {
           const items = [...store.ideas.ofProject(project), ...store.ideas.suggestionsOf(project)];
-          return { text: JSON.stringify(items.map(({ id, text }) => ({ id, text }))), isError: false };
+          return { text: JSON.stringify(items.map(({ id, text }) => ({ id, text: ideaWords(text) }))), isError: false };
         }
         if (!valid(goal) || !valid(benefit) || !valid(quote) || (match && !valid(match)) ||
           (raisedBy !== "You" && raisedBy !== "Octave")) return error;

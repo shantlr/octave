@@ -307,7 +307,7 @@ test("the Ideas of a project come when they are opened, with what changed meanwh
 
   window.loader.ideas("p");
   window.handle({ type: "idea.save", ideaId: "idea-b", projectId: "p", text: "Changed", source: null });
-  window.handle({ type: "idea.remove", ideaId: "idea-c" });
+  window.handle({ type: "idea.remove", ideaId: "idea-c", canUndo: true });
   window.hear();
   await window.settle();
   expect(loads(window.asked)).toEqual(["ideas of p"]);

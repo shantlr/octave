@@ -1,4 +1,4 @@
-import { withoutDesignRequest, withoutHtml, type DecisionRecord, type DraftInput, type DraftSource, type Entry, type Idea, type RunStatus } from "@octave/contracts";
+import { ideaWords, withoutDesignRequest, withoutHtml, type DecisionRecord, type DraftInput, type DraftSource, type Entry, type Idea, type RunStatus } from "@octave/contracts";
 import { buildDiscussionHandoff, type HandoffLimits } from "../discussion-handoff.ts";
 
 /** More than a handoff to a new session, because a draft is about the whole discussion and is asked for on purpose. */
@@ -33,7 +33,8 @@ export function buildDraftInput({ discussionId, decisions, messages, notes, excl
 
   const completed = messages.filter(({ runStatus }) => runStatus === "completed");
   const readable = completed.filter(({ id }) => !withheld.has(id)).map((message) => ({ ...message, text: message.role === "user" ? withoutDesignRequest(withoutHtml(message.text)) : withoutHtml(message.text) }));
-  const written = notes.filter(({ text }) => text.trim() !== "");
+  // The agent of a draft reads no files. Their names say that there is more.
+  const written = notes.map((note) => ({ ...note, text: ideaWords(note.text) })).filter(({ text }) => text.trim() !== "");
   const noteCharacters = written.reduce((sum, { text }) => sum + text.length, 0);
   const omitted = { messages: 0, characters: 0, unfinishedMessages: messages.length - completed.length, withheldMessages: completed.length - readable.length };
 

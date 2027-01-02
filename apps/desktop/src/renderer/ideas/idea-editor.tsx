@@ -6,6 +6,7 @@ import { useShortcuts } from "../ui/keys.ts";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { IdeaDate, RelatedCounts } from "./idea-list.tsx";
 import type { RelatedWork } from "./ideas-state.ts";
+import { useImports } from "./idea-files.ts";
 import { DiscussionLink, Sources } from "./links.tsx";
 import { NoteEditor } from "./note-editor.tsx";
 import type { IdeasControl } from "./use-ideas.ts";
@@ -29,6 +30,8 @@ interface IdeaEditorProps {
 export function IdeaEditor({ ideaId, idea, isNew, project, workspace, work, control, coreStopped, onDelete }: IdeaEditorProps) {
   const pane = useRef<HTMLElement>(null);
   const written = useWrittenNote(ideaId);
+  // A file that is on its way would join an idea that is gone.
+  const { isImporting } = useImports(ideaId);
   // Chosen ideas have a button with these keys. In here, they must never start a discussion by surprise.
   useShortcuts(pane, [{ ...send, editing: true, disabled: true, run: () => {} }]);
   // Its first words are on their way, so there is nothing to delete yet.
@@ -40,18 +43,19 @@ export function IdeaEditor({ ideaId, idea, isNew, project, workspace, work, cont
         <span>{project.name}</span>
         <span aria-hidden>/</span>
         <IdeaDate createdAt={idea?.createdAt} />
-        <Button type="button" className="quiet" disabled={coreStopped || isArriving} onClick={onDelete}>
+        <Button type="button" className="quiet" disabled={coreStopped || isArriving || isImporting} onClick={onDelete}>
           Delete
         </Button>
       </div>
       <RelatedCounts work={work} />
-      <NoteEditor ideaId={ideaId} projectId={project.id} idea={idea} isNew={isNew} label="Note" placeholder="What do you want to come back to?" disabled={coreStopped}>
-        {({ text, status }) => (
+      <NoteEditor ideaId={ideaId} projectId={project.id} idea={idea} isNew={isNew} label="Note" placeholder="What do you want to come back to?" disabled={coreStopped} area={pane}>
+        {({ text, status, attach }) => (
           <>
             {idea && <Around note={idea} workspace={workspace} control={control} coreStopped={coreStopped} />}
             <div className="idea-actions">
+              {attach}
               {status}
-              <Button type="button" className="outline" disabled={coreStopped || text.trim() === ""} onClick={() => control.start(project.id, [ideaId])}>
+              <Button type="button" className="primary" disabled={coreStopped || text.trim() === ""} onClick={() => control.start(project.id, [ideaId])}>
                 Start discussion
               </Button>
             </div>

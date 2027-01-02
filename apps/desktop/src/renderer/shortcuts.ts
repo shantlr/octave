@@ -20,6 +20,8 @@ export const openIdeasKey = modShift("I");
 export const pickerKeys = ["M", "L", "E"].map(modShift);
 /** The buttons in the header of a conversation. Goal takes the place of Brief. */
 export const paneKeys = { brief: modShift("B"), studio: modShift("S"), goal: modShift("G"), memory: modShift("K"), review: modShift("D"), terminal: modShift("T") };
+/** In an idea. */
+export const attachKey = modShift("A");
 /** Expands the Studio and brings the conversation back. The main process reads the same key in the pages of mockups. */
 export const expandKey = modShift("F");
 /** The buttons at the top of a review, while the focus is in it. There, they come before the picker with the same key. */

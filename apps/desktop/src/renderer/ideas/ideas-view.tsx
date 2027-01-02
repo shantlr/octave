@@ -1,6 +1,6 @@
 import type { WorkspaceData } from "../workspace-state.ts";
 import { ideaTitle, matchesSearch, type Idea, type Project } from "@octave/contracts";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BeforeClose, Dialog, Icon } from "../controls.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
 import { ariaKeys, label, newDiscussion, newIdeaKey, settingsKey } from "../shortcuts.ts";
@@ -126,12 +126,29 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
     browse("inbox");
     open(id);
   }
+  // Undo ends with this dialog, and then the files of deleted ideas can go.
+  const undoable = useRef(new Set<string>());
+  const hasLeft = useRef(false);
+  const forget = (ids: string[]) => {
+    // As many as one command takes. What does not arrive is cleaned up at the next start.
+    for (let start = 0; start < ids.length; start += 100) void window.octave.ideas.forget(ids.slice(start, start + 100)).catch(() => {});
+  };
+  useEffect(() => {
+    hasLeft.current = false;
+    return () => {
+      hasLeft.current = true;
+      forget([...undoable.current]);
+      undoable.current.clear();
+    };
+  }, []);
   const remove = async (idea: Idea) => {
     // It is an ordinary idea from now on, so its words do not come back as a new one.
     if (idea.id === draftId) setDraftId(newId());
-    const result = await window.octave.ideas.remove(idea.id).catch(() => undefined);
+    const result = await window.octave.ideas.remove(idea.id, true).catch(() => undefined);
     setFailure(result?.status === "accepted" ? "" : "The idea was not deleted. Try again.");
     if (result?.status !== "accepted") return;
+    if (hasLeft.current) forget([idea.id]);
+    else undoable.current.add(idea.id);
     if (control.checked.has(idea.id)) control.toggle(idea.id);
     setRemoved((current) => [...current, { idea, tab, search }]);
   };
@@ -140,6 +157,7 @@ export function IdeasView({ project, place, workspace, control, coreStopped, pro
     const result = await window.octave.ideas.restore(idea.id).catch(() => undefined);
     setFailure(result?.status === "accepted" ? "" : "The idea did not come back. Try again.");
     if (result?.status !== "accepted") return;
+    undoable.current.delete(idea.id);
     setRemoved((current) => current.filter((item) => item !== removal));
     setTab(removal.tab);
     setSearch(matchesSearch(idea, removal.search) ? removal.search : "");

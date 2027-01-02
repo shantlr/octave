@@ -1,4 +1,4 @@
-import { ideaTitle, type Idea } from "@octave/contracts";
+import { ideaTitle, splitAttachments, type Idea } from "@octave/contracts";
 import type { KeyboardEvent } from "react";
 import { Checkbox, Icon } from "../controls.tsx";
 import type { RelatedWork } from "./ideas-state.ts";
@@ -32,12 +32,14 @@ export function IdeaList({ items, openId, checked, related, onOpen, onBrowse, on
     <ul className="idea-rows" data-choosing={checked.size > 0 || undefined} onKeyDown={move}>
       {items.map(({ id, text, createdAt }) => {
         const title = text.trim() ? ideaTitle(text) : createdAt ? "Empty note" : "New idea";
+        const { body, files } = splitAttachments(text);
+        const rest = body.trim().replace(/^[^\n]*/, "").trim();
         return (
           <li key={id} className="idea-row" data-row={id}>
             <button type="button" className="idea-select" aria-current={id === openId || undefined} onClick={() => onOpen(id)}>
               <span>
                 <b>{title}</b>
-                <small>{text.trim().replace(/^[^\n]*/, "").trim()}</small>
+                <small>{[files.length > 0 && `${files.length} attached`, rest].filter(Boolean).join(" · ")}</small>
                 <RelatedCounts work={related.get(id)} isShort />
               </span>
               <IdeaDate createdAt={createdAt} />

@@ -1,6 +1,6 @@
 import { parseTweakCommit } from "./design-tweaks.ts";
 import { maxMessageLength, maxNoteLength } from "./limits.ts";
-import { attachmentId, validAttachmentName, type Attachment } from "./attachments.ts";
+import { attachmentId, validAttachmentName, type Attachment, type AttachmentPreview } from "./attachments.ts";
 export * from "./attachments.ts";
 export * from "./agents.ts";
 export * from "./brief.ts";
@@ -547,7 +547,7 @@ type FileAction = { type: "session.file"; action: "download" | "video" | "reveal
 export type WindowContent = "workspace" | "error";
 
 export interface OctieQuestion { type: "octie.ask"; text: string; selection: AgentSelection }
-export type Command = OctieQuestion | FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | { type: "design.picture"; wanted: WantedPicture } | BriefExportCommand;
+export type Command = OctieQuestion | FileAction | StorageCommand | UpdateCommand | EditorCommand | CoreCommand | ImplementationReadCommand | CompletionCommand | FeatureCommand | CommitsCommand | ReviewReadCommand | ChooseRepositoryCommand | { type: "instance.summary" } | { type: "window.ready"; shows: WindowContent } | { type: "attachment.save"; name: string; bytes: Uint8Array } | { type: "attachment.load"; attachmentId: string; name: string } | { type: "attachment.preview"; attachmentId: string; name: string } | { type: "text.copy"; text: string } | { type: "link.open"; address: string } | { type: "image.export"; fileName: string; data: string } | { type: "brief.export"; fileName: string; text: string } | { type: "design.export"; fileName: string; html: string } | { type: "design.picture"; wanted: WantedPicture } | BriefExportCommand;
 
 export interface CommandResults extends PromptResults, IdeasResults, BriefResults, DesignsResults, ReviewResults, CommitsResults, MemoryResults, ImplementationResults, CompletionResults, FeatureResults, UpdateResults, EditorResults {
   "storage.inspect": StorageUsage;
@@ -619,6 +619,7 @@ export interface CommandResults extends PromptResults, IdeasResults, BriefResult
   "attachment.save": Attachment;
   "session.file": { error: string } | { url: string } | { saved: boolean } | { revealed: true };
   "attachment.load": FileContent;
+  "attachment.preview": AttachmentPreview;
   "text.copy": null;
   "link.open": { status: "opened" | "failed" };
   "image.export": { status: "saved" | "cancelled" | "failed" };
@@ -723,6 +724,7 @@ export interface OctaveBridge {
   sessionFile(file: SessionFile, action: FileAction["action"]): Promise<CommandResults["session.file"]>;
   /** The stored copy as a picture. Any other file gives no content. */
   loadAttachment(id: string, name: string): Promise<FileContent>;
+  previewAttachment(id: string, name: string): Promise<AttachmentPreview>;
   completion: CompletionBridge;
   features: FeatureBridge;
   updates: UpdatesBridge;
@@ -1206,12 +1208,13 @@ export function parseCommand(value: unknown): Command {
       if (source.type !== "attachment.load" && source.type !== "review.preview") throw new InvalidCommandError("Invalid source");
       return { type: "session.file", action, file: source };
     }
-    case "attachment.load": {
+    case "attachment.load":
+    case "attachment.preview": {
       fields("attachmentId", "name");
       const { attachmentId: stored, name } = input;
       if (typeof stored !== "string" || !attachmentId.test(stored)) throw new InvalidCommandError("Invalid attachment id");
       if (!validAttachmentName(name)) throw new InvalidCommandError("Invalid attachment name");
-      return { type: "attachment.load", attachmentId: stored, name };
+      return { type: input["type"], attachmentId: stored, name };
     }
     case "text.copy":
       fields("text");

@@ -1,17 +1,16 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Notification } from "electron";
 import { notificationFor, parseSettings, readSettings } from "./notifications.ts";
 import { join } from "node:path";
 import { app, clipboard, dialog, protocol, ipcMain, Menu, session, shell, type BrowserWindow } from "electron";
 import studioInspector from "virtual:studio-inspector";
-import { designPolicy, attachment, channels, hasDesignPolicy, InvalidCommandError, maxAttachmentBytes, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
+import { designPolicy, channels, hasDesignPolicy, InvalidCommandError, maxAttachmentBytes, maxImageBytes, isLive, isPreparing, parseCommand, type BriefExportCommand, type BriefResults, type Command, type InstanceSummary, type RunStatus, type UpdateState, type WorkspaceEvent } from "@octave/contracts";
 import { imageTypeOf } from "@octave/core/image";
 import { localImage } from "@octave/core/local-image";
 import { createDiagnostics } from "@octave/core/diagnostics";
-import { attachmentMarker } from "@octave/agent-runner/attachments";
 import type { AgentControl } from "../core/protocol.ts";
+import { pdfResponse, previewAttachment, saveAttachment } from "./attachment-files.ts";
 import { sessionFile, videoResponse } from "./session-files.ts";
 import { CoreProcess } from "./core-process.ts";
 import { mockupResource, readMockupResource } from "./mockup-pages.ts";
@@ -40,7 +39,7 @@ const giveUpLimit = 8000;
 
 function start() {
   // Standard URL resolution lets Chromium resolve images created after the page loads.
-  protocol.registerSchemesAsPrivileged([{ scheme: "octave-video", privileges: { standard: true, stream: true, secure: true } }, { scheme: "octave-studio", privileges: { standard: true } }]);
+  protocol.registerSchemesAsPrivileged([{ scheme: "octave-video", privileges: { standard: true, stream: true, secure: true } }, { scheme: "octave-pdf", privileges: { standard: true, stream: true, secure: true } }, { scheme: "octave-studio", privileges: { standard: true } }]);
   const launch = app.isPackaged ? packagedLaunch(app.getPath("appData"), app.getPath("exe"), packagedCheckout() ?? app.getAppPath()) : parseLaunch(process.env[launchVariable]);
   const paths = prepareProfile(launch.profile);
 
@@ -458,17 +457,8 @@ function run(launch: Launch, paths: ProfilePaths) {
       hasBeenReady = true;
       return null;
     }
-    if (command.type === "attachment.save") {
-      const id = randomUUID();
-      const folder = join(paths.data, "attachments", id);
-      // Reserve the working copy's .gitignore for Octave.
-      const name = command.name.toLowerCase() === ".gitignore" ? "attached.gitignore" : command.name;
-      const file = join(folder, name);
-      return mkdir(folder, { recursive: true, mode: 0o700 })
-        .then(() => writeFile(join(folder, ".gitignore"), attachmentMarker(id), { flag: "wx" }))
-        .then(() => writeFile(file, command.bytes, { flag: "wx", mode: 0o600 }))
-        .then(() => attachment(id, name));
-    }
+    if (command.type === "attachment.save") return saveAttachment(paths.data, command.name, command.bytes);
+    if (command.type === "attachment.preview") return previewAttachment(paths.data, { id: command.attachmentId, name: command.name });
     if (command.type === "attachment.load") return localImage(join(paths.data, "attachments", command.attachmentId, command.name), maxAttachmentBytes);
     if (command.type === "text.copy") {
       return Promise.resolve(clipboard.writeText(command.text)).then(() => null);
@@ -575,6 +565,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     protocol.handle("octave-video", request => core
       ? videoResponse(core, paths.data, request).catch(() => new Response(null, { status: 404 }))
       : new Response(null, { status: 503 }));
+    protocol.handle("octave-pdf", ({ url }) => pdfResponse(paths.data, url).catch(() => new Response(null, { status: 404 })));
     // A separate response policy allows scripts in an opaque sandbox without relaxing the app's script policy.
     protocol.handle("octave-studio", async ({ url }) => {
       const picture = /^octave-studio:\/\/picture\/([a-f0-9]{64})$/.exec(url);
