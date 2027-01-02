@@ -37,7 +37,8 @@ async function start(file: SessionFile, key: string) {
 }
 
 export function useDownload(file: SessionFile) {
-  const key = JSON.stringify(file);
+  // The same file once it turned out that its image is not the saved one.
+  const key = JSON.stringify({ ...file, image: undefined });
   const state = useSyncExternalStore(useCallback((notify) => watch(key, notify), [key]), () => states.get(key));
   return {
     state,

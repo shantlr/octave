@@ -3,13 +3,14 @@ import { useShallow } from "zustand/react/shallow";
 import { useWorkspaceStore } from "./workspace.ts";
 import { entriesOf } from "./conversation/selectors.ts";
 import type { ImageTarget } from "./panes.ts";
-import { maxImageBytes, runnerFileProblems, type ImageRequest, type ReviewResults } from "@octave/contracts";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { maxImageBytes, maxOpenedImageBytes, runnerFileProblems, type ImageRequest, type ReviewResults } from "@octave/contracts";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PathTips, usePathTip } from "./files/path-tip.tsx";
 import { RunnerProblem } from "./files/runner-problem.tsx";
 import { ImageGroup, ImageMembers, nameOf } from "./image-group.tsx";
 import { addressOf } from "./review/image-view.tsx";
 import { explainContent } from "./review/review-text.ts";
+import { useSlow } from "./use-slow.ts";
 
 export const ImageEntry = createContext<string | undefined>(undefined);
 /** Whether the reply can still create the images that it mentions. */
@@ -43,11 +44,21 @@ type Preview = ReviewResults["review.preview"];
 type Image = Extract<Preview, { type: "image" }>;
 const loaded = new EventTarget();
 
-function useFile(discussionId: string, path: string, entryId?: string, image?: ImageRequest, attempt = 0) {
+let lastLoad = Promise.resolve();
+/** A load that was cancelled still takes memory until it ends, so the next one waits for that. */
+function afterLast(isWanted: () => boolean, load: () => Promise<Preview>) {
+  const next = lastLoad.then(() => (isWanted() ? load() : undefined));
+  lastLoad = next.then(() => {}, () => {});
+  return next;
+}
+
+/** Loads nothing without an attempt. */
+function useFile(discussionId: string, path: string, entryId: string | undefined, image: ImageRequest | undefined, attempt: number | undefined, version?: string) {
   const [content, setContent] = useState<Preview>();
   useEffect(() => {
     let current = true;
     setContent(undefined);
+    if (attempt === undefined) return;
     const key = JSON.stringify([discussionId, entryId, path]);
     const receive = (event: Event) => {
       current = false;
@@ -55,11 +66,13 @@ function useFile(discussionId: string, path: string, entryId?: string, image?: I
     };
     const isInReply = image === "inline" || image === "seen";
     if (isInReply) loaded.addEventListener(key, receive);
-    void window.octave.review.preview(discussionId, path, entryId, image).then(
+    const load = () => window.octave.review.preview(discussionId, path, entryId, image, version);
+    void (image === "once" ? afterLast(() => current, load) : load()).then(
       (result) => {
-        if (!current) return;
+        if (!current || !result) return;
         setContent(result);
-        if (image && !isInReply && result.type === "image") loaded.dispatchEvent(new CustomEvent(key, { detail: result }));
+        // A larger one is only for the person who opened it.
+        if (image && !isInReply && result.type === "image" && result.bytes <= maxImageBytes) loaded.dispatchEvent(new CustomEvent(key, { detail: result }));
       },
       () => { if (current) setContent({ type: "unavailable", reason: "changing" }); },
     );
@@ -67,7 +80,7 @@ function useFile(discussionId: string, path: string, entryId?: string, image?: I
       current = false;
       loaded.removeEventListener(key, receive);
     };
-  }, [discussionId, path, entryId, image, attempt]);
+  }, [discussionId, path, entryId, image, attempt, version]);
   return content;
 }
 
@@ -148,6 +161,23 @@ interface PictureProps {
   fallback: ReactNode;
 }
 
+/** The page would hold the text of a large image several times, and work with all of it. So it gets a short address instead. */
+function useAddress(image: Image, path: string) {
+  const isLarge = image.bytes > maxImageBytes;
+  const text = useMemo(() => (isLarge ? undefined : addressOf(image, path)), [image, path, isLarge]);
+  const [short, setShort] = useState<{ image: Image; address: string }>();
+  useLayoutEffect(() => {
+    if (!isLarge) return;
+    const address = URL.createObjectURL(new Blob([Uint8Array.fromBase64(image.data)], { type: image.mediaType }));
+    setShort({ image, address });
+    return () => {
+      URL.revokeObjectURL(address);
+      setShort(undefined);
+    };
+  }, [image, isLarge]);
+  return isLarge ? (short?.image === image ? short.address : undefined) : text;
+}
+
 /** Outside of a turn, such as in the file pane, the preview has only this picture. */
 function Picture(props: PictureProps) {
   const isGrouped = useContext(ImageMembers) !== null;
@@ -157,16 +187,17 @@ function Picture(props: PictureProps) {
 function GroupedPicture({ discussionId, entryId, path, image, isImageRequest, fallback }: PictureProps) {
   const members = useContext(ImageMembers)!;
   const button = useRef<HTMLButtonElement>(null);
-  const address = addressOf(image, path)!;
+  const address = useAddress(image, path);
   const [broken, setBroken] = useState<Image>();
   const [drawn, setDrawn] = useState<Image>();
   const name = nameOf(path);
   const tip = usePathTip(path);
-  const member = useMemo(() => ({ path, address, file: { type: "review.preview" as const, discussionId, path, ...(isImageRequest && { image: "open" as const }), ...(entryId && { entryId }) } }), [path, address, discussionId, entryId, isImageRequest]);
+  const member = useMemo(() => address === undefined ? undefined : ({ path, address, file: { type: "review.preview" as const, discussionId, path, ...(isImageRequest && { image: image.bytes > maxImageBytes ? "retry" as const : "open" as const }), ...(entryId && { entryId }) } }), [path, address, discussionId, entryId, image, isImageRequest]);
   // Only once it was drawn, because a damaged file also arrives as an image.
   const isDrawn = drawn === image;
-  useEffect(() => (isDrawn ? members.join(button.current!, member) : undefined), [members, member, isDrawn]);
+  useEffect(() => (isDrawn && member ? members.join(button.current!, member) : undefined), [members, member, isDrawn]);
   if (broken === image) return fallback;
+  if (!member) return null;
   return (
     <button ref={button} className="file-thumbnail" {...tip} onClick={() => members.open(member)} aria-label={`Enlarge ${name}`}>
       <img src={address} alt={name} onLoad={() => setDrawn(image)} onError={() => setBroken(image)} />
@@ -209,38 +240,92 @@ export function GeneratedImages({ paths, unassigned = false }: { paths: string[]
   );
 }
 
+interface ImageLoad {
+  image: ImageRequest | undefined;
+  version?: string;
+  attempt: number;
+}
+
+interface FileBodyProps {
+  discussionId: string;
+  path: string;
+  line: number | undefined;
+  image: ImageTarget | undefined;
+  /** Whether this is about the file itself, and not about an image that was saved with the message. */
+  onFromDisk: (isFromDisk: boolean) => void;
+}
+
 /** The content of a file in the pane beside the discussion. */
-export function FileBody({ discussionId, path, line = 0, image }: { image: ImageTarget | undefined; discussionId: string; path: string; line: number | undefined }) {
-  const [attempt, retry] = useState(0);
-  const content = useFile(discussionId, path, image?.entryId, image && (attempt ? "retry" : "open"), attempt);
+export function FileBody({ discussionId, path, line = 0, image, onFromDisk }: FileBodyProps) {
+  // Undefined after Cancel.
+  const [load, setLoad] = useState<ImageLoad | undefined>({ image: image && "open", attempt: 0 });
+  // What a button was pressed in. It stays until the answer takes a moment, and comes back after Cancel.
+  const [before, setBefore] = useState<Preview>();
+  const loadedContent = useFile(discussionId, path, image?.entryId, load?.image, load?.attempt, load?.version);
+  const content = load ? loadedContent : before;
+  const isSlow = useSlow(!content);
   const mark = useRef<HTMLElement>(null);
   useEffect(() => { mark.current?.scrollIntoView({ block: "center" }); }, [content]);
+  useEffect(() => {
+    if (content) onFromDisk(content.type === "oversized" || content.type === "large" || (content.type === "image" && content.bytes > maxImageBytes));
+  }, [content, onFromDisk]);
+  const label = !image && !before ? "Loading file" : before?.type === "oversized" && load?.image === "retry" ? "Checking file size" : "Loading image";
   return <>
-    <Opal waiting={!content} label={image ? "Loading image" : "Loading file"} />
-    {content && render(content)}
+    <Opal waiting={!content} label={label} />
+    {content ? render(content) : before && (isSlow ? (
+      <div className="image-failure">
+        <div>{label}…</div>
+        <button className="outline" onClick={() => setLoad(undefined)}>Cancel</button>
+      </div>
+    ) : <ImageFailure path={path} content={before} />)}
   </>;
 
+  /** Without a version, the usual limit applies. */
+  function start(from: Preview, version?: string) {
+    // A damaged image would keep its bytes in memory.
+    setBefore(from.type === "image" ? { type: "binary", bytes: from.bytes } : from);
+    setLoad({ image: version === undefined ? "retry" : "once", attempt: (load?.attempt ?? 0) + 1, ...(version !== undefined && { version }) });
+  }
+
   function render(content: Preview) {
-    if (image || content.type === "image") {
-      const failure = (
-        <div className="image-failure">
-          <code>{path}</code>
-          <div role="alert">{imageProblem(content)}</div>
-          <button className="outline" onClick={() => retry(n => n + 1)}>Retry</button>
-        </div>
-      );
+    if (image || before || content.type === "image" || content.type === "oversized") {
+      const failure = <ImageFailure path={path} content={content} onStart={(version) => start(content, version)} />;
       return content.type === "image" ? <Picture discussionId={discussionId} entryId={image?.entryId} path={path} image={content} isImageRequest={image !== undefined} fallback={failure} /> : failure;
     }
     if (content.type === "ambiguous" || content.type === "temporary-missing") return <p>{imageProblem(content)}</p>;
-    if (content.type === "runner-problem") return <RunnerProblem problem={content.problem} onRetry={() => retry((count) => count + 1)} />;
+    if (content.type === "runner-problem") return <RunnerProblem problem={content.problem} onRetry={() => setLoad({ image: undefined, attempt: (load?.attempt ?? 0) + 1 })} />;
     if (content.type !== "text" && content.type !== "link") return <p>{(content.type !== "remote" && explainContent(content)) || "File not found in this discussion."}</p>;
     const lines = content.text.split("\n");
     if (!(line > 0 && line <= lines.length)) return <pre>{content.text || "Empty file"}</pre>;
-    const before = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";
+    const above = line > 1 ? lines.slice(0, line - 1).join("\n") + "\n" : "";
     const after = line < lines.length ? "\n" + lines.slice(line).join("\n") : "";
-    return <pre>{before}<mark ref={mark}>{lines[line - 1] || " "}</mark>{after}</pre>;
+    return <pre>{above}<mark ref={mark}>{lines[line - 1] || " "}</mark>{after}</pre>;
   }
 }
+
+/** Without `onStart`, its buttons wait for an answer. */
+function ImageFailure({ path, content, onStart }: { path: string; content: Preview; onStart?: (version?: string) => void }) {
+  const retry = <button className="outline" disabled={!onStart} onClick={() => onStart!()}>Retry</button>;
+  return (
+    <div className="image-failure">
+      <code>{path}</code>
+      <div role="alert">
+        {imageProblem(content)}
+        {content.type === "oversized" && <small>Opening it once may use a lot of memory.</small>}
+      </div>
+      {content.type === "oversized" ? (
+        <div className="choices">
+          <button className="primary" disabled={!onStart} onClick={() => onStart!(content.version)}>Preview anyway</button>
+          {retry}
+        </div>
+      ) : retry}
+    </div>
+  );
+}
+
+const mebibyte = 1024 * 1024;
+/** Rounded up, so that an image above the limit never seems to have exactly its size. */
+const sizeOf = (bytes: number) => `${Math.ceil(bytes / mebibyte * 10) / 10} MB`;
 
 function imageProblem(content: Preview) {
   switch (content.type) {
@@ -248,10 +333,11 @@ function imageProblem(content: Preview) {
     case "runner-problem": return runnerFileProblems[content.problem];
     case "temporary-missing": return "This temporary image may have been removed automatically. Try generating it again.";
     case "absent": return "The image could not be found at this path.";
-    case "large": return `This image exceeds the ${maxImageBytes / 1024 / 1024} MB preview limit.`;
+    case "oversized": return `This image is ${sizeOf(content.bytes)}. The preview limit is ${sizeOf(maxOpenedImageBytes)}.`;
+    case "large": return `This image is ${sizeOf(content.bytes)}, which is more than Octave can preview.`;
     case "unavailable":
       if (content.reason === "no-permission") return "Octave doesn’t have permission to read this image. Allow access and retry.";
-      if (content.reason === "changing") return "The image could not be read. Try again.";
+      if (content.reason === "changing") return "The image changed or could not be read. Try again.";
       return "Octave can’t preview images from this restricted location.";
     case "link": return "Octave can’t preview images from this restricted location.";
     default: return "The image is invalid or its format is unsupported.";

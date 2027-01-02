@@ -212,12 +212,13 @@ export type ReviewCommand =
 
 /**
  * `inline`, `seen` and `open` use the saved image when there is one. `retry` reads the file again and replaces it. Only `inline`
- * never asks a runner, because it also runs for replies that nobody looks at. `seen` is for one that is on the screen.
+ * never asks a runner, because it also runs for replies that nobody looks at. `seen` is for one that is on the screen. `once` loads
+ * an image above the limit, and only in the version that the person was asked about.
  */
-export type ImageRequest = "inline" | "seen" | "open" | "retry";
+export type ImageRequest = "inline" | "seen" | "open" | "retry" | "once";
 
 export type ReviewReadCommand =
-  | { type: "review.preview"; discussionId: string; path: string; entryId?: string; image?: ImageRequest }
+  | { type: "review.preview"; discussionId: string; path: string; entryId?: string; image?: ImageRequest; version?: string }
   /** `isOpened`: a person wants to see it, so a runner is asked as well. */
   | { type: "review.locate"; discussionId: string; path: string; isOpened?: true }
   | { type: "review.folder"; discussionId: string; path: string }
@@ -244,7 +245,8 @@ export interface ReviewResults {
   "review.resize": null;
   "code-comment.save": Accepted<"unknown-repository" | "unknown-source" | "already-sent"> | { status: "recovered" };
   "code-comment.remove": Accepted<"unknown-discussion">;
-  "review.preview": FileContent | { type: "ambiguous" } | { type: "temporary-missing" } | { type: "remote" } | { type: "runner-problem"; problem: RunnerFileProblem };
+  /** `oversized`: nothing was loaded, and the person can decide to load this version. */
+  "review.preview": FileContent | { type: "oversized"; bytes: number; version: string } | { type: "ambiguous" } | { type: "temporary-missing" } | { type: "remote" } | { type: "runner-problem"; problem: RunnerFileProblem };
   "review.locate": PathPlace;
   "review.folder": FolderContents;
   "review.generated": { path: string; runId: string | null }[];
@@ -264,7 +266,7 @@ export interface ReviewBridge {
   get(discussionId: string): Promise<ReviewResults["review.get"]>;
   choose(discussionId: string, repositoryId: string, view: ReviewView, path: string | null): Promise<ReviewResults["review.choose"]>;
   /** Without `image`, this is for a path that the person opened, and also reads files outside the project. */
-  preview(discussionId: string, path: string, entryId?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]>;
+  preview(discussionId: string, path: string, entryId?: string, image?: ImageRequest, version?: string): Promise<ReviewResults["review.preview"]>;
   /** Looks where a path leads, without reading what is there. Only with `isOpened` does it ask a runner. */
   locate(discussionId: string, path: string, isOpened?: true): Promise<PathPlace>;
   /** One level of a folder in the project. */
@@ -375,10 +377,11 @@ export function parseReviewCommand(input: Record<string, unknown>, read: Command
       return { type: "repositories.save", projectId: id("projectId"), paths: [...new Set(paths)] };
     }
     case "review.preview": {
-      read.fields("discussionId", "path", "entryId", "image");
-      const image = input["image"];
-      if (image !== undefined && image !== "inline" && image !== "seen" && image !== "open" && image !== "retry") return read.refuse("Invalid image request");
-      return { type: "review.preview", discussionId: id("discussionId"), path: parseDiskPath(input["path"], read), ...(image && { image }), ...("entryId" in input && { entryId: id("entryId") }) };
+      read.fields("discussionId", "path", "entryId", "image", "version");
+      const { image, version } = input;
+      if (image !== undefined && image !== "inline" && image !== "seen" && image !== "open" && image !== "retry" && image !== "once") return read.refuse("Invalid image request");
+      if (image === "once" ? typeof version !== "string" || !/^[\d:]{1,200}$/.test(version) : version !== undefined) return read.refuse("Invalid image version");
+      return { type: "review.preview", discussionId: id("discussionId"), path: parseDiskPath(input["path"], read), ...(image && { image }), ...(typeof version === "string" && { version }), ...("entryId" in input && { entryId: id("entryId") }) };
     }
     case "review.locate":
       read.fields("discussionId", "path", "isOpened");

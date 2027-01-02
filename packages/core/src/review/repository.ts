@@ -1,6 +1,6 @@
 import { splitLines, type ChangedFile, type ChangedFileStatus, type CodeComment, type CodeCommentState, type FileContent, type LineCounts, type RepositoryChanges, type ReviewBase, type ReviewFile, type ReviewNotice } from "@octave/contracts";
 import { join } from "node:path";
-import { describeContent, maxImageBytes, maxTextBytes, WorkingTree, type KnownVersions, type WorkingFile } from "./files.ts";
+import { describeContent, isImageName, maxImageBytes, maxTextBytes, WorkingTree, type KnownVersions, type WorkingFile } from "./files.ts";
 import { blobId, git, gitPaths, gitText, inspectRepository, lineConversion, readBlobs, readSettings, splitNul, verifyRepository, type GitOptions, type RepositorySettings } from "./git.ts";
 import { countWorkingLines } from "./snapshot.ts";
 import { findRenames, type RenameSide } from "./renames.ts";
@@ -332,7 +332,6 @@ function describeWork(work: WorkingFile): { content: FileContent; isUtf8: boolea
 }
 
 /** Only these may be larger than a text. What they are is decided by their content. */
-const isImageName = (path: string) => /\.(png|apng|jpe?g|gif|webp|avif|ico|bmp)$/i.test(path);
 
 const textOf = (content: FileContent) => (content.type === "text" ? content.text : undefined);
 

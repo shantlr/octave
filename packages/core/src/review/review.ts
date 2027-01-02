@@ -1,13 +1,13 @@
 import { tmpdir } from "node:os";
 import { imageReferences } from "./image-references.ts";
-import { isSvg, localFile, localImage } from "./local-image.ts";
+import { automatic, isSvg, limitFor, localFile, localImage, type PreviewLimit } from "./local-image.ts";
 import { describeContent, type SourceReader } from "./files.ts";
 import type { RemoteSide } from "../runners/command.ts";
 import type { DiscussionRunners } from "../runners/discussions.ts";
 import { RunnerFiles } from "./runner-files.ts";
 import { locate, outsideSource, readFolder, readPath, type Scope } from "./places.ts";
 import { findWorkspace, generatedImages, previewBrainstorm, previewFile } from "./preview.ts";
-import { isRepositoryPath, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
+import { isRepositoryPath, maxImageBytes, type ImageRequest, branchNameOf, splitLines, type CodeComment, type InspectCommand, type ReviewBase, type ReviewCommand, type ReviewReadCommand, type ReviewResults, type ReviewState, type WorkspaceChange } from "@octave/contracts";
 import type { ImplementationWorkspace } from "../implementations/implementations.ts";
 import type { Store } from "../store.ts";
 import { inspectRepository, RepositoryError } from "./git.ts";
@@ -95,7 +95,7 @@ export class Review {
     for (const { path, runId } of files) {
       if (this.#stop.signal.aborted) break;
       if (saved.some(file => file.path === path)) continue;
-      await this.#preview(id, path, "generated:" + (runId ?? ""));
+      await this.#preview(id, path, "generated:" + (runId ?? ""), "inline");
       saved.push({ path, runId });
     }
     return saved;
@@ -114,31 +114,32 @@ export class Review {
     if (!this.#stop.signal.aborted) await this.#generated(id);
   }
 
-  async #preview(discussionId: string, path: string, message?: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]> {
+  async #preview(discussionId: string, path: string, message?: string, image?: ImageRequest, version?: string): Promise<ReviewResults["review.preview"]> {
     const images = this.#store.images;
-    const saved = image !== "retry" && message && images.read(discussionId, message, path);
+    const saved = image !== "retry" && image !== "once" && message && images.read(discussionId, message, path);
     if (saved) return !image && saved.mediaType === "image/svg+xml"
       ? { type: "text" as const, text: Buffer.from(saved.data, "base64").toString() }
       : saved;
     const full = readPath(path);
     const absolute = full.startsWith("/");
+    const limit = limitFor(path, image, version);
     let content: ReviewResults["review.preview"];
     if (this.#isRemote(discussionId)) {
-      content = await this.#synchronized(discussionId, full, image);
+      content = await this.#synchronized(discussionId, full, image && limit);
       if (content.type === "remote" && image !== "inline") {
         const target = this.#remotePath(discussionId, path);
-        content = await (image === "seen" ? this.#runnerFiles.picture(discussionId, target) : this.#runnerFiles.preview(discussionId, target));
+        content = await (image === "seen" ? this.#runnerFiles.picture(discussionId, target) : this.#runnerFiles.preview(discussionId, target, limit));
       }
-    } else content = await this.#original(discussionId, full);
+    } else content = await this.#original(discussionId, full, limit);
     // The person opened this path, wherever it leads.
-    if (!image && absolute && content.type === "absent") content = await localFile(full);
+    if (!image && absolute && content.type === "absent") content = await localFile(full, limit);
     if (image && content.type === "absent") {
       if (!isRepositoryPath(path.replace(/^\.?\//, "")) || path.includes("/.codex/generated_images/") || !this.#store.hasDiscussion(discussionId)) {
         return { type: "unavailable", reason: "special-file" };
       }
       if (!absolute) return content;
       // Outside the project, only the content decides. Anything but an image stays unread by the window.
-      content = await localImage(full);
+      content = await localImage(full, limit);
       if (content.type === "absent" && isTemporary(full)) {
         return { type: "temporary-missing" };
       }
@@ -146,16 +147,18 @@ export class Review {
     const picture = asPicture(content, path);
     if (message && !this.#stop.signal.aborted) {
       try {
-        if (picture.type === "image") images.save(discussionId, message, path, picture, image === "retry");
+        // A larger one is loaded each time that somebody opens it. An older saved image stays.
+        if (picture.type === "image" && picture.bytes <= maxImageBytes) images.save(discussionId, message, path, picture, image === "retry");
       } catch { /* A full disk should not hide a readable image. */ }
     }
     return image ? picture : content;
   }
 
   /** On another machine, a path never means a file of this Mac. Only the images of the own folder are kept the same on both. */
-  async #synchronized(discussionId: string, path: string, image?: ImageRequest): Promise<ReviewResults["review.preview"]> {
-    const { workspace } = image ? await this.#scopeOf(discussionId) : {};
-    const content = workspace && (await previewBrainstorm(workspace, path));
+  async #synchronized(discussionId: string, path: string, limit?: PreviewLimit): Promise<ReviewResults["review.preview"]> {
+    const { workspace } = limit ? await this.#scopeOf(discussionId) : {};
+    const content = workspace && (await previewBrainstorm(workspace, path, limit));
+    if (content?.type === "oversized" || content?.type === "large" || (content?.type === "unavailable" && content.reason === "changing")) return content;
     return content?.type === "image" || (content?.type === "text" && /\.svg$/i.test(path)) ? content : { type: "remote" };
   }
 
@@ -167,21 +170,26 @@ export class Review {
     return { path, names: this.#repositoriesOf(discussionId).map(({ name }) => name) };
   }
 
-  /** Only the main process can request a disk location, for a file that the person wants to copy or play. A saved image goes before the file. */
+  /** Only the main process can request a disk location, for a file that the person wants to copy or play. A saved image goes before the file, except for `retry`. */
   async source({ discussionId, path, entryId, image }: { discussionId: string; path: string; entryId?: string; image?: ImageRequest }) {
     const generated = this.#store.images.generated(discussionId).find(file => file.path === path);
     const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
-    const saved = message && this.#store.images.read(discussionId, message, path);
-    if (this.#isRemote(discussionId)) {
-      // The same one that the person sees.
-      const picture = saved || (await this.#synchronized(discussionId, readPath(path), image));
-      return picture.type === "image" ? { data: picture.data, original: path } : { isOnRunner: true as const };
-    }
+    const saved = image !== "retry" && message && this.#store.images.read(discussionId, message, path);
     let disk: { path: string; identity: string } | undefined;
     const full = readPath(path);
-    const result = await this.#original(discussionId, full, (found, stats) => {
+    const remember: SourceReader = (found, stats) => {
       disk = { path: found, identity: [stats.dev, stats.ino, stats.ctimeNs].join(":") };
-    });
+    };
+    if (this.#isRemote(discussionId)) {
+      // The same one that the person sees.
+      const content = saved || (await this.#synchronized(discussionId, full, image && limitFor(path, image)));
+      if (content.type === "image") return { data: content.data, original: path };
+      const { workspace } = content.type === "oversized" || content.type === "large" ? await this.#scopeOf(discussionId) : {};
+      // Too large to go through memory.
+      if (workspace) await previewBrainstorm(workspace, full, automatic, remember, true);
+      return disk ?? { isOnRunner: true as const };
+    }
+    const result = await this.#original(discussionId, full, automatic, remember);
     if (result.type === "absent") disk = await outsideSource(full);
     if (saved) return { data: saved.data, original: disk?.path ?? path };
     if (result.type === "ambiguous") return { error: "Several repositories have this file. Include the repository name." };
@@ -213,13 +221,13 @@ export class Review {
     return { repositories, workspace: discussion && this.#projectsFolder ? await findWorkspace(this.#projectsFolder, discussion) : undefined };
   }
 
-  async #original(discussionId: string, path: string, source?: SourceReader) {
+  async #original(discussionId: string, path: string, limit: PreviewLimit, source?: SourceReader) {
     const { workspace, repositories } = await this.#scopeOf(discussionId);
     if (workspace) {
-      const content = await previewBrainstorm(workspace, path, source);
+      const content = await previewBrainstorm(workspace, path, limit, source);
       if (content.type !== "absent") return content;
     }
-    return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal, source);
+    return previewFile(path, repositories, this.#store.codexRuns(discussionId).map((run) => run.sessionId), undefined, this.#stop.signal, source, limit);
   }
 
   async read(command: ReviewReadCommand | InspectCommand): Promise<ReviewResults[(ReviewReadCommand | InspectCommand)["type"]]> {
@@ -237,7 +245,7 @@ export class Review {
       const { discussionId, path, entryId } = command;
       const generated = path.includes("/.codex/generated_images/") && this.#store.images.generated(discussionId).find(file => file.path === path);
       const message = generated ? "generated:" + (generated.runId ?? "") : entryId;
-      return this.#preview(discussionId, path, message, command.image);
+      return this.#preview(discussionId, path, message, command.image, command.version);
     }
     if (command.type === "review.check") return this.#check(command.discussionId);
     const { discussionId, repositoryId, runId } = command;

@@ -16,6 +16,7 @@ export const submitsNothing = {
   "completion/outcome.tsx": ["Check again", "Retry cleanup"],
   "conversation/message-thread.tsx": ["Allow once", "Allow for session"],
   "conversation/pane-button.tsx": ["header-action pane-button"],
+  "file-preview.tsx": ["Preview anyway"],
   "handoff/suggestions-panel.tsx": ["Add all"],
   "ideas/idea-editor.tsx": ["Start discussion"],
   "ideas/ideas-view.tsx": ["New idea"],

@@ -1364,6 +1364,10 @@ def opened_file(data):
             os.close(handle)
 
 
+def version_of(info):
+    return "%d:%d:%d:%d" % (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def look(data):
     """Where a path leads, what is directly in a folder, a piece of a file, or all of it up to a limit. Reads and never changes anything."""
     with opened_file(data) as (handle, info, path):
@@ -1377,13 +1381,17 @@ def look(data):
         if is_folder:
             raise FileRefused("folder")
         size = info.st_size
+        version = version_of(info)
+        if data.get("version", version) != version:
+            raise FileRefused("changing")
         if data["look"] == "part":
-            version = "%d:%d:%d:%d" % (info.st_ino, size, info.st_mtime_ns, info.st_ctime_ns)
             return {"size": size, "version": version, "bytes": base64.b64encode(os.pread(handle, data["limit"], data["offset"])).decode()}
-        answer = {"size": size, "head": base64.b64encode(os.pread(handle, 16, 0)).decode()}
+        answer = {"size": size, "version": version, "head": base64.b64encode(os.pread(handle, 16, 0)).decode()}
         if size <= data["limit"]:
             with os.fdopen(os.dup(handle), "rb") as file:
                 body = file.read(size)
+            if "version" in data and version_of(os.fstat(handle)) != version:
+                raise FileRefused("changing")
             answer.update(size=len(body), bytes=base64.b64encode(body).decode())
         return answer
 

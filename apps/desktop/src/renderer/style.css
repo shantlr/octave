@@ -760,8 +760,10 @@ button.download:hover { color: var(--accent); background: var(--selected); }
 .reference-pane strong { direction: rtl; text-align: left; }
 .reference-pane p { margin: 20px; color: var(--sub); }
 .reference-pane > .file-thumbnail { align-self: center; margin: 20px; max-width: calc(100% - 40px); }
-.image-failure { display: grid; justify-items: start; gap: 16px; padding: 20px; overflow: auto; overflow-wrap: anywhere; }
+.image-failure { position: relative; display: grid; justify-items: start; gap: 16px; padding: 20px; overflow: auto; overflow-wrap: anywhere; }
 .image-failure code { color: var(--sub); user-select: text; }
+.image-failure small { display: block; margin-top: 3px; font-size: 13px; color: var(--sub); }
+.image-failure .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .reference-pane pre { flex: 1; margin: 0; overflow: auto; padding: 16px; font: 13px/1.65 ui-monospace, Menlo, monospace; tab-size: 2; }
 .reference-pane mark { background: var(--selected); color: var(--ink); }
 

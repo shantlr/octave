@@ -137,7 +137,7 @@ const bridge: OctaveBridge = {
     saveRepositories: (projectId, paths) => send({ type: "repositories.save", projectId, paths }),
     get: (discussionId) => send({ type: "review.get", discussionId }),
     choose: (discussionId, repositoryId, view, path) => send({ type: "review.choose", discussionId, repositoryId, view, path }),
-    preview: (discussionId, path, entryId, image) => send({ type: "review.preview", discussionId, path, ...(image && { image }), ...(entryId && { entryId }) }),
+    preview: (discussionId, path, entryId, image, version) => send({ type: "review.preview", discussionId, path, ...(image && { image }), ...(version !== undefined && { version }), ...(entryId && { entryId }) }),
     locate: (discussionId, path, isOpened) => send({ type: "review.locate", discussionId, path, ...(isOpened && { isOpened }) }),
     folder: (discussionId, path) => send({ type: "review.folder", discussionId, path }),
     generated: (discussionId) => send({ type: "review.generated", discussionId }),

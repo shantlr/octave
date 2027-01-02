@@ -2,7 +2,7 @@ import { buildPackages, claudePackages, machinePackages } from "@octave/contract
 import type { BuildGroup, OldProgramReason, RunnerAgent, RunnerBuilds, RunnerPackage, RunnerSetupIssue, RunnerProbe, RunnerRequirements, RunnerSetupState, RunnerStorage, RunnerStorageAnswer, RunnerStorageProblem, ProjectTools, ToolProblem } from "@octave/contracts";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, RemoteLooks, RemotePath, RemoteRefusal, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
+import type { AttachmentAnswer, AttachmentPart, DeliveryRequest, DeliveryResponse, DiscardAnswer, DiscardRequest, LookRange, RemoteLooks, RemotePath, RemoteRefusal, RunnerPlace, SharedFiles, SnapshotFiles } from "./command.ts";
 import { MissingSource, type DiscussionRunners } from "./discussions.ts";
 import { SharedConnection, type SshRequest } from "./connection.ts";
 import { receiveFile } from "./receive-file.ts";
@@ -386,8 +386,10 @@ export class SshCommands implements CommandRunner, AgentRunner {
     return this.#request<AttachmentAnswer>({ ...part, action: "attach", session }, { timeout: 120000 });
   }
 
-  look<Look extends keyof RemoteLooks>(session: string, look: Look, target: RemotePath, limit?: number, offset?: number) {
-    return this.#request<RemoteLooks[Look] | RemoteRefusal>({ ...target, action: "look", session, look, ...(limit !== undefined && { limit }), ...(offset !== undefined && { offset }) }, { timeout: 60_000, isLarge: look === "content" && limit! > largeAnswer });
+  look<Look extends keyof RemoteLooks>(session: string, look: Look, target: RemotePath, range?: LookRange) {
+    const isLarge = look === "content" && range!.limit > largeAnswer;
+    // A large image takes as long as the network needs. A dead connection is noticed much earlier.
+    return this.#request<RemoteLooks[Look] | RemoteRefusal>({ ...target, ...range, action: "look", session, look }, { timeout: isLarge ? 10 * 60_000 : 60_000, isLarge });
   }
 
   async fetchFile(session: string, target: RemotePath, to: string, signal: AbortSignal) {

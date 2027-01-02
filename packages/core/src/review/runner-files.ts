@@ -1,10 +1,11 @@
 import { lstat } from "node:fs/promises";
-import { maxImageBytes, shortPath, type FileContent, type FolderContents, type PathPlace, type RunnerFileProblem } from "@octave/contracts";
+import { shortPath, type FolderContents, type PathPlace, type RunnerFileProblem } from "@octave/contracts";
 import { RunnerRuntimeError, type CommandRunner, type RemotePath, type RemoteRefusal } from "../runners/command.ts";
 import type { DiscussionLaunches, DiscussionRunners } from "../runners/discussions.ts";
 import { UnwritableFile } from "../runners/receive-file.ts";
-import { describeContent, maxTextBytes } from "./files.ts";
+import { maxTextBytes } from "./files.ts";
 import { imageTypeOf } from "./image.ts";
+import { automatic, describePreview, type PreviewContent } from "./local-image.ts";
 import { maxFolderEntries } from "./places.ts";
 
 type Problem = { type: "runner-problem"; problem: RunnerFileProblem };
@@ -50,19 +51,24 @@ export class RunnerFiles {
   }
 
   async folder(discussionId: string, target: RemotePath): Promise<FolderContents> {
-    const found = await this.#ask(discussionId, (host, session) => host.look?.(session, "folder", target, maxFolderEntries));
+    const found = await this.#ask(discussionId, (host, session) => host.look?.(session, "folder", target, { limit: maxFolderEntries }));
     if ("problem" in found) return { status: "runner-problem", problem: found.problem };
     const { compare } = new Intl.Collator("en");
     return { status: "loaded", files: found.files.sort(compare), folders: found.folders.sort(compare), omitted: found.omitted };
   }
 
-  async preview(discussionId: string, target: RemotePath): Promise<FileContent | Problem> {
-    const read = (limit: number) => this.#ask(discussionId, (host, session) => host.look?.(session, "content", target, limit));
+  async preview(discussionId: string, target: RemotePath, limit = automatic): Promise<PreviewContent | Problem> {
+    const read = (bytes: number) => this.#ask(discussionId, (host, session) => host.look?.(session, "content", target, { limit: bytes, version: limit.version }));
     let found = await read(maxTextBytes);
-    // Only a picture may be larger than text, so nothing else has to cross the network to be refused here.
-    if (!("problem" in found) && found.bytes === undefined && found.size <= maxImageBytes && imageTypeOf(Buffer.from(found.head, "base64"))) found = await read(maxImageBytes);
+    if (!("problem" in found) && found.bytes === undefined) {
+      // Only a picture may be larger than text, so nothing else has to cross the network to be refused here. An SVG has no sign at its start.
+      const mayBePicture = imageTypeOf(Buffer.from(found.head, "base64")) || (limit.isOpened && /\.svg$/i.test(target.path));
+      if (!mayBePicture) return { type: limit.isOpened ? "binary" : "large", bytes: found.size };
+      if (found.size <= limit.maxBytes) found = await read(limit.maxBytes);
+    }
     if ("problem" in found) return { type: "runner-problem", problem: found.problem };
-    return describeContent("100644", found.size, found.bytes === undefined ? undefined : Buffer.from(found.bytes, "base64")).content;
+    const { size, version, bytes } = found;
+    return describePreview({ mode: "100644", size, version, ...(bytes !== undefined && { bytes: Buffer.from(bytes, "base64") }) }, limit);
   }
 
   /** For an image that came into view by itself. What a person opens never waits behind these. */
@@ -79,7 +85,7 @@ export class RunnerFiles {
   }
 
   part(discussionId: string, target: RemotePath, range: { offset: number; limit: number }) {
-    return this.#ask(discussionId, (host, session) => host.look?.(session, "part", target, range.limit, range.offset));
+    return this.#ask(discussionId, (host, session) => host.look?.(session, "part", target, range));
   }
 
   /** Puts the whole file at `to`, which whoever asked deletes in any case. */

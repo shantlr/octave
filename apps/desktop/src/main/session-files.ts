@@ -106,7 +106,7 @@ interface Surroundings {
 
 export async function sessionFile(core: Pick<CoreProcess, "handle">, data: string, file: SessionFile, action: "video" | "download" | "cancel" | "reveal", { pick, reveal, staging }: Surroundings) {
   if (action === "reveal") return revealFile(core, data, file, reveal);
-  const key = JSON.stringify(file);
+  const key = JSON.stringify({ ...file, image: undefined });
   if (action === "cancel") {
     downloads.get(key)?.();
     return { saved: false };

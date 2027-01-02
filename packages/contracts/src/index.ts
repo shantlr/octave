@@ -536,11 +536,17 @@ export type CoreCommand =
   | CleanupCommand
   | ImplementationCommand;
 
+/** What is read and saved without a click. */
 export const maxImageBytes = 10 * 1024 * 1024;
+/** For an image that the person opens. Above it, they decide each time. */
+export const maxOpenedImageBytes = 50 * 1024 * 1024;
+/** Also with a decision. As Base64, more does not fit into one string. */
+export const maxImageBytesOnce = 375 * 1024 * 1024;
 
 export type StorageCommand = { type: "storage.inspect" } | { type: "storage.cleanup" };
 export type StorageUsage = { discussions: number; archives: number; database: number; eligible: number; /** Merged branches that a cleanup would delete now. */ branches: number; /** Dropped implementations that have waited long enough. */ dropped: number };
 export type CleanupReport = StorageUsage & { deletedBranches: number; /** Only those that are gone completely. */ deletedDropped: number };
+/** With `image: "retry"`, the file itself is meant, and not the image that was saved with the message. */
 export type SessionFile = Extract<ReviewReadCommand, { type: "review.preview" }> | { type: "attachment.load"; attachmentId: string; name: string };
 type FileAction = { type: "session.file"; action: "download" | "cancel" | "video" | "reveal"; file: SessionFile };
 /** What the first complete screen of a window is. */

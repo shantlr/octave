@@ -26,8 +26,8 @@ function contentSecurityPolicy(): Plugin {
       // A preview of a mockup takes over this policy and adds its own. Fonts are only for those.
       // Hot reload needs an inline script, inline styles and a socket to its own server.
       const content = server
-        ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: octave-studio:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
-        : "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: octave-studio:; font-src data:";
+        ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: octave-studio:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:*"
+        : "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: octave-studio:; font-src data:";
       return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: content + "; media-src octave-video:; frame-src octave-studio: octave-pdf: 'self'" }, injectTo: "head-prepend" }];
     },
   };

@@ -67,6 +67,8 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
   const file = useMemo<SessionFile>(() => image?.attachmentId
     ? { type: "attachment.load", attachmentId: image.attachmentId, name: path }
     : { type: "review.preview", discussionId, path: folder && inFolder ? `${folder.path}/${inFolder}` : found ?? path, ...(image && { image: "open" }), ...(image?.entryId && { entryId: image.entryId }) }, [discussionId, path, found, folder, inFolder, image]);
+  const [isFromDisk, setIsFromDisk] = useState(false);
+  const original: SessionFile = isFromDisk && file.type === "review.preview" && file.image ? { ...file, image: "retry" } : file;
   const isThere = image !== undefined || place === "unknown" || place?.status === "found";
   const isFile = folder === undefined || inFolder !== undefined;
 
@@ -87,7 +89,7 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
     : place && place !== "unknown" && place.status === "runner-problem" ? <RunnerProblem problem={place.problem} onRetry={lookAgain} />
     : folder?.isOutside ? <p>{explanations.outside}</p>
     : !isFile ? <p>Select a file to read it here.</p>
-    : <FileContent key={JSON.stringify(file)} file={file} image={image} line={inFolder === undefined ? line : undefined} isOnRunner={isOnRunner} />;
+    : <FileContent key={JSON.stringify(file)} file={file} image={image} line={inFolder === undefined ? line : undefined} isOnRunner={isOnRunner} onFromDisk={setIsFromDisk} />;
   return (
     <>
       <header>
@@ -99,10 +101,10 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
         {inFolder !== undefined && <button type="button" className="parent" title={`Select the folder ${shown}`} onClick={() => onSelect(undefined)}>{name}/</button>}
         <strong title={inFolder === undefined ? shown : `${shown}/${inFolder}`}><bdi>{inFolder ?? `${name}${folder ? "/" : ""}`}</bdi></strong>
         {isOnRunner && <span className="on-runner" role="img" aria-label={runner} title={runner}><Icon name="runner" small /></span>}
-        <FileActions key={JSON.stringify(file)} file={file} canReveal={isThere && !isOnRunner} canDownload={isThere && isFile} isOnRunner={isOnRunner} />
+        <FileActions key={JSON.stringify(file)} file={original} canReveal={isThere && !isOnRunner} canDownload={isThere && isFile} isOnRunner={isOnRunner} />
         <button className="quiet" aria-label="Close file preview" title="Close file preview (Esc)" onClick={onClose}><Icon name="close" /></button>
       </header>
-      {isOnRunner && isFile && <DownloadProblem file={file} />}
+      {isOnRunner && isFile && <DownloadProblem file={original} />}
       <Opal waiting={!image && !place} label="Loading file" />
       {hasTree
         ? <FolderView discussionId={discussionId} folder={folder!} name={name} selected={inFolder} isTreeOpen={isTreeOpen} isNarrow={isNarrow} treeWidth={treeWidth} onTreeWidth={onTreeWidth} onOpen={openFile}>{content}</FolderView>
@@ -111,10 +113,10 @@ function OpenPath({ discussionId, target, image, selected, onSelect, onClose, is
   );
 }
 
-function FileContent({ file, image, line, isOnRunner }: { file: SessionFile; image: ImageTarget | undefined; line: number | undefined; isOnRunner: boolean }) {
+function FileContent({ file, image, line, isOnRunner, onFromDisk }: { file: SessionFile; image: ImageTarget | undefined; line: number | undefined; isOnRunner: boolean; onFromDisk: (isFromDisk: boolean) => void }) {
   if (/\.(mp4|m4v|mov|webm|ogv|ogg|mkv)$/i.test(file.type === "attachment.load" ? file.name : file.path)) return <Video file={file} isOnRunner={isOnRunner} />;
   if (file.type === "attachment.load") return <p>Preview unavailable for this file type.</p>;
-  return <FileBody discussionId={file.discussionId} path={file.path} line={line} image={image} />;
+  return <FileBody discussionId={file.discussionId} path={file.path} line={line} image={image} onFromDisk={onFromDisk} />;
 }
 
 /** Undefined while somebody looks. An `unknown` place can still have a content. The function looks once more. */

@@ -40,7 +40,7 @@ export async function previewAttachment(data: string, { id, name }: Pick<Attachm
     await handle.close();
   }
   if (isPdf(start)) return { type: "pdf", bytes, address: `${scheme}${id}/${encodeURIComponent(name)}` };
-  const image = await localImage(join(data, "attachments", id, name), maxAttachmentBytes);
+  const image = await localImage(join(data, "attachments", id, name), { maxBytes: maxAttachmentBytes });
   if (image.type === "image") return image;
   const isCut = start.length < bytes;
   const text = textOf(start, isCut);

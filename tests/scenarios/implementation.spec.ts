@@ -17,6 +17,7 @@ import { drawn } from "../support/studio.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 import { checkCopy, copyReply } from "../support/copy-block.ts";
+import { checkLargeImages } from "../support/large-images.ts";
 import { expectPrimary } from "../support/button-colors.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
@@ -42,6 +43,22 @@ test("copy quote and individual commands in Implementation", async ({ lab, agent
   claude.says(copyReply);
   claude.result([first], 100);
   await checkCopy(octave, "implementation");
+});
+
+test("large images open in Implementation, and above the limit only once after a warning", async ({ lab, agents }) => {
+  test.setTimeout(180_000);
+  const octave = await open(lab, agents, "large-images", createApp(lab));
+  await openQuickFix(octave, "Draw the phrase card");
+  await start(octave);
+  const claude = await agents.claude("Draw the phrase card");
+  const first = await claude.message(1);
+  claude.takes(first);
+  claude.init();
+  claude.says("The phrase card is ready:\n\n![Phrase](test-reports/screenshots/phrase.webp)");
+  claude.result([first], 100);
+  claude.idle();
+  await expect(button(octave, "Stop")).toBeHidden({ timeout: 30_000 });
+  await checkLargeImages(octave, join(claude.folder, "test-reports/screenshots/phrase.webp"), "implementation");
 });
 
 const claudeCode: AgentSelection = { backendId: "claude-code", modelId: "haiku", thinkingId: null };

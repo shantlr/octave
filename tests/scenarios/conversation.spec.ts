@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createApp, picture } from "../support/review-demo.ts";
 import { join } from "node:path";
-import { maxImageBytes, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import { maxImageBytes, maxOpenedImageBytes, type AgentSelection, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { expectClear, fadesOf } from "../support/fades.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
@@ -852,7 +852,7 @@ test("external image references explain temporary cleanup and retry into the dis
   await expect(pane).toContainText("restricted location");
   await octave.screenshot("restricted-image");
   rmSync(path, { recursive: true });
-  writeFileSync(path, Buffer.alloc(maxImageBytes + 1));
+  writeFileSync(path, Buffer.alloc(maxOpenedImageBytes + 1));
   await retry.click();
   await expect(pane).toContainText("preview limit");
   await octave.screenshot("large-image");

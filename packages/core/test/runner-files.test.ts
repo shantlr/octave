@@ -4,6 +4,8 @@ import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { maxImageBytes, maxImageBytesOnce, maxOpenedImageBytes } from "@octave/contracts";
+import { limitFor } from "../src/review/local-image.ts";
 import { RunnerFiles } from "../src/review/runner-files.ts";
 import { eventually } from "./completion/fixture.ts";
 import { localRunner } from "./support/local-runner.ts";
@@ -98,6 +100,36 @@ describe.skipIf(!existsSync(sshd))("files of a session on its runner", () => {
     expect(await preview("work", "huge.png")).toMatchObject({ type: "large" });
   });
 
+  test("an opened image can be larger, and above its limit only the version that the person was asked about", async () => {
+    const path = join(work.project, "shot.gif");
+    const resize = (bytes: number) => {
+      writeFileSync(path, "GIF89a");
+      truncateSync(path, bytes);
+    };
+    const open = (image: "seen" | "open" | "once", version?: string) => files.preview("work", target("shot.gif"), limitFor("shot.gif", image, version));
+    resize(maxImageBytes + 1);
+    expect(await open("seen")).toEqual({ type: "large", bytes: maxImageBytes + 1 });
+    expect(await open("open")).toMatchObject({ type: "image", bytes: maxImageBytes + 1 });
+    resize(maxOpenedImageBytes);
+    expect(await open("open")).toMatchObject({ type: "image", bytes: maxOpenedImageBytes });
+    resize(maxOpenedImageBytes + 1);
+    const offer = await open("open");
+    expect(offer).toEqual({ type: "oversized", bytes: maxOpenedImageBytes + 1, version: expect.stringMatching(/^[\d:]+$/) });
+    const { version } = offer as { version: string };
+    expect(await open("once", version)).toMatchObject({ type: "image", bytes: maxOpenedImageBytes + 1 });
+    resize(maxOpenedImageBytes + 1);
+    expect(await open("once", version)).toEqual({ type: "runner-problem", problem: "changing" });
+    resize(100);
+    expect(await open("once", version)).toEqual({ type: "runner-problem", problem: "changing" });
+    resize(maxImageBytesOnce + 1);
+    expect(await open("open")).toEqual({ type: "large", bytes: maxImageBytesOnce + 1 });
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(2_000_000)}</svg>`;
+    write(work.project, { "map.svg": svg, "notes.png": "a\n".repeat(1_000_000) });
+    expect(await files.preview("work", target("map.svg"), limitFor("map.svg", "open"))).toMatchObject({ type: "image", mediaType: "image/svg+xml" });
+    expect(await files.preview("work", target("notes.png"), limitFor("notes.png", "open"))).toEqual({ type: "binary", bytes: 2_000_000 });
+  }, 60_000);
+
   test("a folder is listed one level at a time, and says what is left out", async () => {
     write(work.project, { "many/b.txt": "", "many/A.txt": "", "many/ä.txt": "", "many/inner/c.txt": "" });
     symlinkSync("../src", join(work.project, "many/linked"));
@@ -105,7 +137,7 @@ describe.skipIf(!existsSync(sshd))("files of a session on its runner", () => {
     expect(await files.folder("work", target("many"))).toEqual({ status: "loaded", files: ["A.txt", "ä.txt", "away", "b.txt"], folders: ["inner", "linked"], omitted: 0 });
     expect(await files.folder("work", target(join(work.project, "many/linked")))).toMatchObject({ files: ["total.ts"], folders: ["deep"] });
     expect(await files.folder("work", target(work.project))).not.toMatchObject({ files: expect.arrayContaining([".git"]) });
-    expect(await runner.host.look("work", "folder", target("many"), 3)).toMatchObject({ folders: ["inner", "linked"], files: ["A.txt"], omitted: 3 });
+    expect(await runner.host.look("work", "folder", target("many"), { limit: 3 })).toMatchObject({ folders: ["inner", "linked"], files: ["A.txt"], omitted: 3 });
   });
 
   test("a copy has every byte of the original, also where a preview stops", async () => {

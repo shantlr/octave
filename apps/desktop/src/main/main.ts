@@ -459,7 +459,7 @@ function run(launch: Launch, paths: ProfilePaths) {
     }
     if (command.type === "attachment.save") return saveAttachment(paths.data, command.name, command.bytes);
     if (command.type === "attachment.preview") return previewAttachment(paths.data, { id: command.attachmentId, name: command.name });
-    if (command.type === "attachment.load") return localImage(join(paths.data, "attachments", command.attachmentId, command.name), maxAttachmentBytes);
+    if (command.type === "attachment.load") return localImage(join(paths.data, "attachments", command.attachmentId, command.name), { maxBytes: maxAttachmentBytes });
     if (command.type === "text.copy") {
       return Promise.resolve(clipboard.writeText(command.text)).then(() => null);
     }

@@ -1,10 +1,11 @@
 import { lstat, realpath, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { isRepositoryPath, type FileContent, type ProjectRepository, type ReviewResults } from "@octave/contracts";
+import { isRepositoryPath, type ProjectRepository, type ReviewResults } from "@octave/contracts";
 import { brainstormPath } from "../designs/workspace.ts";
 import { verifyRepository } from "./git.ts";
-import { describeContent, maxImageBytes, type SourceReader, WorkingTree } from "./files.ts";
+import { type SourceReader, WorkingTree } from "./files.ts";
+import { automatic, describePreview, type PreviewContent, type PreviewLimit } from "./local-image.ts";
 
 const generated = ".codex/generated_images";
 const sessionId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -64,10 +65,10 @@ export function pathInWorkspace({ root, folder }: Workspace, path: string) {
   return isRepositoryPath(file) ? join(folder, file) : undefined;
 }
 
-export async function previewBrainstorm(workspace: Workspace, path: string, source?: SourceReader): Promise<FileContent> {
+export async function previewBrainstorm(workspace: Workspace, path: string, limit = automatic, source?: SourceReader, imageOnly = false): Promise<PreviewContent> {
   const file = pathInWorkspace(workspace, path);
   // Include the workspace itself in the reader's checks for redirected directories.
-  return file === undefined ? absent : read(workspace.root, file, true, source);
+  return file === undefined ? absent : read(workspace.root, file, limit, { privateWorkspace: true, source, imageOnly });
 }
 
 export type RepositoryPlace = Pick<ProjectRepository, "path" | "name">;
@@ -104,22 +105,22 @@ export async function findInRepositories<Found>(path: string, repositories: Repo
 
 const isMissing = (path: string) => lstat(path).then(() => false, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR");
 
-export async function previewFile(path: string, repositories: RepositoryPlace[], sessions: string[], home = homedir(), signal?: AbortSignal, source?: SourceReader): Promise<ReviewResults["review.preview"]> {
+export async function previewFile(path: string, repositories: RepositoryPlace[], sessions: string[], home = homedir(), signal?: AbortSignal, source?: SourceReader, limit = automatic): Promise<ReviewResults["review.preview"]> {
   const prefix = join(home, generated) + "/";
   if (path.startsWith(prefix)) {
     const [id, name, extra] = path.slice(prefix.length).split("/");
     if (!id || !name || extra !== undefined || !sessionId.test(id) || !sessions.includes(id) || !picture.test(name)) return absent;
-    const image = await read(home, path.slice(home.length + 1), false, source, true);
-    return image.type === "image" ? image : absent;
+    const image = await read(home, path.slice(home.length + 1), limit, { source, imageOnly: true });
+    return image.type === "image" || image.type === "oversized" || image.type === "large" || (image.type === "unavailable" && image.reason === "changing") ? image : absent;
   }
   const found = await findInRepositories(path, repositories, async (root, file) => {
-    const content = file === "" ? absent : await read(root, file, false, source);
+    const content = file === "" ? absent : await read(root, file, limit, { source });
     return content.type === "absent" ? undefined : content;
   }, signal);
   return found === "ambiguous" ? { type: "ambiguous" } : (found ?? absent);
 }
 
-async function read(root: string, path: string, privateWorkspace = false, source?: SourceReader, imageOnly = false): Promise<FileContent> {
-  const file = await new WorkingTree(root, 40, new Map()).read(path, { ...(source && { source, imageOnly }), withBytes: true, maxBytes: maxImageBytes, privateWorkspace });
-  return file.type === "file" ? describeContent(file.mode, file.size, file.bytes).content : file;
+async function read(root: string, path: string, limit: PreviewLimit, { privateWorkspace = false, source, imageOnly = false }: { privateWorkspace?: boolean; source?: SourceReader | undefined; imageOnly?: boolean }): Promise<PreviewContent> {
+  const file = await new WorkingTree(root, 40, new Map()).read(path, { ...(source && { source, imageOnly }), withBytes: true, maxBytes: limit.maxBytes, preview: { version: limit.version }, privateWorkspace });
+  return file.type === "file" ? describePreview(file, limit) : file;
 }

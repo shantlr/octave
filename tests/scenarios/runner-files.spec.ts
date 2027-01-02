@@ -7,6 +7,7 @@ import type { OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import { localRunner } from "../../packages/core/test/support/local-runner.ts";
 import { createRepository, write } from "../../packages/core/test/support/repository.ts";
+import { checkLargeImages } from "../support/large-images.ts";
 import { expect, test, type Lab } from "../support/lab.ts";
 import { openReplay } from "../support/replay.ts";
 
@@ -369,5 +370,12 @@ test("images of a runner load once they are in view, and its videos play", async
     await problem.getByRole("button", { name: "Try again" }).click();
     await expect.poll(() => pane.locator("video").evaluate((element) => (element as any).readyState)).toBeGreaterThan(0);
   });
+  await opened.close();
+});
+
+test("large images of a runner open, and above the limit only once after a warning", async ({ lab }) => {
+  test.setTimeout(180_000);
+  const opened = await start(lab, "discussion", "![Phrase](test-reports/screenshots/phrase.webp)\n\nAll 42 tests pass.");
+  await checkLargeImages(opened.octave, join(opened.project, "test-reports/screenshots/phrase.webp"), "runner", { changed: "This file changed while it was read.", missing: "Nothing was found at this path on the runner." });
   await opened.close();
 });

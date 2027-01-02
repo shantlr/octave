@@ -9,6 +9,8 @@ import { blobHash, blobId } from "./git.ts";
 export const maxTextBytes = 1024 * 1024;
 export const maxTextLines = 20_000;
 export { maxImageBytes } from "@octave/contracts";
+/** Without SVG, which is also text. */
+export const isImageName = (path: string) => /\.(png|apng|jpe?g|gif|webp|avif|ico|bmp)$/i.test(path);
 /** Reading more than this only to know whether it is the same would hold up every look. */
 const maxHashedBytes = 100 * 1024 * 1024;
 
@@ -66,13 +68,15 @@ function convertLines(bytes: Buffer, idLength: number): FileVersion["converted"]
   return { version: blobId(Buffer.from(text, "latin1"), idLength), looksLikeText: !text.includes("\0") && !text.includes("\r") };
 }
 
-const stampOf = ({ dev, ino, size, mtimeNs, ctimeNs, mode }: BigIntStats) => [dev, ino, size, mtimeNs, ctimeNs, mode].join(":");
+export const stampOf = ({ dev, ino, size, mtimeNs, ctimeNs, mode }: BigIntStats) => [dev, ino, size, mtimeNs, ctimeNs, mode].join(":");
 
 export type SourceReader = (path: string, stats: BigIntStats) => void;
 
 interface ReadOptions {
   source?: SourceReader;
   imageOnly?: boolean;
+  /** Above the limit, nothing is read, and the version names the state on the disk. With a version, only that state is read. */
+  preview?: { version?: string | undefined };
   privateWorkspace?: boolean;
   withBytes?: boolean;
   /** Of the bytes that come back. */
@@ -98,7 +102,7 @@ export class WorkingTree {
   }
 
   /** Only the version, unless the content is asked for. */
-  async read(path: string, { source, imageOnly, privateWorkspace = false, withBytes = false, maxBytes = maxTextBytes, hasTwin = false, sizeBefore }: ReadOptions = {}): Promise<WorkingFile> {
+  async read(path: string, { source, imageOnly, preview, privateWorkspace = false, withBytes = false, maxBytes = maxTextBytes, hasTwin = false, sizeBefore }: ReadOptions = {}): Promise<WorkingFile> {
     // Git had bytes in this name that are no text, so it cannot be opened by it.
     if (path.includes("\uFFFD")) return { type: "unavailable", reason: "unreadable-name" };
     if (!isRepositoryPath(path)) return { type: "unavailable", reason: "special-file" };
@@ -121,7 +125,7 @@ export class WorkingTree {
       const known = this.#versions.get(path);
       if ((!withBytes || size > maxBytes) && known?.stamp === stampOf(stats)) return { type: "file", mode, size, version: known.version, ...(known.converted && { converted: known.converted }) };
       // Another size is another content, so nobody has to read all of it to know.
-      if (!source && size > maxHashedBytes && size !== (await sizeBefore?.())) return { type: "file", mode, version: `size-${size}-${stats.mtimeNs}`, size };
+      if (!source && !preview && size > maxHashedBytes && size !== (await sizeBefore?.())) return { type: "file", mode, version: `size-${size}-${stats.mtimeNs}`, size };
 
       // A pipe that takes the place of the file now must not make this wait forever.
       handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -140,10 +144,16 @@ export class WorkingTree {
         return { type: "file", mode, size, version: stampOf(opened) };
       }
 
+      const stamp = stampOf(opened);
+      const isExpected = (stats: BigIntStats) => preview?.version === undefined || stampOf(stats) === preview.version;
+      if (!isExpected(opened)) return { type: "unavailable", reason: "changing" };
+      if (preview && opened.size > maxBytes) return { type: "file", mode, size: Number(opened.size), version: stamp };
+
       const { bytes, ...version } = await this.#consume(handle, Number(opened.size), maxBytes);
       const after = await handle.stat({ bigint: true });
       // Otherwise the version may be half old and half new. The next look reads it again.
-      if (stampOf(after) === stampOf(opened)) this.#versions.set(path, { stamp: stampOf(opened), ...version });
+      if (stampOf(after) === stamp) this.#versions.set(path, { stamp, ...version });
+      if (!isExpected(after)) return { type: "unavailable", reason: "changing" };
       return { type: "file", mode, ...version, size: bytes?.length ?? size, ...(bytes && withBytes && { bytes }) };
     } catch (error) {
       return explain(error);
