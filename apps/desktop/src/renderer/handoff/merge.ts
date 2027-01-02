@@ -1,4 +1,10 @@
-import { briefSections, currentEvidence, hasBriefText, maxMessageLength, type Brief, type BriefDraft, type BriefSection, type ProposedItem } from "@octave/contracts";
+import { briefSections, currentEvidence, documentText, emptyBrief, hasBriefText, maxMessageLength, type Brief, type BriefDraft, type BriefSection, type ProposedItem } from "@octave/contracts";
+
+/** Whether two texts of a section make the same brief. Saving drops what only the typing needs, such as an empty line at the end. */
+export function isSameText(section: BriefSection, one: string, other: string) {
+  const read = (text: string) => documentText({ ...emptyBrief, [section]: text });
+  return one === other || read(one).trim() === read(other).trim();
+}
 
 /** What a section offers that is not in the brief already. */
 export const newItems = (brief: Brief, section: BriefSection, items: ProposedItem[]) => items.filter(({ text }) => !hasBriefText(brief, section, text));

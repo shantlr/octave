@@ -1,5 +1,6 @@
 import type { OctaveBridge } from "@octave/contracts";
 import type { Page } from "@playwright/test";
+import { currentHandoff } from "../../apps/desktop/src/renderer/handoff/current.ts";
 import { createRepository } from "../../packages/core/test/support/repository.ts";
 import type { Instance } from "./lab.ts";
 
@@ -18,11 +19,9 @@ export async function openHandoff(page: Page) {
  */
 export async function approveShown(page: Page, discussionId: string) {
   const markdown = (await page.getByLabel("Brief preview").textContent())!;
-  const result = await page.evaluate(async ([id, markdown]) => {
-    const { octave } = globalThis as unknown as Window;
-    const { briefs } = await octave.getWorkspace();
-    return octave.briefs.approve(id, `brief-${(globalThis as any).crypto.randomUUID()}`, briefs[id]!, markdown);
-  }, [discussionId, markdown] as const);
+  const workspace = await page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+  const { brief } = currentHandoff(workspace, workspace.discussions.find(({ id }) => id === discussionId)!);
+  const result = await page.evaluate(async ([id, brief, markdown]) => (globalThis as unknown as Window).octave.briefs.approve(id, `brief-${(globalThis as any).crypto.randomUUID()}`, brief, markdown), [discussionId, brief, markdown] as const);
   if (result.status !== "accepted") throw new Error(`The brief was not approved: ${result.reason}`);
 }
 

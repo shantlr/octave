@@ -6,14 +6,14 @@ import { briefFileName, briefSections, maxMessageLength, type AgentSelection, ty
 import { useState } from "react";
 import { Checkbox, Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
-import { SingleHandoff } from "./handoff/single.tsx";
+import { BriefHandoff } from "./handoff/brief-handoff.tsx";
 import { currentHandoff } from "./handoff/current.ts";
 import { DesignChoice } from "./handoff/design-choice.tsx";
 import { DraftBar } from "./handoff/draft-bar.tsx";
 import { DraftNotes } from "./handoff/draft-notes.tsx";
 import { exportFolder } from "./handoff/export-folder.ts";
 import "./handoff/handoff.css";
-import { addItems, openSections } from "./handoff/merge.ts";
+import { addItems, isSameText, openSections } from "./handoff/merge.ts";
 import { ReadyPanel } from "./handoff/ready-panel.tsx";
 import { SuggestionsPanel, type Before } from "./handoff/suggestions-panel.tsx";
 import { useDraft } from "./handoff/use-draft.ts";
@@ -57,7 +57,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   const [editing, setEditing] = useState(false);
   const { designs, approved, brief, latest, suggested, revisions, markdown, lastRevision, isApproved } = currentHandoff(workspace, discussion);
   const decisions = workspace.decisions.filter(({ discussionId, status }) => discussionId === discussion.id && status === "active");
-  const drafting = useDraft({ discussionId: discussion.id, workspace, brief, agent, draft: latest, onGenerated: addAll });
+  const drafting = useDraft({ discussionId: discussion.id, workspace, brief, agent, draft: latest, onGenerated: () => void addGenerated() });
   const busy = drafting.isStarting || isRunning(latest);
   const readyState =
     !brief.goal.trim() ? "Draft with the agent or edit the brief to add a goal."
@@ -67,10 +67,11 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   const openCount = suggested ? openSections(brief, suggested).length : 0;
 
   const report = (work: Promise<{ status: string }>, failed: string) =>
-    work.then(
-      (result) => setStatus(result.status === "accepted" ? "" : failed),
-      () => setStatus(failed),
-    );
+    work.catch(() => undefined).then((result) => {
+      const isSaved = result?.status === "accepted";
+      setStatus(isSaved ? "" : failed);
+      return isSaved;
+    });
   const change = (changes: Partial<Brief>) => {
     if (tab === "ready") setTab("preview");
     const next = { ...brief, ...changes };
@@ -89,13 +90,23 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
     void choose(section, null, { ...brief, [section]: previous[section], evidence: [...others, ...previous.evidence.filter((evidence) => evidence.section === section)] });
   };
   function addAll() {
+    const saves: Promise<boolean>[] = [];
     let next = brief;
     for (const section of openSections(brief, suggested!)) {
       const added = addItems(next, section, suggested!.proposal![section]);
       if (!added) continue;
-      void choose(section, "added", added, next);
+      saves.push(choose(section, "added", added, next));
       next = added;
     }
+    return Promise.all(saves);
+  }
+  /** What could not be saved is said here, so this stays until everything is. */
+  const [isAdding, setIsAdding] = useState(false);
+  async function addGenerated() {
+    setIsAdding(true);
+    const saves = await addAll();
+    if (saves.includes(false)) setStatus("The draft was not saved. Look at it in Decisions & brief history.");
+    setIsAdding(false);
   }
   const canHandOff = !brief.openQuestions.trim() && !!brief.goal.trim() && !busy;
 
@@ -121,7 +132,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   };
 
   // A tab can lose what it shows only when another profile state is loaded.
-  const revision = revisions.find(({ id }) => id === revisionId) ?? lastRevision;
+  const revision = revisions.find(({ id }) => id === revisionId) ?? lastRevision ?? revisions.at(-1);
   const shown = (tab === "suggestions" && !suggested) || (tab === "ready" && !revision) ? "preview" : tab;
   const tabs: { id: Tab; label: string; count?: number; isDisabled?: boolean }[] = [
     { id: "preview", label: "Preview" },
@@ -130,10 +141,9 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   ];
 
 
-  if (!records) return <SingleHandoff
-    discussion={discussion} workspace={workspace} brief={brief} markdown={markdown} agent={agent} disabled={disabled}
-    drafting={drafting} latest={latest} busy={busy} status={status} designs={designs}
-    ready={isApproved ? lastRevision : undefined} onBrief={onBrief} onOpen={onOpen} onClose={onClose}
+  if (!records) return <BriefHandoff
+    discussion={discussion} workspace={workspace} agent={agent} disabled={disabled}
+    draft={{ drafting, busy: busy || isAdding, status }} onOpen={onOpen} onClose={onClose}
   />;
 
   return (
@@ -153,7 +163,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
               <label className="field-label" htmlFor={`brief-${section}`}>
                 {sectionNames[section]}
               </label>
-              <textarea id={`brief-${section}`} rows={section === "ruledOut" || section === "parked" ? 2 : 3} placeholder={hints[section]} maxLength={maxMessageLength} value={brief[section]} onChange={({ target }) => change({ [section]: target.value })} />
+              <SectionField section={section} value={brief[section]} onChange={(text) => change({ [section]: text })} />
             </div>
           ))}
           <HandoffNotes discussion={discussion} workspace={workspace} goal={brief.goal} onGoal={(goal) => change({ goal })} />
@@ -201,7 +211,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
             </button>
           ))}
         </div>
-        {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={addAll} onShow={onShow} />}
+        {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={() => void addAll()} onShow={onShow} />}
         {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={saveFolder} onHandoff={onHandoff} onOpen={onOpen} />}
         {shown === "preview" && (
           <>
@@ -232,6 +242,16 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
       </div>
     </Dialog>
   );
+}
+
+/** Shows what was typed as long as the brief has the same words. A saved brief has no space at the end of a line, and a person who writes one goes on. */
+function SectionField({ section, value, onChange }: { section: BriefSection; value: string; onChange: (text: string) => void }) {
+  const [typed, setTyped] = useState(value);
+  const edit = (text: string) => {
+    setTyped(text);
+    onChange(text);
+  };
+  return <textarea id={`brief-${section}`} rows={section === "ruledOut" || section === "parked" ? 2 : 3} placeholder={hints[section]} maxLength={maxMessageLength} value={isSameText(section, typed, value) ? typed : value} onChange={({ target }) => edit(target.value)} />;
 }
 
 function DecisionRow({ decision, isIncluded, onInclude, onEdit }: { decision: DecisionRecord; isIncluded: boolean; onInclude: (isIncluded: boolean) => void; onEdit: () => void }) {

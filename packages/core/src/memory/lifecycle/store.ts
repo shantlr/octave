@@ -89,16 +89,16 @@ export class LifecycleStore {
   }
 
   #plans(discussionId: string | null) {
-    const rows = this.#sql.all<{ id: string; outcomeId: string; originalId: string | null }>(
+    const rows = this.#sql.all<{ id: string; outcomeId: string; originals: string }>(
       `SELECT brief.discussion_id AS id, outcome.value ->> 'id' AS outcomeId,
-         (SELECT value ->> 'originalRevision' FROM json_each(brief.content, '$.plan.history') WHERE key = outcome.value ->> 'id') AS originalId
+         (SELECT json_array(value ->> 'originalRevision', json(coalesce(value -> 'earlier', '[]'))) FROM json_each(brief.content, '$.plan.history') WHERE key = outcome.value ->> 'id') AS originals
        FROM briefs AS brief, json_each(brief.content, '$.plan.outcomes') AS outcome WHERE ?1 IS NULL OR brief.discussion_id = ?1`,
       discussionId,
     );
     return new Map(
       [...Map.groupBy(rows, ({ id }) => id)].map(([id, own]) => [
         id,
-        { outcomeIds: new Set(own.map(({ outcomeId }) => outcomeId)), originals: new Map(own.flatMap(({ outcomeId, originalId }): [string, string][] => (originalId === null ? [] : [[originalId, outcomeId]]))) },
+        { outcomeIds: new Set(own.map(({ outcomeId }) => outcomeId)), originals: new Map(own.flatMap(({ outcomeId, originals }) => (JSON.parse(originals ?? "[]") as (string | string[] | null)[]).flat().flatMap((id): [string, string][] => (id === null ? [] : [[id, outcomeId]])))) },
       ]),
     );
   }

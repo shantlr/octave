@@ -1,7 +1,7 @@
 import { expect, test, type Instance } from "../support/lab.ts";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import type { OctaveBridge } from "@octave/contracts";
+import { emptyBrief, mainRef, type OctaveBridge, type Outcome } from "@octave/contracts";
 
 test("scheduled Octies stay in the sidebar until closed and history opens the same transcript", async ({lab})=>{
   let app = await lab.open("octie-runs");
@@ -88,6 +88,24 @@ test("scheduled Octies stay in the sidebar until closed and history opens the sa
   await expect(page.getByText(/This reply comes from a script/).last()).toBeVisible();
   await expect(rows).toHaveCount(1);
   await page.screenshot({path:"test-reports/screenshots/octies-followup.png",animations:"disabled",scale:"css"});
+
+  // A follow-up can lead to briefs. Their count belongs on this row too.
+  const discussionId=await page.evaluate(async()=>{
+    const w=await (globalThis as unknown as {octave:OctaveBridge}).octave.getWorkspace();
+    return w.discussions.find(d=>d.octie && !d.closedAt)!.id;
+  });
+  await app.app.close();
+  const profile=new DatabaseSync(join(app.launch.profile.root,"data","octave.db"));
+  const outcome=(id:string,title:string):Outcome=>({id,title,document:`# ${title}`,requires:[],mockups:[]});
+  const plan={branch:mainRef,outcomes:[outcome("one","Group the notes"),outcome("two","Sort the notes")]};
+  try {
+    profile.prepare("INSERT INTO briefs (discussion_id, content) VALUES (?, ?)").run(discussionId,JSON.stringify({...emptyBrief,plan}));
+  } finally {profile.close();}
+  app=await lab.open("octie-runs");
+  page=app.page;
+  await expect(page.locator(".oct-run-open .brief-count")).toHaveText("0/2");
+  await expect(page.locator(".oct-run-open .brief-count")).toHaveAccessibleName("0 of 2 briefs done");
+  await page.screenshot({path:"test-reports/screenshots/octies-briefs.png",animations:"disabled",scale:"css"});
 });
 
 async function answer(app: Instance, send: () => Promise<void>, changes: Record<string,string>) {

@@ -7,7 +7,7 @@ import { rebuildWith, stepsBefore } from "../support/database.ts";
 import { git } from "../support/repository.ts";
 import { commit, createShop, folder, kinds, merge, openCopy, start, stop, until, worked } from "./lifecycle-setup.ts";
 
-test("an approved brief is an intent of its own, a newer one takes its place, and older work keeps what it started from", async () => {
+test("an approved brief is an intent of its own, one after its launch is about other work, and older work keeps what it started from", async () => {
   const octave = start();
   const root = createShop();
   const markdown = octave.approve("brief-1", "Whole prices");
@@ -16,7 +16,7 @@ test("an approved brief is an intent of its own, a newer one takes its place, an
   const work = await octave.launch(root, repositoryId, { type: "brief", revisionId: "brief-1" });
   octave.approve("brief-2", "Whole prices, and a currency");
   const [older, newer, status] = [octave.evidence().find(({ text }) => text.startsWith("The person") && text.includes("Ready 1"))!, octave.evidence().find(({ text }) => text.includes("Ready 2"))!, octave.status("plan")];
-  expect([older.state, newer.state]).toEqual(["superseded", "active"]);
+  expect([older.state, newer.state]).toEqual(["active", "active"]);
   expect(status.text).toContain("Implementation of the approved brief “About plan” (Ready 1) in the repository shop: an agent has started on it.");
 
   // Whatever happens to the code, what was agreed stays word for word.

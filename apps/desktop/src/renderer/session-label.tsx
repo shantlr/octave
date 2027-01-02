@@ -1,6 +1,7 @@
 import type { Discussion } from "@octave/contracts";
 import { useLayoutEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { describeCount } from "./brief/progress.ts";
 import { AgentLogo, hasLogo } from "./agent-logo.tsx";
 import { Icon } from "./controls.tsx";
 import { Elapsed } from "./conversation/check.tsx";
@@ -53,16 +54,16 @@ export function SessionLabel({ discussion, project, home, linked = false, ring =
   const ownAttention = status === "Question" || status === "New" || status === "Failed";
   // Unfolded, each session shows its own reply. Folded, the summary includes it.
   const showSummary = !!summary && !(collapsed === false && isReplying(status)) && (!ownAttention || (collapsed === true && summary === "Question"));
-  const label = showSummary && !check ? summary : status;
-  const count = useWorkspaceStore(useShallow(state => label === "Unfinished" ? sessionStatus(state).briefCounts.get(discussion.id) : undefined));
-  const merged = count && `${count.merged} of ${count.total} ${count.total === 1 ? "brief" : "briefs"} merged`;
+  const shown = showSummary && !check ? summary : status;
+  // The count says how much is left.
+  const label = shown === "Unfinished" ? "" : shown;
   const agentId = useWorkspaceStore(state => {
     if (label !== "Working") return undefined;
     const { agents, groupAgents } = sessionStatus(state);
     return (showSummary && !check ? groupAgents : agents).get(discussion.id);
   });
-  // The sessions below say the rest, but only the count tells how much is left.
-  const foldedStatus = collapsed === false && showSummary && !check && !count;
+  // The sessions below say it too.
+  const foldedStatus = collapsed === false && showSummary && !check;
   return (
     <>
       {ring && <ActivityRing status={status} selected={selected} />}
@@ -74,15 +75,24 @@ export function SessionLabel({ discussion, project, home, linked = false, ring =
       <TerminalSign discussionIds={[discussion.id, ...below.map(({ id }) => id)]} />
       <RunnerSign discussion={discussion} below={below} />
       {linked && (!label || foldedStatus) ? <small className="link">from {home}</small> : label && (
-        <small data-status={label} aria-hidden={foldedStatus} {...(merged && { role: "img", "aria-label": merged, title: merged })}>
+        <small data-status={label} aria-hidden={foldedStatus}>
           {label === "Working" && <><Icon name="working" small /><span className="working-text">Working</span></>}
           {agentId && <WorkingAgent id={agentId} />}
           {label === "Merged" && <Icon name="check" small />}
-          {check ? <Elapsed check={check} /> : count ? `${count.merged}/${count.total}` : label !== "Working" && label}
+          {check ? <Elapsed check={check} /> : label !== "Working" && label}
         </small>
       )}
+      <BriefCount discussionId={discussion.id} />
     </>
   );
+}
+
+/** Also after every session of the discussion is closed. */
+export function BriefCount({ discussionId }: { discussionId: string }) {
+  const count = useWorkspaceStore(useShallow(state => sessionStatus(state).briefCounts.get(discussionId)));
+  if (count === undefined) return null;
+  const words = count ? describeCount(count) : "Brief progress is not available";
+  return <span className="brief-count" role="img" aria-label={words} title={words}>{count ? `${count.done}/${count.total}` : "–"}</span>;
 }
 
 function WorkingAgent({ id }: { id: string }) {

@@ -1,4 +1,4 @@
-import { branchNameOf, emptyBrief, mainRef, planRows, readDocument, type FeatureBranch, type Plan } from "@octave/contracts";
+import { branchNameOf, emptyBrief, isFree, mainRef, planRows, readDocument, type FeatureBranch, type Plan } from "@octave/contracts";
 import { describeStatus } from "../implementation/words.ts";
 
 export type PlanRow = ReturnType<typeof planRows>[number];
@@ -34,7 +34,7 @@ export function labelOf(row: PlanRow, feature: FeatureBranch | undefined, findin
     if (findings === "ready") return "Findings ready";
     return describeStatus(run) ?? (findings === "unknown" ? "Findings not loaded" : "Running");
   }
-  if (run?.completion?.status === "merged") return isInMain(row, feature) ? "Merged into main" : "Merged in feature branch";
+  if (run?.completion?.status === "merged") return isInMain(row, feature) ? "Merged into main" : feature ? "Merged in feature branch" : `Merged into ${branchNameOf(run.completion.targetRef)}`;
   if (run) return describeStatus(run) ?? "Running";
   if (blocked) return `Waiting for ${waitingFor.length}`;
   return node.document.trim() && readDocument(emptyBrief, node.document)?.openQuestions === "" ? "Ready for Handoff" : "Draft";
@@ -45,7 +45,7 @@ export function explainBrief(row: PlanRow, rows: PlanRow[], plan: Plan, feature:
   const { run, blocked, waitingFor } = row;
   const { branch, destination } = plan;
   if (run?.completion?.status === "merged") {
-    if (!isInMain(row, feature)) return `Merged into ${branch}.`;
+    if (!isInMain(row, feature) || !feature) return `Merged into ${branchNameOf(run.completion.targetRef)}.`;
     return run.completion.targetRef === mainRef ? "Merged into main." : `Merged into main via ${branch}.`;
   }
   if (row.node.type === "experiment" && !blocked) return run ? run.scope.experiment?.shares.length ? "Findings sent to Discussion." : "Experiment in progress." : "Starts in a separate worktree. Delivery requires a separate Handoff.";
@@ -61,5 +61,5 @@ export function explainBrief(row: PlanRow, rows: PlanRow[], plan: Plan, feature:
   if (needsDestination(plan, feature)) return `Choose a branch for ${allBriefs(rows.length)}.`;
   if (feature?.merge?.status === "merged") return "Still a draft. Your next Handoff starts from main.";
   if (isShared(plan) && !feature) return destination?.kind === "new" ? `First Handoff creates ${branch} from main.` : `First Handoff uses the existing branch ${branch}.`;
-  return `Starts from and merges into ${branch}.`;
+  return isFree(plan, feature) ? "Runs in a worktree of its own. You choose where it starts and merges at Handoff." : `Starts from and merges into ${branch}.`;
 }

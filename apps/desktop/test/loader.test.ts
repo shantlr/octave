@@ -352,7 +352,7 @@ test("a brief that changes elsewhere is counted without its text, and there in f
   window.write("b", "Show the price.");
   window.hear();
   expect(window.state().workspace!.briefs).toEqual({});
-  expect(window.state().workspace!.outlines!["b"]).toMatchObject({ hasText: true });
+  expect(window.state().workspace!.outlines!["b"]).toMatchObject({ outcomes: [{ id: "brief-1" }] });
   window.show("b");
   await window.settle();
   expect(window.state().workspace!.briefs["b"]).toEqual(window.saved("b").briefs);

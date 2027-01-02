@@ -1876,7 +1876,7 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
     const { designs } = await bridge.getWorkspace();
     const [design] = designs.revisions;
     await bridge.designs.approve("approval-1", design!.id);
-    const brief = { ...empty, goal, acceptanceChecks: checks, parked: "Syncing selections across devices.", artifacts: [{ id: design!.directionId, kind: "design", label: "A1", revision: design!.id }] };
+    const brief = { ...empty, goal, acceptanceChecks: checks, parked: "Syncing selections across devices." };
     await bridge.saveBrief(discussionId, brief);
   }, [fixtureIds.diagnostics, emptyBrief, goal, checks.join("\n")] as const);
   // A window knows its own edits, but not those that go past it.
@@ -1901,10 +1901,10 @@ test("the inline brief and its mockup stay as they were approved", async ({ lab,
   draw("Changed later");
   finishAgain();
   await expect.poll(async () => (await workspace(octave)).designs.revisions[0]!.title).toBe("Resume Changed later");
-  await page.evaluate(async (discussionId) => {
+  await page.evaluate(async ([discussionId, empty]) => {
     const { octave: bridge } = globalThis as unknown as Window;
-    await bridge.saveBrief(discussionId, { ...(await bridge.getWorkspace()).briefs[discussionId]!, goal: "Something else" });
-  }, fixtureIds.diagnostics);
+    await bridge.saveBrief(discussionId, { ...empty, agentVersion: (await bridge.getWorkspace()).briefs[discussionId]!.agentVersion, goal: "Something else" });
+  }, [fixtureIds.diagnostics, emptyBrief] as const);
   await page.locator(".sessions .discussion").click();
 
   const card = page.getByRole("region", { name: "Implementation brief" });
@@ -2056,7 +2056,7 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await expect(button(octave, "Approve & start")).toBeEnabled();
   await expect(page.getByRole("region", { name: "Destination" })).toContainText("shop");
   await expect(field(page, "Merge into")).toHaveText("main");
-  await expect(page.getByText("Approved mockup")).toHaveCount(0);
+  await expect(dialog(octave, "Handoff").getByText("Approved mockup")).toHaveCount(0);
   await chooseModel(page, "Implementation model", longName);
   await octave.screenshot("compact-configured");
   const footer = dialog(octave, "Handoff").locator("footer");

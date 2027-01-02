@@ -133,10 +133,10 @@ test("a launched single brief retains its identity when the discussion grows", a
   const markdown = renderBrief({ discussion: discussions.find(d => d.id === discussionId)!, projects, decisions, brief });
   expect(app.handle({ type: "brief.approve", discussionId, revisionId: "price", brief, markdown }).status).toBe("accepted");
   const work = await launch(app, repo!, { source: { type: "brief", revisionId: "price" }, baseRef: "refs/heads/feature" });
-  const plan = { branch: "feature", outcomes: [feature("export"), { ...feature("ready-1"), document: brief.goal }] };
+  const plan = { branch: "feature", outcomes: [feature("export"), { ...app.workspace().briefs[discussionId]!.plan!.outcomes[0]! }] };
   const save = () => app.handle({ type: "brief.save", discussionId, brief: { ...app.workspace().briefs[discussionId]!, plan } });
   expect(save().status).toBe("accepted");
-  expect(app.workspace().briefs[discussionId]?.plan?.history?.["ready-1"]?.originalRevision).toBe("price");
+  expect(app.workspace().briefs[discussionId]?.plan?.outcomes.map(({ id }) => id)).toEqual(["export", "brief-1"]);
   plan.outcomes[1]!.document = "Replace the scope";
   expect(save().status).toBe("rejected");
   expect(app.found(work.discussionId).scope.markdown).toBe(markdown);

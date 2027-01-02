@@ -341,8 +341,8 @@ export interface WorkspaceSnapshot extends DiscussionDetails {
   details?: string[];
   /** Projects whose Ideas are here. Missing when nothing was left out. */
   ideasOf?: string[];
-  /** How far the briefs of the other open discussions are. */
-  outlines?: Record<string, BriefOutline>;
+  /** How far the briefs of the other open discussions are. Missing for one without briefs, and `null` for one that cannot be read. */
+  outlines?: Record<string, BriefOutline | null>;
   /** Discussions in which a brief is being drafted right now, when their details can be missing. */
   drafting?: string[];
   /** Discussions that got a reply after `since`. */

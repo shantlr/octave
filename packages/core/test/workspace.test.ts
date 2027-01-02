@@ -241,6 +241,6 @@ test("a decision keeps its source, can be withdrawn and returns with its brief",
   first.handle({ type: "brief.save", discussionId: checkout, brief });
   first.core.close();
   const second = start("busy-workspace");
-  expect(second.workspace()).toMatchObject({ decisions: [{ ...decision, status: "withdrawn" }, written], briefs: { [checkout]: brief } });
+  expect(second.workspace()).toMatchObject({ decisions: [{ ...decision, status: "withdrawn" }, written], briefs: { [checkout]: { excludedDecisionIds: ["x"], plan: { outcomes: [{ document: "Goal" }] } } } });
   second.core.close();
 });

@@ -76,3 +76,6 @@ export const livingBriefsMigration = `
   ALTER TABLE passage_comments_next RENAME TO passage_comments;
   CREATE INDEX unsent_comments ON passage_comments (discussion_id) WHERE run_id IS NULL AND steer_id IS NULL;
 `;
+
+/** Changes from before this belong to a single brief, which gets its ID when its discussion is opened, or to a whole plan. */
+export const briefUpdatesMigration = `ALTER TABLE brief_updates ADD COLUMN outcome_id TEXT;`;

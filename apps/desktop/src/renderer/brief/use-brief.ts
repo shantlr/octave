@@ -2,7 +2,7 @@ import type { PassageComment } from "@octave/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { DiscussionPanes } from "../panes.ts";
 
-/** Without a brief ID, the only one of a discussion, or none of its plan. */
+/** Without a brief ID, the first one, or none yet. */
 export interface ShownBrief {
   discussionId: string;
   briefId: string | undefined;
@@ -11,10 +11,10 @@ export interface ShownBrief {
 interface BriefView {
   /** The brief of a plan that is shown, or the page for the destination of all of them. */
   briefId?: string | undefined;
-  /** The change that is marked in the text. Without it, only the text is shown. */
+  /** The change that is marked in the text of its brief. Without it, only the text is shown. */
   updateId?: string | undefined;
-  /** Kept here, so the words outlive the pane and the discussion on screen. */
-  edit?: { type?: "implementation" | "experiment"; text: string; agentVersion: number; problem: string } | undefined;
+  /** The words of a first brief. Kept here, so they outlive the pane and the discussion on screen. */
+  edit?: { type: "implementation" | "experiment"; text: string; problem: string } | undefined;
   /** A comment to show as soon as the text is there. */
   wanted?: PassageComment | undefined;
 }
@@ -36,14 +36,13 @@ export function useBrief(panes: DiscussionPanes) {
     change,
     view: (discussionId: string) => views[discussionId] ?? nothing,
     close: panes.close,
-    /** With the marks of one change, or without any. */
-    open(discussionId: string, updateId?: string) {
-      change(discussionId, { updateId });
+    open(discussionId: string) {
+      change(discussionId, { updateId: undefined });
       panes.show(discussionId, { type: "brief" });
     },
-    /** Exactly this brief, as it is now. Text that the person is editing in any brief stays. */
-    openBrief({ discussionId, briefId }: ShownBrief) {
-      change(discussionId, { briefId, updateId: undefined });
+    /** Exactly this brief, with the marks of one change or as it is now. Text that the person is editing in any brief stays. */
+    openBrief({ discussionId, briefId }: ShownBrief, updateId?: string) {
+      change(discussionId, { briefId, updateId });
       panes.show(discussionId, { type: "brief" });
     },
     /** What the Brief pane of a discussion shows. */

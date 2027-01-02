@@ -82,6 +82,14 @@ Core captures the checkout as a Git tree before the agent of an implementation s
 - A merge by Octave or closing the discussion releases all turns of that implementation, in the same transaction. Their refs are deleted right after that, or at the next start. A merge by hand is not noticed, so there the turns stay until the discussion is closed.
 - A capture that fails is recorded as `turn.capture-failed`. The agent works on, and its reply says that the changes could not be captured.
 
+## Briefs and their progress
+
+Every brief of a discussion is an outcome in its plan, with an ID that stays while it is edited. `plan.current` names the one in `brief/brief.md`. A launch ends a brief: it can no longer change, and later words begin another one with its own ID. An earlier approval can still start from the history. Its brief goes back to that text, and what was written since becomes a brief of its own. A brief that took the place of others needs a new approval first.
+
+- Discussions from before this rule have one text and approvals beside it. Core converts them when they are opened, in one transaction, and not at the start. Each launched approval becomes a brief of its own, and the current text becomes the draft. A conversion that fails leaves the discussion as it was and is recorded as `brief.convert-failed`. The pane then shows the old text and offers another try.
+- A brief is done once its implementation has merged. An experiment is done once its findings were submitted. Each brief counts once, however many tries it took, and closing or reopening a session changes nothing.
+- The sidebar needs no discussion contents for its count. The workspace has an outline for each discussion: the ID, title, type and approvals of its briefs. An outline that cannot be read is `null`, which shows a dash and never a zero.
+
 ## The shared branch of a plan
 
 The plan holds what is intended: the name of the branch, and whether the person confirmed it. Saving it changes nothing in Git. `feature_branches` holds what happened: the branch, and the last attempt to bring it into `main`.

@@ -91,17 +91,18 @@ test("a second brief leaves the approval of the first one alone, and one merge i
   const root = createShop();
   const first = await planned(octave, root, "r1", "Show whole prices", "launch-1");
   const approvals = () => octave.evidence().filter(({ text }) => text.startsWith("The person approved")).map(({ state }) => state).toSorted();
-  // The same brief again takes the place of its earlier approval.
-  octave.approve("r2", "Show whole prices, larger");
-  expect(approvals()).toEqual(["active", "superseded"]);
+  // What comes after a launch is another brief. Until its own launch, a newer approval takes the place of the earlier one.
+  octave.approve("early", "Show larger prices");
+  octave.approve("r2", "Show much larger prices");
+  expect(approvals()).toEqual(["active", "active", "superseded"]);
   octave.handle({ type: "discussion.rename", discussionId: "plan", title: "Another matter" });
-  // It was never launched, so until then it is only another draft.
   await octave.launch(root, first.repositoryId, { type: "brief", revisionId: "r2" }, "launch-2").then(({ id, run }) => {
     run.finish();
     return octave.handle({ type: "implementation.drop", implementationId: id, isDropped: true });
   });
   const second = await planned(octave, root, "r3", "Sound a bell", "launch-3");
-  expect(approvals()).toEqual(["active", "active", "superseded"]);
+  // Work that was dropped leaves its brief a draft, which this approval is about.
+  expect(approvals()).toEqual(["active", "active", "superseded", "superseded"]);
   merge(root, first.branch);
   await octave.look();
   expect(groups(page(octave))).toEqual({ whole: "work" });

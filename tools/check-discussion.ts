@@ -72,7 +72,7 @@ await withVps(async (fixture) => {
     await app.until(() => status() === "completed", "the first reply");
     assert.equal(lastRun("talk").outage, undefined);
     assert.equal(agents.agents.claudes.filter(({ received }) => received.length).length, 1);
-    assert.equal(view().briefs["talk"]?.goal, "Recovered discussion");
+    assert.equal(view().briefs["talk"]?.plan?.outcomes[0]?.document, "Recovered discussion");
     assert.ok(JSON.stringify(view().designs).includes("Recovered screen"));
     app.reopen();
     app.submit("talk", "Follow");

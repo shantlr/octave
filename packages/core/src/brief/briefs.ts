@@ -1,12 +1,11 @@
 import { preparePlan } from "./planning.ts";
-import { experimentProblem, parsePlan, designFlows, planRows, type Plan } from "@octave/contracts";
 import { adoptFeature } from "../features/features.ts";
 import { mergeBrief } from "./merge.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { briefDesign, briefDesigns, briefSections, currentEvidence, documentText, emptyBrief, findSelectionProblem, includedDecisions, readDocument, renderBrief, storableText, type AgentCatalog, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type DraftFailure, type DraftProblem, type RunUsage, type WorkspaceChange } from "@octave/contracts";
+import { briefDesign, briefDesigns, briefLines, briefOf, briefSections, currentEvidence, designFlows, documentText, emptyBrief, experimentProblem, findSelectionProblem, includedDecisions, isCurrentApproval, isOfOutcome, newOutcomeId, nextVersion, parsePlan, planFromBrief, planRows, readDocument, renderBrief, splitAtApproval, storableText, withBrief, type AgentCatalog, type AgentSelection, type Brief, type BriefCommand, type BriefDraft, type BriefResults, type BriefRevision, type BriefSection, type Discussion, type DraftFailure, type DraftProblem, type Plan, type RunUsage, type WorkspaceChange } from "@octave/contracts";
 import type { AgentConnection, AgentConnector, AgentMessage } from "../agent.ts";
 import type { Designs } from "../designs/designs.ts";
 import { readyMockup } from "../implementations/mockup.ts";
@@ -85,25 +84,147 @@ export class Briefs {
     return this.#live.size > 0;
   }
 
+  /**
+   * Gives a brief from before there were plans its place in one. Every other method starts here, so nothing else has to know the old form.
+   * All of it is saved at once. When that fails, the original stays and the next attempt starts from there, so none can happen twice.
+   */
+  #load(id: string): Brief {
+    const saved = this.#briefs.find(id) ?? emptyBrief;
+    if (saved.plan) return saved;
+    const { store, change } = this.#options;
+    const source = this.#briefs.single(id);
+    const last = source.revisions.at(-1);
+    const plan = planFromBrief(saved, { ...source, mockups: this.#approvedDirections(id), isApproved: last !== undefined && this.#isApproved(id, saved, last) });
+    if (!plan) return saved;
+    parsePlan(plan);
+    const sections = Object.fromEntries(briefSections.map((section) => [section, ""]));
+    const brief: Brief = { ...saved, ...sections, artifacts: briefOf(saved, undefined).artifacts, plan };
+    change(() => {
+      this.#briefs.save(id, brief);
+      // The text has one history, which goes on with the brief that has it now.
+      this.#briefs.adoptUpdates(id, plan.current ?? plan.outcomes.at(-1)!.id);
+      return [{ type: "brief.replaced", discussionId: id, brief }, ...adoptFeature(store, id)];
+    });
+    return brief;
+  }
+
+  #approvedDirections(id: string) {
+    return [...new Set(designFlows(this.#options.store.designs.of(id), id).approved.map(({ directionId }) => directionId))];
+  }
+
+  /** The person approved exactly this text, with the designs that are approved now. */
+  #isApproved(id: string, saved: Brief, { markdown, artifacts }: BriefRevision) {
+    const { store } = this.#options;
+    const designs = designFlows(store.designs.of(id), id).approved.map((page) => page.id);
+    if (!isDeepStrictEqual(designs, briefDesigns({ artifacts }).map(({ revision }) => revision))) return false;
+    return renderBrief({ discussion: store.findDiscussion(id)!, projects: store.projects(), decisions: store.handoffRecords(id).decisions, brief: { ...saved, artifacts } }) === markdown;
+  }
+
+  /** Before somebody sees these discussions. One that fails is shown as it was, and can be tried again. */
+  convert(ids: readonly string[]) {
+    return ids.map((id) => {
+      try {
+        this.#load(id);
+        return true;
+      } catch {
+        this.#options.record("brief.convert-failed", { discussionId: id });
+        return false;
+      }
+    });
+  }
+
+  /** The briefs that can still change. */
+  #open(id: string, { plan }: Brief) {
+    return plan ? planRows(plan, id, this.#briefs.revisions(id), this.#options.store.implementations.outlines()).filter(({ run }) => !run).map(({ node }) => node) : [];
+  }
+
+  /** The brief that the file of the agent has, as long as it can change. */
+  #current(id: string, saved: Brief) {
+    return this.#open(id, saved).find((node) => node.id === saved.plan?.current)?.id;
+  }
+
+  /** What the file of the agent should have from now on. Experiments live in the plan alone. */
+  #pointed(id: string, saved: Brief): Brief {
+    if (!saved.plan) return saved;
+    const open = this.#open(id, saved);
+    const node = open.find(({ id: own }) => own === saved.plan!.current) ?? open.find(({ type }) => type !== "experiment");
+    if (node?.id === saved.plan.current) return saved;
+    const { current: _, ...plan } = saved.plan;
+    return { ...saved, plan: { ...plan, ...(node && { current: node.id }) } };
+  }
+
+  /** A place for words that belong to no brief yet. Approved designs that no other brief has join it, as the person would expect from a single one. */
+  #newPlace(id: string, { plan }: Brief) {
+    const taken = new Set(plan?.outcomes.flatMap(({ mockups }) => mockups));
+    return { id: newOutcomeId(plan, this.#briefs.revisions(id)), title: this.#options.store.findDiscussion(id)!.title, mockups: this.#approvedDirections(id).filter((direction) => !taken.has(direction)) };
+  }
+
+  /** Saves a new state together with what changed in each text. `isAhead`: the window that wrote it can have gone on since. */
+  #commit(id: string, saved: Brief, next: Brief, runId: string | null, { author = runId ? "agent" : "user", isAhead = false }: { author?: "agent" | "user"; isAhead?: boolean } = {}): WorkspaceChange[] {
+    const brief = this.#pointed(id, next);
+    this.#briefs.save(id, brief);
+    const before = new Map(saved.plan?.outcomes.map((node) => [node.id, node.document]));
+    const updates = (brief.plan?.outcomes ?? []).filter((node) => (before.get(node.id) ?? "") !== node.document)
+      .map((node) => this.#briefs.addUpdate({ id: `update-${randomUUID()}`, discussionId: id, briefId: node.id, runId, author, updatedAt: new Date().toISOString() }, before.get(node.id) ?? "", node.document));
+    const shown = isAhead ? null : brief;
+    if (updates.length) return updates.map((update) => ({ type: "brief.changed", update, brief: shown }));
+    return shown && !isDeepStrictEqual(saved, brief) ? [{ type: "brief.replaced", discussionId: id, brief: shown }] : [];
+  }
+
   /** Returns why the plan was not saved, in words for the agent. */
   savePlan(id: string, plan: Plan, version: number, runId: string | null): string | null {
+    let saved: Brief;
     try {
       plan = parsePlan(plan);
+      this.syncFile(id);
+      saved = this.#load(id);
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    this.syncFile(id);
-    const saved = this.#briefs.find(id) ?? emptyBrief;
     if (version !== saved.agentVersion) return `The version ${version} is outdated. The current version is ${saved.agentVersion}. Read again and apply your change to the current plan.`;
     const problem = preparePlan(this.#options.store, id, plan, runId === null);
     if (problem !== null) return problem;
-    const brief = { ...saved, plan, agentVersion: version + 1 };
-    this.#options.change(() => {
-      this.#briefs.save(id, brief);
-      const text = (value: Brief) => value.plan?.outcomes.map(n => n.title + "\n" + n.document).join("\n\n") ?? documentText(value);
-      return [{ type: "brief.changed", update: this.#addUpdate(id, runId, runId ? "agent" : "user", text(saved), text(brief)), brief }, ...adoptFeature(this.#options.store, id)];
-    });
+    this.#options.change(() => [...this.#commit(id, saved, { ...saved, plan, agentVersion: version + 1 }, runId), ...adoptFeature(this.#options.store, id)]);
+    this.#writeFile(id);
     return null;
+  }
+
+  /** A brief that nobody named goes by the title of its discussion, which can come after it. */
+  followTitle({ id, title }: Discussion): WorkspaceChange[] {
+    const saved = this.#briefs.find(id);
+    if (!saved?.plan) return [];
+    const open = this.#open(id, saved).filter((node) => saved.plan!.history?.[node.id]?.followsTitle && node.title !== title);
+    if (!open.length) return [];
+    const brief = { ...saved, plan: { ...saved.plan, outcomes: saved.plan.outcomes.map((node) => (open.includes(node) ? { ...node, title } : node)) } };
+    this.#briefs.save(id, brief);
+    return [{ type: "brief.replaced", discussionId: id, brief }];
+  }
+
+  /** An approved mockup joins the only brief that can still take it. With several, somebody has to say which ones it is for. */
+  linkMockup(id: string, directionId: string) {
+    const saved = this.#load(id);
+    const open = this.#open(id, saved);
+    const [node] = open;
+    if (!saved.plan || !node || open.length > 1 || saved.plan.outcomes.some(({ mockups }) => mockups.includes(directionId))) return;
+    const outcomes = saved.plan.outcomes.map((other) => (other.id === node.id ? { ...other, mockups: [...other.mockups, directionId] } : other));
+    const history = { ...saved.plan.history, [node.id]: { ...saved.plan.history?.[node.id], version: nextVersion(saved) } };
+    this.#options.change(() => this.#commit(id, saved, { ...saved, plan: { ...saved.plan!, outcomes, history }, agentVersion: saved.agentVersion + 1 }, null));
+  }
+
+  /** A launch of an earlier approval ends its brief with that text. What the person wrote since is not lost: it goes on as a brief of its own. */
+  settle(revisionId: string): WorkspaceChange[] {
+    const revision = this.#briefs.findRevision(revisionId)!;
+    const { discussionId } = revision;
+    const saved = this.#briefs.find(discussionId);
+    const node = saved?.plan?.outcomes.find(({ id }) => isOfOutcome(saved.plan!, id, revision));
+    if (!saved?.plan || !node || isCurrentApproval(saved.plan, node.id, saved.agentVersion, revision)) return [];
+    const own = new Set(this.#briefs.revisions(discussionId).filter((item) => isOfOutcome(saved.plan!, node.id, item)).map(({ id }) => id));
+    // It had ended before, so there is nothing newer to keep. This start only goes to another repository.
+    if (this.#options.store.implementations.outlines().filter(({ isDropped, scope }) => !isDropped && scope.type === "brief" && own.has(scope.revisionId)).length > 1) return [];
+    const nextId = newOutcomeId(saved.plan, this.#briefs.revisions(discussionId));
+    const next = splitAtApproval({ ...saved, plan: saved.plan }, node.id, revision, nextId);
+    for (const [id, copy] of this.#copies) if (copy.mainId === discussionId && copy.target === node.id) this.#copies.set(id, { ...copy, target: nextId });
+    return this.#commit(discussionId, saved, { ...next, agentVersion: saved.agentVersion + 1 }, null);
   }
 
   handle(command: BriefCommand): BriefResults[BriefCommand["type"]] {
@@ -112,11 +233,12 @@ export class Briefs {
       case "brief.save":
         if (!store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
         if (command.brief.plan) return this.savePlan(command.discussionId, command.brief.plan, command.brief.agentVersion, null) === null ? { status: "accepted" } : { status: "rejected", reason: "out-of-date" };
-        if (this.#briefs.find(command.discussionId)?.plan) return { status: "rejected", reason: "out-of-date" };
-        if (!this.#mayKeepDesign(command.discussionId, command.brief)) return { status: "rejected", reason: "unknown-design" };
         if (this.#isOutOfDate(command.discussionId, command.brief)) return { status: "rejected", reason: "out-of-date" };
-        this.#options.change(() => this.#save(command.discussionId, command.brief));
+        this.#options.change(() => this.#save(command.discussionId, command.brief).changes);
         return { status: "accepted" };
+      case "brief.convert":
+        if (!store.hasDiscussion(command.discussionId)) return { status: "rejected", reason: "unknown-discussion" };
+        return this.convert([command.discussionId])[0] ? { status: "accepted" } : { status: "rejected", reason: "failed" };
       case "brief.inspect": {
         const { discussionId, selection } = command;
         if (!store.hasDiscussion(discussionId)) return { status: "rejected", reason: "unknown-discussion" };
@@ -132,11 +254,10 @@ export class Briefs {
         const draft = this.#briefs.findDraft(draftId);
         if (!draft) return { status: "rejected", reason: "unknown-draft" };
         if (!draft.proposal?.[section].length) return { status: "rejected", reason: "not-offered" };
-        if (!this.#mayKeepDesign(draft.discussionId, brief)) return { status: "rejected", reason: "unknown-design" };
         if (this.#isOutOfDate(draft.discussionId, brief)) return { status: "rejected", reason: "out-of-date" };
         this.#options.change(() => {
           const { [section]: _, ...others } = draft.choices;
-          const saved = this.#save(draft.discussionId, brief);
+          const saved = this.#save(draft.discussionId, brief).changes;
           this.#briefs.setChoices(draftId, choice === null ? others : { ...others, [section]: choice });
           return [...saved, this.#changed(draftId)];
         });
@@ -155,15 +276,19 @@ export class Briefs {
     }
   }
 
-  readonly #copies = new Map<string, { base: Brief; name: string; mainId: string }>();
+  /** What each writer got to work on. `target` is the brief that it has, and nothing while there was none. */
+  readonly #copies = new Map<string, { base: Brief; target: string | undefined; name: string; mainId: string }>();
 
   beginThread(mainId: string, id: string, folder: string, restored?: Brief) {
     if (!restored && !this.#copies.has(mainId)) this.prepareFile(mainId);
-    const base = restored ?? this.#briefs.find(mainId) ?? emptyBrief;
+    const whole = restored ?? this.#load(mainId);
+    const target = whole.plan?.current;
+    // One that was kept before there were plans is a single brief itself.
+    const base = whole.plan ? briefOf(whole, target) : whole;
     const name = id === mainId ? "brief.md" : `thread-${id}.md`;
     if (!restored && id !== mainId) writeBriefFile(folder, documentText(base), name);
-    this.#copies.set(id, { base, name, mainId });
-    return { name, base };
+    this.#copies.set(id, { base, target, name, mainId });
+    return { name, base: whole };
   }
 
   refreshThread(id: string, folder: string, runId: string, final: boolean) {
@@ -186,17 +311,25 @@ export class Briefs {
     if (!file || !file.text.trim()) return;
     const proposal = readDocument(base, contentOf(file.text));
     if (!proposal || documentText(proposal) === documentText(base)) return;
-    const saved = this.#briefs.find(mainId) ?? emptyBrief;
-    const next = mergeBrief(base, saved, proposal);
-    const before = documentText(saved);
-    const text = documentText(next);
-    if (text === before) return;
-    const brief = { ...next, agentVersion: saved.agentVersion + 1 };
-    this.#options.change(() => {
-      this.#briefs.save(mainId, brief);
-      return [{ type: "brief.changed", update: this.#addUpdate(mainId, runId, "agent", before, text), brief }];
-    });
+    this.#takeOver(mainId, proposal, copy, runId);
     if (!this.#copies.has(mainId)) this.prepareFile(mainId);
+  }
+
+  /** What an agent wrote goes into the brief that it started from. Once that one was handed off, only what is new becomes a brief of its own. */
+  #takeOver(id: string, incoming: Brief, copy: { base: Brief; target: string | undefined } | undefined, runId: string | null) {
+    const saved = this.#load(id);
+    const open = this.#open(id, saved);
+    const wanted = copy?.target ?? saved.plan?.current;
+    const target = open.find((node) => node.id === wanted);
+    const isLaunched = !target && saved.plan?.outcomes.some((node) => node.id === wanted) === true;
+    const place = target ?? (isLaunched ? undefined : open.find((node) => node.id === saved.plan?.current));
+    const own = briefOf(saved, place?.id);
+    const next = isLaunched ? onlyNew(copy?.base ?? briefOf(saved, wanted), { ...own, ...sectionsOf(incoming) }) : copy ? mergeBrief(copy.base, own, incoming) : { ...own, ...sectionsOf(incoming) };
+    const { id: briefId, ...fresh } = place ? { id: place.id } : this.#newPlace(id, saved);
+    const written = withBrief(saved, { ...next, evidence: currentEvidence(next) }, briefId, "title" in fresh ? fresh : undefined);
+    if (written.plan === saved.plan) return false;
+    this.#options.change(() => this.#commit(id, saved, { ...written, agentVersion: saved.agentVersion + 1 }, runId, { author: "agent" }));
+    return true;
   }
 
   /** After a closed discussion got the files of a turn that was cut off. `folder` is open, and `base` is the brief that the turn began with. */
@@ -220,17 +353,28 @@ export class Briefs {
     }
   }
 
-  /** Before an agent starts: the file has the brief that the person sees, also one from before there were files. */
+  /** Before an agent starts: the file has the brief that the person sees. After a Handoff it is empty, so new work gets a brief of its own. */
   prepareFile(discussionId: string) {
     this.syncFile(discussionId, null);
+    this.#writeFile(discussionId);
+  }
+
+  #writeFile(discussionId: string) {
     try {
       const workspace = this.#workspaceOf(discussionId);
-      const saved = this.#briefs.find(discussionId);
-      if (!workspace || !saved) return;
-      const text = documentText(saved);
+      if (!workspace) return;
+      const saved = this.#load(discussionId);
+      const pointed = this.#pointed(discussionId, saved);
+      if (pointed !== saved) this.#briefs.save(discussionId, pointed);
+      if (!pointed.plan) return;
+      const { current } = pointed.plan;
+      const brief = briefOf(pointed, current);
+      const text = documentText(brief);
       const file = readBriefFile(workspace);
-      const hasSameText = file ? textOf(saved, file.text) === text : text === "";
+      const hasSameText = file ? textOf(brief, file.text) === text : text === "";
       if (!hasSameText) this.#briefs.setFileDigest(discussionId, writeBriefFile(workspace, text));
+      const copy = this.#copies.get(discussionId);
+      if (copy) this.#copies.set(discussionId, { ...copy, base: brief, target: current });
     } catch {
       this.#options.record("brief.file-failed", { discussionId });
     }
@@ -238,7 +382,8 @@ export class Briefs {
 
   /** For the agent. Otherwise it can take a line of the person for an old one, and replace it with what it knows from elsewhere. */
   describeEdit(discussionId: string) {
-    const edit = this.#briefs.lastEdit(discussionId);
+    const current = this.#briefs.find(discussionId)?.plan?.current;
+    const edit = current === undefined ? undefined : this.#briefs.lastEdit(discussionId, current);
     if (!edit) return undefined;
     const [before, after] = [edit.before.split("\n"), edit.text.split("\n")];
     const only = (lines: string[], others: string[]) => lines.filter((line) => line.trim() && !others.includes(line)).map((line) => `> ${line}`);
@@ -263,47 +408,37 @@ export class Briefs {
     const file = readBriefFile(workspace);
     // An agent can empty or remove the file before it writes a new one. The brief stays until there are other words.
     if (!file || file.text.trim() === "" || file.digest === this.#briefs.fileDigest(discussionId)) return;
-    const saved = this.#briefs.find(discussionId) ?? emptyBrief;
     const copy = this.#copies.get(discussionId);
-    const incoming = readDocument(saved, contentOf(file.text));
-    const next = copy && incoming ? mergeBrief(copy.base, saved, incoming) : incoming;
-    if (copy && incoming) copy.base = incoming;
-    if (!next) return this.#options.record("brief.file-unreadable", { discussionId });
-    const [before, text] = [documentText(saved), documentText(next)];
-    this.#options.change(() => {
-      const brief = before === text ? saved : { ...next, agentVersion: saved.agentVersion + 1 };
-      this.#briefs.save(discussionId, brief);
-      this.#briefs.setFileDigest(discussionId, file.digest);
-      if (before === text) return [];
-      return [{ type: "brief.changed", update: this.#addUpdate(discussionId, runId, "agent", before, text), brief }];
-    });
+    const saved = this.#load(discussionId);
+    const base = copy?.base ?? briefOf(saved, saved.plan?.current);
+    const incoming = readDocument(base, contentOf(file.text));
+    if (!incoming) return this.#options.record("brief.file-unreadable", { discussionId });
+    if (documentText(incoming) !== documentText(base) || !copy) this.#takeOver(discussionId, incoming, copy, runId);
+    if (copy) this.#copies.set(discussionId, { ...copy, base: incoming, target: this.#briefs.find(discussionId)?.plan?.current });
+    this.#briefs.setFileDigest(discussionId, file.digest);
   }
 
   /** What a window saves is based on the brief that it shows. The file comes first, because the agent can have changed it a moment ago. */
-  #isOutOfDate(discussionId: string, { agentVersion }: Brief) {
+  #isOutOfDate(discussionId: string, brief: Brief) {
     this.syncFile(discussionId);
-    return agentVersion !== (this.#briefs.find(discussionId) ?? emptyBrief).agentVersion;
-  }
-
-  /** Every change by the person goes through here, so the agent always finds it in the file. */
-  #save(discussionId: string, brief: Brief): WorkspaceChange[] {
-    const [before, text] = [documentText(this.#briefs.find(discussionId) ?? emptyBrief), documentText(brief)];
-    this.#briefs.save(discussionId, brief);
-    const copy = this.#copies.get(discussionId);
-    if (copy) copy.base = brief;
-    if (before === text) return [];
     try {
-      const workspace = this.#workspaceOf(discussionId);
-      if (workspace) this.#briefs.setFileDigest(discussionId, writeBriefFile(workspace, text));
+      const saved = this.#load(discussionId);
+      const wanted = brief.artifacts.find(({ kind }) => kind === "outcome")?.id;
+      return brief.agentVersion !== saved.agentVersion || (wanted !== undefined && !this.#open(discussionId, saved).some(({ id }) => id === wanted));
     } catch {
-      // The database has it, and the next run writes the file again.
-      this.#options.record("brief.file-failed", { discussionId });
+      return true;
     }
-    return [{ type: "brief.changed", update: this.#addUpdate(discussionId, null, "user", before, text), brief: null }];
   }
 
-  #addUpdate(discussionId: string, runId: string | null, author: "agent" | "user", before: string, text: string) {
-    return this.#briefs.addUpdate({ id: `update-${randomUUID()}`, discussionId, runId, author, updatedAt: new Date().toISOString() }, before, text);
+  /** Every change that the person makes to a single brief goes through here, so the agent always finds it in the file. */
+  #save(discussionId: string, brief: Brief): { changes: WorkspaceChange[]; briefId: string } {
+    const saved = this.#load(discussionId);
+    const wanted = brief.artifacts.find(({ kind }) => kind === "outcome")?.id ?? this.#current(discussionId, saved);
+    const { id: briefId, ...place } = wanted === undefined ? this.#newPlace(discussionId, saved) : { id: wanted };
+    const next = withBrief(saved, brief, briefId, "title" in place ? place : undefined);
+    const changes = this.#commit(discussionId, saved, next, null, { isAhead: true });
+    if (next.plan !== saved.plan) this.#writeFile(discussionId);
+    return { changes, briefId };
   }
 
   isDrafting(discussionId: string) {
@@ -318,14 +453,6 @@ export class Briefs {
   #hasOwnDesign(discussionId: string, { artifacts }: Pick<Brief, "artifacts">) {
     const designs = artifacts.filter(({ kind }) => kind === "design");
     return new Set(designs.map(d => d.id)).size === designs.length && designs.every((design) => this.#options.designs.mayJoin(discussionId, design));
-  }
-
-  /** A design that was lost after it joined must not hold up the words around it. Only an approval needs it. */
-  #mayKeepDesign(discussionId: string, brief: Brief) {
-    if (brief.plan || this.#briefs.find(discussionId)?.plan) return false;
-    if (this.#hasOwnDesign(discussionId, brief)) return true;
-    const saved = this.#briefs.find(discussionId)?.artifacts.filter(({ kind }) => kind === "design") ?? [];
-    return saved.length > 0 && isDeepStrictEqual(saved, brief.artifacts.filter(({ kind }) => kind === "design"));
   }
 
   #bundle(revisionId: string): BriefResults["brief.bundle"] {
@@ -381,7 +508,6 @@ export class Briefs {
     if (!store.hasDiscussion(discussionId)) return { status: "rejected", problem: { reason: "unknown-discussion" } };
     const existing = this.#briefs.findDraft(draftId);
     if (existing) return existing.discussionId === discussionId ? { status: "accepted", duplicate: true } : { status: "rejected", problem: { reason: "id-conflict" } };
-    if (!this.#mayKeepDesign(discussionId, brief)) return { status: "rejected", problem: { reason: "unknown-design" } };
     if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", problem: { reason: "out-of-date" } };
     if (this.isDrafting(discussionId)) return { status: "rejected", problem: { reason: "draft-active" } };
     const built = this.#read(discussionId, brief);
@@ -393,7 +519,7 @@ export class Briefs {
     const research = this.#canResearch(selection.backendId);
     const live: LiveDraft = { research, id: draftId, discussionId, isLive: false, connection: undefined, lastSequence: 0, reply: "", problem: undefined, timer: undefined, startedAt: Date.now() };
     change(() => {
-      const saved = this.#save(discussionId, brief);
+      const saved = this.#save(discussionId, brief).changes;
       this.#briefs.addDraft({ id: draftId, discussionId, status: "running", failure: null, agent: selection, effectiveAgent: null, usage: null, input, base, proposal: null, droppedItems: 0, choices: {}, startedAt: new Date().toISOString() });
       return [...saved, this.#changed(draftId)];
     });
@@ -532,41 +658,47 @@ export class Briefs {
     if (brief.goal.trim() === "") return { status: "rejected", reason: "goal-missing" };
     if (!this.#hasOwnDesign(discussionId, brief) || briefDesigns(brief).some(page => !store.designs.isApproved(page.revision!))) return { status: "rejected", reason: "unknown-design" };
     if (this.#isOutOfDate(discussionId, brief)) return { status: "rejected", reason: "out-of-date" };
-    const plan = this.#briefs.find(discussionId)?.plan;
-    const outcome = brief.artifacts.find(ref => ref.kind === "outcome");
-    if (plan || outcome) {
-      const row = plan && planRows(plan, discussionId, this.#briefs.revisions(discussionId), store.implementations.snapshot()).find(r => r.node.id === outcome?.id);
-      const linked = designFlows(store.designs.of(discussionId), discussionId).approved.filter(page => row?.node.mockups.includes(page.directionId));
-      if (!isDeepStrictEqual(linked.map(page => page.id), briefDesigns(brief).map(ref => ref.revision))) return { status: "rejected", reason: "out-of-date" };
-      if (!row || (row.node.type === "experiment" && experimentProblem(row.node.document)) || row.blocked || row.run || row.node.title !== outcome?.label || documentText(readDocument(emptyBrief, row.node.document)!) !== documentText(brief) ||
-          briefDesigns(brief).some(page => !row.node.mockups.includes(page.id))) return { status: "rejected", reason: "out-of-date" };
-    }
     const { decisions } = store.handoffRecords(discussionId);
     // The user approves what is on screen. A window that is behind would approve something else.
     if (renderBrief({ discussion, projects: store.projects(), decisions, brief }) !== markdown) return { status: "rejected", reason: "out-of-date" };
+    if (!brief.artifacts.some(({ kind }) => kind === "outcome")) {
+      let briefId = "";
+      change(() => {
+        const saved = this.#save(discussionId, brief);
+        briefId = saved.briefId;
+        return saved.changes;
+      });
+      brief = { ...brief, artifacts: [{ id: briefId, kind: "outcome", label: this.#briefs.find(discussionId)!.plan!.outcomes.find(({ id }) => id === briefId)!.title, revision: null }, ...brief.artifacts] };
+    }
+    const outcome = brief.artifacts.find(({ kind }) => kind === "outcome")!;
+    const plan = this.#briefs.find(discussionId)?.plan;
+    const row = plan && planRows(plan, discussionId, this.#briefs.revisions(discussionId), store.implementations.outlines()).find(({ node }) => node.id === outcome.id);
+    const linked = designFlows(store.designs.of(discussionId), discussionId).approved.filter(({ directionId }) => row?.node.mockups.includes(directionId));
+    if (!row || row.blocked || row.run || row.node.title !== outcome.label || documentText(briefOf({ ...emptyBrief, plan }, outcome.id)) !== documentText(brief) ||
+        (row.node.type === "experiment" && experimentProblem(row.node.document)) ||
+        !isDeepStrictEqual(linked.map(({ id }) => id), briefDesigns(brief).map(({ revision }) => revision))) return { status: "rejected", reason: "out-of-date" };
     change(() => {
       const revision: BriefRevision = {
         id: revisionId,
         discussionId,
         number: this.#briefs.nextNumber(discussionId),
-        title: outcome?.label ?? discussion.title,
+        title: outcome.label,
         markdown,
         evidence: currentEvidence(brief),
         decisions: includedDecisions({ discussion, decisions, brief }).map(({ id, sourceEntryId }) => ({ decisionId: id, sourceEntryId })),
         artifacts: brief.artifacts.map(ref => {
-          if (plan && ref.kind === "outcome") return { ...ref, ...(plan.outcomes.find(node => node.id === ref.id)?.type === "experiment" && { briefType: "experiment" as const }), revision: "version-" + (plan.history?.[ref.id]?.version ?? brief.agentVersion) };
+          if (ref.kind === "outcome") return { ...ref, ...(plan.outcomes.find(node => node.id === ref.id)?.type === "experiment" && { briefType: "experiment" as const }), revision: "version-" + (plan.history?.[ref.id]?.version ?? brief.agentVersion) };
           const page = ref.kind === "design" && store.designs.find(ref.revision!);
           return page && page.studio ? { ...ref, digest: page.studio.digest, title: page.title } : ref;
         }),
         approvedAt: new Date().toISOString(),
       };
-      const saved = plan ? [] : this.#save(discussionId, brief);
       // Studio can replace a page in place without changing its revision ID.
       const pages = briefDesigns(brief).map(d => this.#options.designs.find(d.revision!)!);
       const singleStatic = pages.length === 1 && !pages[0]!.studio;
       this.#briefs.addRevision(revision, singleStatic ? pages[0]!.html : null);
       if (!singleStatic) for (const page of pages) this.#briefs.addPage(revision.id, page);
-      return [...saved, { type: "brief.approved", revision }];
+      return [{ type: "brief.approved", revision }];
     });
     record("brief.approved", { discussionId });
     return { status: "accepted" };
@@ -575,6 +707,17 @@ export class Briefs {
   #changed(draftId: string): WorkspaceChange {
     return { type: "brief.draft-changed", draft: this.#briefs.findDraft(draftId) as BriefDraft };
   }
+}
+
+const sectionsOf = (brief: Brief) => Object.fromEntries(briefSections.map((section) => [section, brief[section]])) as Pick<Brief, BriefSection>;
+
+/** What was added to a brief that can no longer change. Its other words stay with it. */
+function onlyNew(base: Brief, brief: Brief): Brief {
+  const sections = briefSections.map((section) => {
+    const before = briefLines(base[section]);
+    return [section, section === "goal" ? (brief.goal === base.goal ? "" : brief.goal) : briefLines(brief[section]).filter((line) => !before.includes(line)).join("\n")];
+  });
+  return { ...brief, ...Object.fromEntries(sections) };
 }
 
 /** Agents like to start with a title. The discussion has one already. */

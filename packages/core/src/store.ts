@@ -1130,6 +1130,11 @@ export class Store {
     return { details: family.ids, ...this.#details(family.withMessages, family.ids), scopes: this.implementations.scopes(family.ids), ...this.ideas.around(family.ids) };
   }
 
+  /** The discussions that come along with these, and whose briefs somebody is about to see. */
+  detailed(opened: readonly string[]) {
+    return this.#family(opened).ids;
+  }
+
   /**
    * What somebody sees who opens these: the discussion with its threads, and the one that an implementation was planned in.
    * Closed ones have messages only when they were asked for. Pages of all others come when they are opened.

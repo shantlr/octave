@@ -1,25 +1,50 @@
-import { documentText, readDocument, type Brief } from "@octave/contracts";
+import { documentText, emptyBrief, newOutcomeId, readDocument, type Brief, type BriefRevision, type BriefType, type Outcome, type Plan } from "@octave/contracts";
 
 export type SavedDocument =
-  | { status: "saved"; brief: Brief }
-  /** `agentVersion` is what the text would replace when the person saves again. */
-  | { status: "conflict"; agentVersion: number }
+  | { status: "saved"; document: string }
+  /** Somebody else wrote meanwhile. The event with their text follows. */
+  | { status: "conflict" }
   | { status: "failed"; problem: string };
 
 export const conflictText = "The agent updated the brief while you were editing. Save again to use your text instead, or cancel to see the update.";
 
-/** `agentVersion` is that of the brief which the person started from. Without a success, the text has to stay on screen. */
-export async function saveDocument(discussionId: string, brief: Brief, text: string, agentVersion: number, experimentTitle?: string): Promise<SavedDocument> {
-  if (brief.agentVersion !== agentVersion) return { status: "conflict", agentVersion: brief.agentVersion };
-  const next = readDocument(brief, text);
-  if (!next) return { status: "failed", problem: "A section is too long. Shorten it before saving." };
-  if (!next.goal) return { status: "failed", problem: "Enter the goal before the first heading." };
-  if (experimentTitle) {
-    next.plan = { branch: "main", outcomes: [{ id: "experiment", type: "experiment", title: experimentTitle, document: text, requires: [], mockups: brief.artifacts.filter(ref => ref.kind === "design").map(ref => ref.id) }] };
-  } else if (documentText(next) === documentText(brief)) return { status: "saved", brief };
-  const result = await window.octave.saveBrief(discussionId, next).catch(() => undefined);
-  if (result?.status === "accepted") return { status: "saved", brief: next };
-  // The event with the new version follows this answer.
-  if (result?.reason === "out-of-date") return { status: "conflict", agentVersion: agentVersion + 1 };
-  return { status: "failed", problem: "Your changes were not saved. Try again." };
+const explain = (result: { status: string; reason?: string } | undefined, document: string): SavedDocument =>
+  result?.status === "accepted" ? { status: "saved", document }
+  : result?.reason === "out-of-date" ? { status: "conflict" }
+  : { status: "failed", problem: "Your changes were not saved. Try again." };
+
+function read(text: string): Brief | { status: "failed"; problem: string } {
+  const brief = readDocument(emptyBrief, text);
+  if (!brief) return { status: "failed", problem: "A section is too long. Shorten it before saving." };
+  return brief.goal ? brief : { status: "failed", problem: "Enter the goal before the first heading." };
+}
+
+/** One brief of a discussion. It keeps its ID, and every other brief stays as it is. */
+export async function saveDocument(discussionId: string, saved: Brief & { plan: Plan }, outcome: Outcome, document: string): Promise<SavedDocument> {
+  const brief = read(document);
+  if ("status" in brief) return brief;
+  const outcomes = saved.plan.outcomes.map((item) => (item.id === outcome.id ? { ...item, document } : item));
+  return explain(await window.octave.saveBrief(discussionId, { ...saved, plan: { ...saved.plan, outcomes } }).catch(() => undefined), document);
+}
+
+interface FirstBrief {
+  discussionId: string;
+  saved: Brief | undefined;
+  revisions: readonly BriefRevision[];
+  title: string;
+  type: BriefType;
+  text: string;
+  /** The directions of the designs that are approved already. */
+  mockups: string[];
+}
+
+/** The first brief of a discussion. It is part of a plan from the beginning, like every later one. */
+export async function saveFirstBrief({ discussionId, saved = emptyBrief, revisions, title, type, text, mockups }: FirstBrief): Promise<SavedDocument> {
+  const brief = read(text);
+  if ("status" in brief) return brief;
+  const id = type === "experiment" ? "experiment" : newOutcomeId(undefined, revisions);
+  // An experiment has sections of its own, so its text stays as it was written.
+  const document = type === "experiment" ? text : documentText(brief);
+  const outcome = { id, ...(type === "experiment" && { type }), title, document, requires: [], mockups };
+  return explain(await window.octave.saveBrief(discussionId, { ...saved, plan: { branch: "main", outcomes: [outcome] } }).catch(() => undefined), document);
 }

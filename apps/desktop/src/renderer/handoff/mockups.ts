@@ -1,4 +1,4 @@
-import type { Brief, DecisionRecord, DesignRevision } from "@octave/contracts";
+import type { Brief, DecisionRecord, DesignRevision, Outcome, planRows } from "@octave/contracts";
 import type { Designs } from "../studio/studio-state.ts";
 
 /** One mockup, and whether it goes along with the brief. */
@@ -22,7 +22,7 @@ const screensOf = (designs: Designs) => {
 };
 
 /**
- * For a single brief: each screen of the discussion, with its approved mockup. Without one, those that the brief names stay behind,
+ * For the only open brief: each screen of the discussion, with its approved mockup. Without one, those that the brief names stay behind,
  * or else the version that goes on. What was set aside is not missed.
  */
 export function mockupsOfDiscussion(designs: Designs, brief: Parameters<typeof namedIn>[0], decisions: Parameters<typeof namedIn>[1]): OfferedMockup[] {
@@ -35,13 +35,27 @@ export function mockupsOfDiscussion(designs: Designs, brief: Parameters<typeof n
   });
 }
 
-/** For a brief of a plan: only the mockups that are linked to it. */
+/** With several open briefs: only the mockups that are linked to it. */
 export function mockupsOfOutcome(designs: Designs, directionIds: readonly string[]): OfferedMockup[] {
   return screensOf(designs).flatMap(({ approved, options }): OfferedMockup[] => {
     const linked = options.filter(({ directionId }) => directionIds.includes(directionId));
     if (approved && linked.includes(approved)) return [{ revision: approved, isIncluded: true }];
     return [...Map.groupBy(linked, ({ directionId }) => directionId).values()].map((versions) => ({ revision: versions.findLast(({ isSetAside }) => !isSetAside) ?? versions.at(-1)!, isIncluded: false }));
   });
+}
+
+interface BriefSource {
+  node: Outcome;
+  brief: Parameters<typeof namedIn>[0];
+  decisions: Parameters<typeof namedIn>[1];
+  rows: ReturnType<typeof planRows>;
+}
+
+/** An approval joins the only open brief, so that one can take every mockup that no other brief has. */
+export function mockupsOfBrief(designs: Designs, { node, brief, decisions, rows }: BriefSource) {
+  if (rows.some((row) => row.node.id !== node.id && !row.run)) return mockupsOfOutcome(designs, node.mockups);
+  const taken = new Set(rows.flatMap((row) => (row.node.id === node.id ? [] : row.node.mockups)));
+  return mockupsOfDiscussion(designs, brief, decisions).filter(({ revision: { directionId }, isIncluded }) => node.mockups.includes(directionId) || (!isIncluded && !taken.has(directionId)));
 }
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });

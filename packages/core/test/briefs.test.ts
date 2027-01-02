@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { emptyBrief, parkInDocument, renderBrief, type AgentSelection, type Brief, type BriefDraft, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
+import { briefLines, briefOf, briefSections, emptyBrief, parkInDocument, renderBrief, type AgentSelection, type Brief, type BriefDraft, type CoreCommand, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ScriptedAgent, type AgentMessage, type Step } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -18,6 +18,8 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "octave-briefs-"));
 });
 afterEach(() => rmSync(folder, { recursive: true }));
+
+const sectionsOf = (brief: Brief) => briefSections.map((section) => (section === "goal" ? brief.goal : briefLines(brief[section])));
 
 function start({ cancelTimeout }: { cancelTimeout?: number } = {}) {
   const events: WorkspaceEvent[] = [];
@@ -47,7 +49,10 @@ function start({ cancelTimeout }: { cancelTimeout?: number } = {}) {
       handle({ type: "request.answer", runId: run, requestId: request.id, decision: "deny" });
       deliver(run, 2);
     },
-    brief: () => workspace().briefs[checkout] ?? emptyBrief,
+    brief: () => {
+      const saved = workspace().briefs[checkout] ?? emptyBrief;
+      return briefOf(saved, saved.plan?.current);
+    },
     markdown: (brief: Brief) => {
       const { discussions, projects, decisions } = workspace();
       return renderBrief({ discussion: discussions.find(({ id }) => id === checkout)!, projects, decisions: decisions.filter(({ discussionId }) => discussionId === checkout), brief });
@@ -72,7 +77,7 @@ test("a draft suggests, and leaves the brief, the runs and the session of the di
   expect(found().proposal!.openQuestions.length).toBeGreaterThan(0);
   const { runs, entries, requests, steers } = workspace();
   expect({ runs, entries, requests, steers }).toEqual({ runs: before.runs, entries: before.entries, requests: before.requests, steers: before.steers });
-  expect(brief()).toEqual(mine);
+  expect(sectionsOf(brief())).toEqual(sectionsOf(mine));
   core.close();
 });
 
@@ -128,7 +133,7 @@ test.each<[string, Step[], string]>([
   draft("draft", mine);
   deliver("draft", steps.length);
   expect(found()).toMatchObject({ status: "failed", failure, proposal: null });
-  expect(brief()).toEqual(mine);
+  expect(sectionsOf(brief())).toEqual(sectionsOf(mine));
   expect(agent.stats.connections).toBe(connections + 1);
   expect(JSON.stringify(records)).not.toContain("Made up");
   core.close();
@@ -266,7 +271,7 @@ test("the agent splits a brief with questions, a parked question stays in its ow
   const split = brief();
 
   // Without the plan, it would be the save of a window that does not know about the split.
-  const { plan: _, ...single } = split;
+  const single = { ...briefOf({ ...split, plan: undefined! }, undefined), artifacts: [{ kind: "outcome", id: "brief-1", label: "Retry", revision: null }] };
   expect(save({ ...single, openQuestions: "" })).toEqual({ status: "rejected", reason: "out-of-date" });
 
   const parked = split.plan!.outcomes.map((outcome) => outcome.id === "retry" ? { ...outcome, document: parkInDocument(outcome.document, "How many retries?") } : outcome);

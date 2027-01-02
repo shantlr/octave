@@ -1,7 +1,8 @@
+import type { BriefRevision } from "./brief.ts";
 import type { CompletionIssue } from "./completion.ts";
 import type { CommandReader } from "./ideas.ts";
 import type { Implementation, LaunchResult } from "./implementations.ts";
-import { mainRef, type Plan } from "./plan.ts";
+import { approvedVersion, mainRef, type Outcome, type Plan } from "./plan.ts";
 
 /** `files`: only for `conflicts`, and at most a hundred of `count`. */
 export interface FeatureIssue extends CompletionIssue {
@@ -59,6 +60,18 @@ export const isFeatureCommand = <Command extends { type: string }>(command: Comm
 
 /** Where the next Handoff of a plan starts and merges. */
 export const destinationOf = (plan: Pick<Plan, "branch">, feature: FeatureBranch | undefined) => (feature?.merge?.status === "merged" ? mainRef : `refs/heads/${plan.branch}`);
+
+/** Each Handoff chooses where it starts and merges: nobody planned a branch, and no brief has to find the work of another one there. */
+export const isFree = ({ branch, destination, outcomes }: Plan, feature: FeatureBranch | undefined) => !feature && !destination && `refs/heads/${branch}` === mainRef && outcomes.every(({ requires }) => requires.length === 0);
+
+/**
+ * An approval that the person edited past can still start, and the newer words then become a brief of their own.
+ * An experiment, a shared branch and a brief that took the place of others go on from the latest state.
+ */
+export function canStartEarlier(plan: Plan, feature: FeatureBranch | undefined, { id, type }: Outcome, approval: BriefRevision) {
+  const merged = plan.history?.[id]?.mergedVersion;
+  return type !== "experiment" && isFree(plan, feature) && (merged === undefined || (approvedVersion(approval) ?? 0) >= merged);
+}
 
 /** The implementation that brings main into the shared branch of this discussion, until it is merged or dropped. */
 export const openResolution = (discussionId: string, implementations: readonly Implementation[]) =>

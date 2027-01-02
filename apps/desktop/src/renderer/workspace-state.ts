@@ -2,7 +2,7 @@ import { addEntries, appendText, type Transcripts } from "./conversation/entries
 import { inOrder } from "./in-order.ts";
 import { upsert } from "./upsert.ts";
 import { addLinks, applyIdeasChange } from "./ideas/ideas-state.ts";
-import { applyBriefChange } from "./handoff/brief-state.ts";
+import { applyBriefChange, withOwnBrief } from "./handoff/brief-state.ts";
 import { applyDesignsChange, replaceDesigns } from "./studio/studio-state.ts";
 import { returnToDraft, type Brief, type DiscussionContent, type FilePanePart, type HistoryPage, type ProjectIdeas, type WorkspaceEvent, type WorkspaceSnapshot } from "@octave/contracts";
 
@@ -122,7 +122,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       // Text on screen is newer than a snapshot that repairs a gap.
       const { entries, sequence, runs, requests, drafts: _, ...data } = action.workspace;
       const drafts = { ...state.drafts, ...returnedDrafts(state, action.workspace) };
-      const workspace = { ...data, briefs: newestBriefs(state.workspace?.briefs, data) };
+      const workspace = { ...data, briefs: newestBriefs(state.workspace?.briefs, data), ...(data.outlines && { outlines: knownOutlines(state.workspace?.outlines, data.outlines) }) };
       const unread = new Set(state.unread);
       // A snapshot can include all the buffered text, leaving no event to set the unread badge.
       if (state.workspace) {
@@ -198,7 +198,7 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
     case "brief": {
       // The agent can have changed it while the answer to a save was on its way.
       if (!state.workspace || action.brief.agentVersion < (state.workspace.briefs[action.discussionId]?.agentVersion ?? 0)) return state;
-      return { ...state, workspace: { ...state.workspace, briefs: { ...state.workspace.briefs, [action.discussionId]: action.brief } } };
+      return { ...state, workspace: { ...state.workspace, briefs: { ...state.workspace.briefs, [action.discussionId]: withOwnBrief(state.workspace, action.discussionId, action.brief) } } };
     }
     case "history": {
       const { workspace } = state;
@@ -360,6 +360,7 @@ function contentOwner(event: WorkspaceEvent) {
       return event.comment.discussionId;
     case "turns.changed":
     case "design.synced":
+    case "brief.replaced":
       return event.discussionId;
     case "brief.draft-changed":
       return event.draft.discussionId;
@@ -394,6 +395,11 @@ function newestBriefs(shown: WorkspaceSnapshot["briefs"] = {}, data: Loads & Pic
   const saved = data.briefs;
   const newer = Object.entries(shown).filter(([id, brief]) => hasDetails(data, id) && brief.agentVersion >= (saved[id]?.agentVersion ?? 0));
   return { ...saved, ...Object.fromEntries(newer) };
+}
+
+/** An outline that cannot be read says nothing about the briefs, so the last one that could stays. */
+function knownOutlines(shown: WorkspaceData["outlines"], next: NonNullable<WorkspaceData["outlines"]>) {
+  return Object.fromEntries(Object.entries(next).map(([id, outline]) => [id, outline ?? shown?.[id] ?? null]));
 }
 
 function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: "entry.added" | "entry.appended" | "run.changed" | "request.changed" | "draft.returned" }>): WorkspaceData {
@@ -468,7 +474,9 @@ function applyEvent(next: WorkspaceData, event: Exclude<WorkspaceEvent, { type: 
     case "ideas.linked":
       return { ...next, ideas: applyIdeasChange(next.ideas, event) };
     case "brief.outlined":
-      return next.outlines ? { ...next, outlines: { ...next.outlines, [event.discussionId]: event.outline } } : next;
+      return next.outlines ? { ...next, outlines: { ...next.outlines, ...knownOutlines(next.outlines, { [event.discussionId]: event.outline }) } } : next;
+    case "brief.replaced":
+      return { ...next, briefs: { ...next.briefs, [event.discussionId]: event.brief } };
     case "brief.draft-changed":
     case "brief.approved":
       return { ...next, briefWork: applyBriefChange(next.briefWork, event) };

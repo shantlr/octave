@@ -16,6 +16,7 @@ const text = (octave: Instance) => pane(octave).locator("[data-brief]");
 const note = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Comment", exact: true });
 const chips = (octave: Instance) => octave.page.getByRole("list", { name: "Comments in this draft" }).getByRole("listitem");
 const editor = (octave: Instance) => pane(octave).getByRole("textbox", { name: "Edit brief" });
+const handoff = (octave: Instance) => octave.page.getByRole("dialog", { name: "Handoff" });
 const resize = (octave: Instance, width: number, height: number) => octave.app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows().find((window) => !window.webContents.isOffscreen())!.setSize(size[0]!, size[1]!), [width, height] as const);
 const marked = (octave: Instance) => octave.page.evaluate(() => [...((globalThis as unknown as { CSS: { highlights: Map<string, Set<unknown>> } }).CSS.highlights.get("comment") ?? [])].map(String));
 
@@ -63,7 +64,7 @@ async function reply(octave: Instance, file: string, words: string, brief: strin
 
 /** With the mouse, inside of one text node of the pane. */
 async function select(octave: Instance, words: string) {
-  const { left, right, y } = await pane(octave).locator(".brief-column").evaluate((column, wanted) => {
+  const { left, right, y } = await pane(octave).locator(".plan-page").evaluate((column, wanted) => {
     const { document } = globalThis as any;
     const walker = document.createTreeWalker(column, 4);
     while (walker.nextNode()) {
@@ -103,7 +104,6 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await toggle(octave).click();
     await expect(pane(octave)).toContainText("No brief yet");
     await expect(inPane(octave, /Review handoff/)).toHaveCount(0);
-    await expect(pane(octave)).toContainText("Add a goal");
     // The agent can still draft one in Handoff.
     await inPane(octave, /Draft handoff/).click();
     await expect(octave.page.getByRole("dialog", { name: "Handoff" }).getByRole("button", { name: /^Generate handoff/ })).toBeVisible();
@@ -188,7 +188,6 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     // The words outlive the pane.
     await inPane(octave, "Close brief").click();
     await toggle(octave).click();
-    await octave.page.keyboard.press("Tab");
     await editor(octave).press("ControlOrMeta+Enter");
     await expect(pane(octave)).toContainText("Edited by you");
     expect(readFileSync(file, "utf8")).toContain("Let everyone widen");
@@ -198,12 +197,12 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await start(octave, "One more thing.");
     write(file, "Theirs.\n");
     await octave.finishLatest(4);
-    await expect.poll(async () => (await workspace(octave)).briefs[fixtureIds.diagnostics]?.goal).toBe("Theirs.");
-    await inPane(octave, "Save").click();
-    await expect(pane(octave).getByRole("alert")).toContainText("The agent updated the brief while you were editing.");
+    await expect.poll(async () => (await workspace(octave)).briefs[fixtureIds.diagnostics]!.plan!.outcomes[0]!.document).toBe("Theirs.");
+    await expect(pane(octave).getByRole("alert")).toContainText("This brief changed while you were editing.");
+    await expect(pane(octave).getByRole("alert")).toContainText("Theirs.");
     await expect(editor(octave)).toHaveValue("Mine.\n\n## Open questions\n- Mine?");
     await octave.screenshot("brief-8-conflict");
-    await inPane(octave, "Save").click();
+    await inPane(octave, "Replace latest").click();
     await expect(text(octave)).toContainText("Mine?");
     expect(readFileSync(file, "utf8")).toBe("Mine.\n\n## Open questions\n- Mine?\n");
   });
@@ -217,7 +216,7 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await expect(text(octave)).toContainText("Mine?");
   });
 
-  await test.step("an approved design and the decisions stand below the text, and the design leads to the Studio", async () => {
+  await test.step("an approved design and the decisions stand below the text, and the design opens large", async () => {
     await octave.page.evaluate(async (discussionId) => {
       const { designs, saveDecision } = (globalThis as unknown as Window).octave;
       await designs.add({ revisionId: "tree", discussionId, title: "Review file tree", html: "<html><body style='background:#e8e8fd'><h1>File tree</h1></body></html>", source: { kind: "paste" }, place: { type: "separate" } });
@@ -228,19 +227,24 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await expect(pane(octave)).toContainText("1 open question");
     await octave.screenshot("brief-14-design");
     await inPane(octave, /Review file tree/).click();
-    await expect(octave.page.getByRole("complementary", { name: "Design Studio" })).toContainText("Review file tree");
-    await toggle(octave).click();
+    await expect(inPane(octave, "Close preview")).toBeVisible();
+    await octave.page.keyboard.press("Escape");
+    await expect(inPane(octave, "Close preview")).toBeHidden();
+    await expect(pane(octave)).toBeVisible();
   });
 
   await test.step("the person approves, and the agent cannot change what was approved", async () => {
+    await expect(inPane(octave, "Review handoff")).toBeDisabled();
+    await octave.page.getByRole("button", { name: /^1 open question/ }).click();
+    await octave.page.getByRole("dialog", { name: "Open questions" }).locator("summary").click();
+    await octave.page.getByRole("button", { name: "Park for later", exact: true }).click();
+    await expect(octave.page.getByRole("dialog", { name: "Open questions" })).toHaveCount(0);
+    await expect(text(octave)).toContainText("Parked for later");
+    await octave.screenshot("brief-10-parked");
     await pane(octave).getByRole("region", { name: "Brief text" }).focus();
     await octave.page.keyboard.press("ControlOrMeta+Enter");
-    const handoff = octave.page.getByRole("dialog", { name: "Handoff" });
-    await expect(handoff).toContainText("Mine.");
-    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toBeDisabled();
-    await octave.page.screenshot({ path: "test-reports/screenshots/question-handoff.png", animations: "disabled" });
-    await handoff.getByRole("button", { name: "Park for later" }).click();
-    await expect(handoff).toContainText("Parked for later");
+    await expect(handoff(octave)).toContainText("Mine.");
+    expect((await workspace(octave)).briefWork.revisions).toEqual([]);
     await octave.screenshot("brief-10-handoff");
     await octave.page.keyboard.press("Escape");
     await expect(octave.page.locator("dialog")).toHaveCount(0);
@@ -253,7 +257,7 @@ test("the brief grows with the discussion, takes comments and edits, and is appr
     await octave.screenshot("brief-11-approved");
     const { briefWork } = await workspace(octave);
     await reply(octave, file, "Let us add one thing.", "Mine, and more.\n");
-    await expect(pane(octave)).toContainText("Draft, changed since Ready 1");
+    await expect(pane(octave)).toContainText("Ready for Handoff, changed since Ready 1");
     expect((await workspace(octave)).briefWork.revisions).toEqual(briefWork.revisions);
     await octave.screenshot("brief-12-after-approval");
   });
@@ -317,7 +321,6 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
   const octave = await lab.open("brief-to-handoff");
   const { page } = octave;
   const file = fileOf(lab, "brief-to-handoff");
-  const handoff = page.getByRole("dialog", { name: "Handoff" });
   const review = inPane(octave, "Review handoff");
   const launches = async () => (await workspace(octave)).implementations.length;
   await addRepositories(octave, fixtureIds.octave, [join(lab.root, "shop")]);
@@ -339,7 +342,7 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
     await expect(page.locator(".conversation > header").getByRole("button", { name: /handoff/i })).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+Shift+h");
     await expect(page.locator("dialog")).toHaveCount(0);
-    await expect(pane(octave)).toContainText("Ready for handoff");
+    await expect(pane(octave)).toContainText("Ready for Handoff");
     await octave.screenshot("handoff-1-pane");
   });
 
@@ -362,9 +365,7 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
 
   await test.step("a held key saves, and does not go on to Handoff", async () => {
     await inPane(octave, "Edit").click();
-    await expect(review).toBeDisabled();
-    await expect(review.locator("kbd")).toHaveCount(0);
-    await expect(pane(octave)).toContainText("Editing draft");
+    await expect(review).toHaveCount(0);
     await octave.screenshot("handoff-2-editing");
     await editor(octave).fill(`${await editor(octave).inputValue()}\n- A deleted thread opens the default one.`);
     await page.keyboard.down("ControlOrMeta");
@@ -378,41 +379,43 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
   });
 
   await test.step("a held key opens Handoff, and does not go on to the start", async () => {
-    const approvals = (await workspace(octave)).briefWork.revisions.length;
     await page.keyboard.down("ControlOrMeta");
     await page.keyboard.down("Enter");
-    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toBeEnabled();
+    const start = handoff(octave).getByRole("button", { name: /^Approve &/ });
+    await expect(start).toBeEnabled();
     for (let i = 0; i < 5; i += 1) await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
     await page.keyboard.up("ControlOrMeta");
-    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toBeEnabled();
-    await expect(handoff.getByRole("button", { name: /^Approve &/ })).toHaveAccessibleDescription("Implement “Agent diagnostics”");
-    expect((await workspace(octave)).briefWork.revisions).toHaveLength(approvals);
+    await expect(start).toBeEnabled();
+    await expect(start).toHaveAccessibleDescription("Implement “Agent diagnostics”");
+    expect((await workspace(octave)).briefWork.revisions).toEqual([]);
     expect(await launches()).toBe(started);
     await octave.screenshot("handoff-3-modal");
   });
 
-  await test.step("an edit in Handoff is in the pane afterwards, at the same width", async () => {
-    await handoff.getByRole("button", { name: "Edit brief" }).click();
-    const box = handoff.getByRole("textbox", { name: "Brief" });
+  await test.step("an edit in Handoff is in the pane afterwards, at the same width, and is no new brief", async () => {
+    const { plan } = (await workspace(octave)).briefs[fixtureIds.diagnostics]!;
+    await handoff(octave).getByRole("button", { name: "Edit brief" }).click();
+    const box = handoff(octave).getByRole("textbox", { name: "Brief" });
     await box.fill(`${await box.inputValue()}\n- The scroll position stays.`);
     await box.press("ControlOrMeta+Enter");
     await expect(box).toHaveCount(0);
+    // The person wrote the change, so nobody asks them to check it.
+    await expect(handoff(octave).getByRole("button", { name: /^Approve &/ })).toBeEnabled();
+    await expect(handoff(octave).getByRole("button", { name: "I checked it" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog")).toHaveCount(0);
     await expect(text(octave)).toContainText("The scroll position stays.");
     await expect(pane(octave)).toContainText("Edited by you");
     expectNear((await pane(octave).boundingBox())!.width, width);
+    expect((await workspace(octave)).briefs[fixtureIds.diagnostics]!.plan!.outcomes.map(({ id }) => id)).toEqual(plan!.outcomes.map(({ id }) => id));
     expect(await launches()).toBe(started);
   });
 
-  await test.step("the current text comes back, also when an older change was on screen", async () => {
+  await test.step("an older change shows its own text, and the way back", async () => {
     await page.getByRole("button", { name: "Brief updated · View changes" }).click();
     await expect(pane(octave)).toContainText("As of");
-    await review.click();
-    await expect(handoff).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator("dialog")).toHaveCount(0);
+    await inPane(octave, "Show current").click();
     await expect(pane(octave)).not.toContainText("As of");
     await expect(text(octave)).toContainText("The scroll position stays.");
   });
@@ -429,43 +432,39 @@ test("Handoff opens from the brief, and the brief is there again afterwards", as
   await octave.quit();
 });
 
-test("a handoff says which open questions block the approval, and leads to them", async ({ lab }) => {
+test("the brief says which open questions block the approval, and leads to them", async ({ lab }) => {
   const octave = await lab.open("question-notice");
   const { page } = octave;
   const file = fileOf(lab, "question-notice");
   const checks = Array.from({ length: 14 }, (_, i) => `- [ ] Check ${i + 1} keeps the chosen event in view while the list next to it changes its width.`).join("\n");
   const questions = ["Should the list sit directly below the tabs with a simple divider?", "Should details stay visible beside the list or open on demand?", "Should the width be shared by all projects?"];
   const written = (open: string[]) => `Let people resize the event details.\n\n${open.length ? `## Open questions\n${open.map((question) => `- ${question}`).join("\n")}\n\n` : ""}## Acceptance checks\n${checks}\n`;
-  await addRepositories(octave, fixtureIds.octave, [join(lab.root, "shop")]);
   await resize(octave, 1200, 800);
   await octave.row("Octave", "Agent diagnostics").click();
   await reply(octave, file, "Let people resize the event details.", written(questions));
-  // This reply still runs while Handoff is open.
+  // This reply still runs while the brief is open.
   await start(octave, "The width is shared by all projects.");
-  await openHandoff(page);
+  await toggle(octave).click();
+  await paneSettled(page);
 
-  const handoff = page.getByRole("dialog", { name: "Handoff" });
-  const notice = handoff.getByRole("region", { name: "Question notice" });
-  const approve = handoff.getByRole("button", { name: /^Approve &/ });
-  const heading = handoff.getByRole("heading", { name: "Open questions" });
+  const notice = pane(octave).getByRole("region", { name: "Question notice" });
+  const approve = inPane(octave, "Review handoff");
+  const heading = pane(octave).getByRole("heading", { name: "Open questions" });
   const review = notice.getByRole("button", { name: "Review questions" });
-  const park = handoff.getByRole("button", { name: "Park for later" });
-  const article = handoff.locator("article");
   const edit = async (change: (text: string) => string) => {
-    await handoff.getByRole("button", { name: "Edit brief" }).click();
-    const box = handoff.getByRole("textbox", { name: "Brief" });
-    await box.fill(change(await box.inputValue()));
-    // While editing, the button saves the text, and no question stands in its way.
+    await inPane(octave, "Edit").click();
+    await editor(octave).fill(change(await editor(octave).inputValue()));
+    // While editing, no question stands in the way of saving.
     await expect(notice).toHaveCount(0);
-    await handoff.getByRole("button", { name: /^Save changes/ }).click();
-    await expect(box).toHaveCount(0);
+    await inPane(octave, "Save").click();
+    await expect(editor(octave)).toHaveCount(0);
   };
 
   await test.step("the notice stays in view while the questions are not", async () => {
-    await expect(notice).toContainText("3 open questions block approval.Answer them in Brainstorm or park them here.");
+    await expect(notice).toContainText("3 open questions block approval.Answer them in Brainstorm or park them in the list of open questions.");
     await expect(approve).toBeDisabled();
     await expect(approve).toHaveAccessibleDescription(/3 open questions block approval/);
-    await article.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await pane(octave).getByRole("region", { name: "Brief text" }).evaluate((element) => element.scrollTo(0, element.scrollHeight));
     await expect(heading).not.toBeInViewport();
     await expect(notice).toBeInViewport({ ratio: 1 });
     await octave.screenshot("question-notice-scrolled");
@@ -478,10 +477,85 @@ test("a handoff says which open questions block the approval, and leads to them"
     await octave.screenshot("question-notice-review");
   });
 
+  await test.step("an answer that the agent writes down changes the count, and the last one ends the notice", async () => {
+    write(file, written(questions.slice(0, 2)));
+    await expect(notice).toContainText("2 open questions block approval.");
+    await edit((words) => words.replace(`- ${questions[1]}\n`, ""));
+    await expect(notice).toContainText("1 open question blocks approval.Answer it in Brainstorm or park it in the list of open questions.");
+    await octave.screenshot("question-notice-one");
+    await edit((words) => words.replace(`- ${questions[0]}`, ""));
+    await expect(notice).toHaveCount(0);
+    await expect(approve).toBeEnabled();
+  });
+
+  await test.step("a small window keeps the notice in view as well", async () => {
+    await edit((words) => words.replace("## Open questions\n", `## Open questions\n- ${questions[2]}\n`));
+    await resize(octave, 760, 480);
+    await paneSettled(page);
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("question-notice-low-window");
+    await review.click();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+  });
+  await octave.quit();
+});
+
+test("questions that come while Handoff is open block the start, and can be parked there", async ({ lab }) => {
+  const octave = await lab.open("question-handoff");
+  const { page } = octave;
+  const file = fileOf(lab, "question-handoff");
+  const checks = Array.from({ length: 14 }, (_, i) => `- [ ] Check ${i + 1} keeps the chosen event in view while the list next to it changes its width.`).join("\n");
+  const questions = ["Should the list sit directly below the tabs with a simple divider?", "Should details stay visible beside the list or open on demand?", "Should the width be shared by all projects?"];
+  const written = (open: string[]) => `Let people resize the event details.\n\n${open.length ? `## Open questions\n${open.map((question) => `- ${question}`).join("\n")}\n\n` : ""}## Acceptance checks\n${checks}\n`;
+  await addRepositories(octave, fixtureIds.octave, [join(lab.root, "shop")]);
+  await resize(octave, 1200, 800);
+  await octave.row("Octave", "Agent diagnostics").click();
+  await reply(octave, file, "Let people resize the event details.", written([]));
+  // This reply still runs while Handoff is open.
+  await start(octave, "The width is shared by all projects.");
+  await openHandoff(page);
+  await expect(handoff(octave).getByRole("button", { name: /^Approve &/ })).toBeEnabled();
+  write(file, written(questions));
+
+  const modal = handoff(octave);
+  const notice = modal.getByRole("region", { name: "Question notice" });
+  const approve = modal.getByRole("button", { name: /^Approve &/ });
+  const heading = modal.getByRole("heading", { name: "Open questions" });
+  const review = notice.getByRole("button", { name: "Review questions" });
+  const park = modal.getByRole("button", { name: "Park for later" });
+  const article = modal.locator("article");
+  const edit = async (change: (text: string) => string) => {
+    await modal.getByRole("button", { name: "Edit brief" }).click();
+    const box = modal.getByRole("textbox", { name: "Brief" });
+    await box.fill(change(await box.inputValue()));
+    // While editing, the button saves the text, and no question stands in its way.
+    await expect(notice).toHaveCount(0);
+    await modal.getByRole("button", { name: /^Save changes/ }).click();
+    await expect(box).toHaveCount(0);
+  };
+
+  await test.step("the notice stays in view while the questions are not", async () => {
+    await expect(notice).toContainText("3 open questions block approval.Answer them in Brainstorm or park them here.");
+    await expect(approve).toBeDisabled();
+    await expect(approve).toHaveAccessibleDescription(/3 open questions block approval/);
+    await article.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await expect(heading).not.toBeInViewport();
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("question-handoff-scrolled");
+  });
+
+  await test.step("the action leads to the heading", async () => {
+    await review.click();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await octave.screenshot("question-handoff-review");
+  });
+
   await test.step("an answer that the agent writes down changes the count", async () => {
     write(file, written(questions.slice(0, 2)));
     await expect(notice).toContainText("2 open questions block approval.");
-    await octave.screenshot("question-notice-two");
+    await octave.screenshot("question-handoff-two");
   });
 
   await test.step("parking from the keyboard goes on with the next question, and then with the approval", async () => {
@@ -489,17 +563,17 @@ test("a handoff says which open questions block the approval, and leads to them"
     await page.keyboard.press("Enter");
     await expect(notice).toContainText("1 open question blocks approval.Answer it in Brainstorm or park it here.");
     await expect(park).toBeFocused();
-    await octave.screenshot("question-notice-one");
+    await octave.screenshot("question-handoff-one");
     await page.keyboard.press("Enter");
     await expect(notice).toHaveCount(0);
     // The agent changed the text in between, so it has to be checked first.
-    await expect(handoff.getByRole("button", { name: "I checked it" })).toBeFocused();
+    await expect(modal.getByRole("button", { name: "I checked it" })).toBeFocused();
     await expect(approve).toBeDisabled();
     await page.keyboard.press("Enter");
     await expect(approve).toBeEnabled();
     await expect(approve).toBeFocused();
     await expect(approve).toHaveAccessibleDescription("Implement “Agent diagnostics”");
-    await octave.screenshot("question-notice-gone");
+    await octave.screenshot("question-handoff-gone");
   });
 
   await test.step("an answer to the last question ends the notice too", async () => {
@@ -520,7 +594,7 @@ test("a handoff says which open questions block the approval, and leads to them"
     });
     await expect.poll(() => page.evaluate("innerWidth")).toBe(507);
     await expect(notice).toBeInViewport({ ratio: 1 });
-    await octave.screenshot("question-notice-low-window");
+    await octave.screenshot("question-handoff-low-window");
     await review.click();
     await expect(heading).toBeFocused();
     await expect(heading).toBeInViewport({ ratio: 1 });
@@ -528,16 +602,15 @@ test("a handoff says which open questions block the approval, and leads to them"
   await octave.quit();
 });
 
-test("a handoff without a goal does not blame its open questions", async ({ lab }) => {
+test("a brief without a goal does not blame its open questions", async ({ lab }) => {
   const octave = await lab.open("question-no-goal");
   await octave.page.evaluate(([id, brief]) => (globalThis as unknown as Window).octave.saveBrief(id, brief), [fixtureIds.diagnostics, { ...emptyBrief, openQuestions: "Should the width be shared?" }] as const);
-  await octave.page.reload();
   await octave.row("Octave", "Agent diagnostics").click();
-  await openHandoff(octave.page);
-  const handoff = octave.page.getByRole("dialog", { name: "Handoff" });
-  await expect(handoff.getByRole("button", { name: /^Generate handoff/ })).toBeDisabled();
-  await expect(handoff).toContainText("Should the width be shared?");
-  await expect(handoff.getByRole("region", { name: "Question notice" })).toHaveCount(0);
+  await toggle(octave).click();
+  await expect(inPane(octave, "Review handoff")).toBeDisabled();
+  await expect(pane(octave)).toContainText("Should the width be shared?");
+  await expect(pane(octave)).toContainText("Add a goal");
+  await expect(pane(octave).getByRole("region", { name: "Question notice" })).toHaveCount(0);
   await octave.screenshot("question-notice-other-blocker");
   await octave.quit();
 });
@@ -753,13 +826,13 @@ test("merged briefs leave the pane, and what the person was writing in one stays
   expect(await save(["Palette colors", "Palette sizes", "Palette reset"])).toBe("accepted");
   await toggle(octave).click();
   await paneSettled(octave.page);
-  await expect(pane(octave)).toContainText("Briefs · 3");
+  await expect(pane(octave)).toContainText("Briefs · 0/3");
   await octave.screenshot("merge-before");
   await inPane(octave, /Palette sizes/).click();
   await inPane(octave, "Edit").click();
   await editor(octave).fill("Support sizes in steps of four");
   expect(await save(["Palette"])).toBe("accepted");
-  await expect(pane(octave)).toContainText("Briefs · 1");
+  await expect(pane(octave)).toContainText("Briefs · 0/1");
   await expect(inPane(octave, /Palette (colors|sizes|reset)/)).toHaveCount(0);
   await expect(pane(octave).getByRole("heading", { name: "Palette", exact: true })).toBeVisible();
   const kept = pane(octave).getByRole("textbox", { name: "Unsaved text of the removed brief" });

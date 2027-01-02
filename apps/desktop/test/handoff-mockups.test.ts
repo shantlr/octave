@@ -1,6 +1,6 @@
-import { emptyBrief, type BriefRevision, type DesignRevision, type DesignsSnapshot } from "@octave/contracts";
+import { emptyBrief, planRows, type BriefRevision, type DesignRevision, type DesignsSnapshot } from "@octave/contracts";
 import { expect, test } from "vitest";
-import { mockupHeading, mockupsOfDiscussion, mockupsOfOutcome } from "../src/renderer/handoff/mockups.ts";
+import { mockupHeading, mockupsOfBrief, mockupsOfDiscussion, mockupsOfOutcome } from "../src/renderer/handoff/mockups.ts";
 import { isUnchanged } from "../src/renderer/handoff/unchanged.ts";
 import { designsOf } from "../src/renderer/studio/studio-state.ts";
 
@@ -40,6 +40,19 @@ test("a brief of a plan counts only the mockups that are linked to it", () => {
   expect(ofOutcome(all, "table")).toEqual([["A2", false]]);
   expect(ofOutcome(all, "cards", "table")).toEqual([["A2", false], ["B1", true]]);
   expect(ofOutcome(all, "gone")).toEqual([]);
+});
+
+test("the only open brief is offered what no other brief has, and several get only their own", () => {
+  const all = designs([page("table", 1), page("cards", 1), page("list", 1)], ["cards1", "list1"]);
+  const outcome = (id: string, ...mockups: string[]) => ({ id, title: id, document: "Words", requires: [], mockups });
+  const offered = (...[node, ...others]: ReturnType<typeof outcome>[]) => {
+    const rows = planRows({ branch: "main", outcomes: [node!, ...others] }, "d", [], []);
+    return mockupsOfBrief(all, { node: node!, brief: { ...emptyBrief, goal: "Words" }, decisions: [], rows }).map(({ revision, isIncluded }) => [all.label(revision), isIncluded]);
+  };
+  // An approved one that the person took out of the brief is not missed.
+  expect(offered(outcome("only", "cards"))).toEqual([["A1", false], ["B1", true]]);
+  expect(offered(outcome("first", "cards"), outcome("second"))).toEqual([["B1", true]]);
+  expect(offered(outcome("second"), outcome("first", "cards"))).toEqual([]);
 });
 
 test.each([

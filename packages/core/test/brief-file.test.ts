@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { emptyBrief, renderBrief, renderMessage, type Brief, type CoreCommand, type PassageComment, type WorkspaceEvent } from "@octave/contracts";
+import { briefLines, briefOf, emptyBrief, renderBrief, renderMessage, type Brief, type CoreCommand, type PassageComment, type WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ScriptedAgent, type AgentRun } from "../src/agent.ts";
 import { livingBriefsMigration } from "../src/brief/migration.ts";
@@ -30,7 +30,11 @@ function start(resume?: () => AgentRun) {
   const core = Core.start({ databasePath: databasePath(folder), projectsFolder: join(folder, "projects"), scenario: scenarios["busy-workspace"], agent, record: (name) => records.push(name), onEvent: (event) => events.push(event) });
   const handle = <Type extends CoreCommand["type"]>(command: Extract<CoreCommand, { type: Type }>) => core.handle(command);
   const workspace = () => handle({ type: "workspace.get" });
-  const brief = () => workspace().briefs[diagnostics] ?? emptyBrief;
+  /** The one in the file. */
+  const brief = () => {
+    const saved = workspace().briefs[diagnostics] ?? emptyBrief;
+    return briefOf(saved, saved.plan?.current);
+  };
   return {
     agent, core, events, records, handle, workspace, brief,
     updates: () => workspace().briefWork.updates.filter(({ discussionId }) => discussionId === diagnostics),
@@ -62,7 +66,7 @@ const approve = (octave: Octave, revisionId: string, brief: Brief) => octave.han
 test("what the agent writes becomes the brief, with one change for each run", () => {
   const octave = start();
   reply(octave, "one", "# A title\n\nShow the last events.\n\n## Acceptance checks\n- [ ] Events are in order\n");
-  expect(octave.brief()).toMatchObject({ goal: "Show the last events.", acceptanceChecks: "- [ ] Events are in order", agentVersion: 1 });
+  expect(octave.brief()).toMatchObject({ goal: "Show the last events.", acceptanceChecks: "Events are in order", agentVersion: 1 });
   expect(octave.updates()).toMatchObject([{ author: "agent", runId: runIdFor("one"), isFirst: true }]);
 
   octave.submit("two");
@@ -103,7 +107,7 @@ test("the agent finds edits of the person in the file, and neither side overwrit
   write("Show the last five events.\n\n## Open questions\n- Which order?\n");
   expect(octave.save({ ...old, goal: "Mine" })).toEqual({ status: "rejected", reason: "out-of-date" });
   expect(approve(octave, "early", { ...old, goal: "Show the last five events." })).toEqual({ status: "rejected", reason: "out-of-date" });
-  expect(octave.brief()).toMatchObject({ openQuestions: "- Which order?", agentVersion: 2 });
+  expect(octave.brief()).toMatchObject({ openQuestions: "Which order?", agentVersion: 2 });
   expect(readFileSync(file, "utf8")).toContain("Which order?");
   octave.finish("two");
   octave.core.close();
@@ -258,7 +262,7 @@ test("parallel threads merge separate answers and flag competing edits on the sh
   };
   answer("one", "Use a pale background.\n## Open questions\n- Labels?");
   answer("two", "Choose colors.\n## Open questions\n- Background?\n## Acceptance checks\n- Labels are dark.");
-  expect(app.brief()).toMatchObject({ goal: "Use a pale background.", openQuestions: "", acceptanceChecks: "- Labels are dark." });
+  expect(app.brief()).toMatchObject({ goal: "Use a pale background.", openQuestions: "", acceptanceChecks: "Labels are dark." });
   answer("three", "Use a dark background.");
   expect(app.brief().goal).toBe("Use a pale background.");
   expect(app.brief().openQuestions).toContain("Use a dark background.");
@@ -283,7 +287,7 @@ test("Main finishes its own turn before coordinating a finished thread", () => {
   expect(connect).toHaveBeenCalledTimes(2);
   write("Name the primary action.\n## Open questions\n- Which label?");
   app.finish("main");
-  expect(app.brief()).toMatchObject({ goal: "Name the primary action.", openQuestions: "", acceptanceChecks: "- Use Apply." });
+  expect(app.brief()).toMatchObject({ goal: "Name the primary action.", openQuestions: "", acceptanceChecks: "Use Apply." });
   const next = connect.mock.lastCall![0];
   expect(next.discussionId).toBe(diagnostics);
   expect(next.briefEdit).toContain("Which label? (finished)");
@@ -305,7 +309,7 @@ test("answers to open questions wait with the thread of their question, or else 
   const runs = app.workspace().runs.length;
   expect([save(answer("a", label, "Save")), save(answer("b", icon, "A disk"))]).toEqual([{ status: "accepted" }, { status: "accepted" }]);
   expect(app.workspace().runs).toHaveLength(runs);
-  expect(app.brief().openQuestions).toBe(`${label}\n${icon}`);
+  expect(briefLines(app.brief().openQuestions)).toEqual([label, icon]);
 
   openThread("thread");
   expect(places()).toEqual({ a: "thread", b: diagnostics });

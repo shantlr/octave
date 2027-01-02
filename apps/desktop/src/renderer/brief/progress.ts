@@ -1,53 +1,53 @@
-import { outlineOf, type BriefType, type Implementation } from "@octave/contracts";
+import { isDone, outlineOf, workOf, type BriefOutline, type BriefType, type Implementation } from "@octave/contracts";
 import type { WorkspaceData } from "../workspace-state.ts";
 import { inPaneOrder } from "./lanes.ts";
 
 export interface BriefProgress {
-  /** Its place in the plan. A discussion with a single brief has no plan. */
-  id?: string;
+  id: string;
   type?: BriefType | undefined;
-  requires?: string[];
+  requires: string[];
   sessionId?: string | undefined;
   title: string;
   /** An approval alone changes nothing. Only an implementation that is not dropped ends the draft. */
-  state: "Draft" | "Implementing" | "Merged";
+  state: "Draft" | "Implementing" | "Done";
 }
 
 type Source = Pick<WorkspaceData, "discussions" | "briefs" | "briefWork" | "implementations" | "details" | "outlines">;
 
-const stateOf = (run: Implementation | undefined) => !run ? "Draft" : run.completion?.status === "merged" ? "Merged" : "Implementing";
+const stateOf = (run: Implementation | undefined) => !run ? "Draft" : isDone(run) ? "Done" : "Implementing";
 
-/** The details have the latest words of the person, even before they are saved. */
-function outlineIn({ briefs, briefWork, details, outlines }: Source, discussionId: string) {
-  if (details && !details.includes(discussionId)) return outlines?.[discussionId];
-  return outlineOf(briefs[discussionId], briefWork.revisions.filter((revision) => revision.discussionId === discussionId));
+/** The work of each approval. The sidebar asks for many discussions at a time. */
+const known = new WeakMap<readonly Implementation[], ReadonlyMap<string, Implementation[]>>();
+function runsIn(implementations: readonly Implementation[]) {
+  const runs = known.get(implementations) ?? Map.groupBy(implementations.filter(({ isDropped, scope }) => !isDropped && scope.type === "brief"), ({ scope }) => (scope.type === "brief" ? scope.revisionId : ""));
+  known.set(implementations, runs);
+  return runs;
 }
 
-/** Every brief of a discussion, in the order of the Briefs pane. */
-export function briefProgress(source: Source, discussionId: string): BriefProgress[] {
-  const { discussions, implementations } = source;
+/** The details have the latest words of the person, even before they are saved. `null`: nobody knows. */
+function outlineIn({ discussions, briefs, briefWork, implementations, details, outlines }: Source, discussionId: string): BriefOutline | null | undefined {
+  if (details && !details.includes(discussionId)) return outlines?.[discussionId];
+  return outlineOf(briefs[discussionId], {
+    title: discussions.find(({ id }) => id === discussionId)?.title ?? "",
+    revisions: briefWork.revisions.filter((revision) => revision.discussionId === discussionId),
+    launched: new Set(runsIn(implementations).keys()),
+  });
+}
+
+/** Every brief of a discussion, in the order of the Brief pane. Undefined while nobody knows them, which is not the same as none. */
+export function briefProgress(source: Source, discussionId: string): BriefProgress[] | undefined {
   const outline = outlineIn(source, discussionId);
-  if (!outline) return [];
-  const runOf = (...revisionIds: string[]) => implementations.findLast(({ isDropped, scope }) => !isDropped && scope.type === "brief" && revisionIds.includes(scope.revisionId));
-  if (outline.outcomes) return inPaneOrder(outline.outcomes.map((node) => ({ node, run: runOf(...node.revisionIds) }))).map(({ node, run }) => ({
+  if (outline === null) return undefined;
+  const runs = runsIn(source.implementations);
+  const runOf = (revisionIds: string[]) => workOf(revisionIds.flatMap((id) => runs.get(id) ?? []));
+  return inPaneOrder((outline?.outcomes ?? []).map((node) => ({ node, run: runOf(node.revisionIds) }))).map(({ node, run }) => ({
     id: node.id, type: node.type, requires: node.requires, sessionId: run?.discussionId, title: node.title, state: stateOf(run),
   }));
-
-  const launched = outline.revisions.flatMap((revision) => {
-    const run = runOf(revision.id);
-    return run ? [{ revision, run }] : [];
-  });
-  const progress = launched.map(({ revision, run }): BriefProgress => ({ title: revision.title, state: stateOf(run) }));
-  const title = discussions.find(({ id }) => id === discussionId)?.title ?? "";
-  // The text of a single brief stays after its handoff. It is a draft again once it was approved again or has another goal.
-  const last = launched.at(-1)?.revision;
-  const isDraft = last ? outline.revisions.at(-1) !== last || !outline.hasApprovedGoal : outline.hasText;
-  return isDraft ? [...progress, { title, state: "Draft" }] : progress;
 }
 
-/** Whether some brief of the plan waits for another one. Also known for a discussion that nobody opened. */
-export const hasDependencies = ({ briefs, outlines }: Source, discussionId: string) =>
-  (briefs[discussionId]?.plan ?? outlines?.[discussionId])?.outcomes?.some(({ requires }) => requires.length > 0) === true;
+export const countBriefs = (briefs: readonly Pick<BriefProgress, "state">[]) => ({ done: briefs.filter(({ state }) => state === "Done").length, total: briefs.length });
+
+export const describeCount = ({ done, total }: ReturnType<typeof countBriefs>) => `${done} of ${total} ${total === 1 ? "brief" : "briefs"} done`;
 
 export const openBriefs = (source: Source | undefined, discussionId: string) =>
-  source ? briefProgress(source, discussionId).filter(({ state }) => state === "Draft").map(({ title }) => title) : [];
+  (source && briefProgress(source, discussionId))?.filter(({ state }) => state === "Draft").map(({ title }) => title) ?? [];

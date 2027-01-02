@@ -1,0 +1,6 @@
+/* Above the buttons, so it stays in view while the brief scrolls. */
+.question-notice { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 20px; border-top: 1px solid #f3dfb2; background: #fff8ea; color: #684919; font-size: 13px; }
+.question-notice > div { flex: 1 1 200px; min-width: 0; }
+.question-notice b { font-weight: 700; }
+.question-notice button { flex: none; padding: 0; font: 600 13px system-ui; color: #5844be; }
+.question-notice button:hover { text-decoration: underline; }

@@ -132,7 +132,14 @@ button { transition: background-color 120ms ease-out, opacity 120ms ease-out; }
 .discussion .link { color: var(--sub); }
 .discussion small[data-status="Merged"] { color: #20735e; }
 .discussion small:is([data-status="Working"], [data-status="Open"]) { color: #696e84; }
-.discussion small[data-status="Unfinished"], .draft-brief small { font-size: 12px; color: #945607; }
+.brief-count { flex: none; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; color: #545972; }
+.draft-brief small { font-size: 12px; color: #945607; }
+/* The container is the sidebar. The beginning of the title stays readable beside a status and the count. */
+@container (max-width: 210px) {
+  .discussion:has(> .brief-count) { gap: 4px; }
+  .discussion:has(> .brief-count) > small:is([data-status="New"], [data-status="Question"], [data-status="Failed"]) { padding-inline: 4px; font-size: 10px; }
+  .discussion:has(> .brief-count) > small[data-status="Merged"] { gap: 0; font-size: 0; }
+}
 .discussion .working-text { position: absolute; right: 0; width: 1px; overflow: hidden; clip-path: inset(50%); }
 .discussion { anchor-scope: --agent-logo, --runner-sign; }
 .discussion .agent-logo { flex: none; anchor-name: --agent-logo; }

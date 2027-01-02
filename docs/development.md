@@ -74,7 +74,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, history, experiment, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, files, comments, ideas, idea-attachments, memory, reply-sources, studio, map, whole-flow, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, handoff-modal, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, history, experiment, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, files, comments, ideas, idea-attachments, memory, reply-sources, studio, map, whole-flow, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, brief-progress, handoff, handoff-modal, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk
@@ -144,6 +144,7 @@ For changes to agent behavior, choose the relevant real agents as described in [
     pnpm live:living-brief                                     # when both agents write and update the brief of a discussion, `--only codex` asks one, `--rehearse` uses nothing
     pnpm live:living-brief --coordination                      # when work stays in one brief, gets one of its own or is merged again, `--rehearse` uses nothing
     pnpm live:living-brief --answers                           # queued answers to open questions in one message, `--rehearse` uses nothing
+    pnpm live:living-brief --handed-off                        # new work after a Handoff gets a brief of its own, `--rehearse` uses nothing
     pnpm live:memory                                           # project knowledge with both agents, `--rehearse` uses nothing
     pnpm live:memory-settings                                  # the memory as installed, `--packaged` uses a copy of the packaged app, `--rehearse` nothing
     pnpm live:new-discussion                                   # the first prompt and a note from the dialog to both agents, and an implementation in one step, `--rehearse` uses nothing

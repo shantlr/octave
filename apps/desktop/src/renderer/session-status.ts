@@ -1,7 +1,7 @@
 import { experimentOf } from "@octave/contracts";
 import type { WorkspaceData, WorkspaceState } from "./workspace-state.ts";
 import { describeStatus, isActiveImplementation } from "./implementation/words.ts";
-import { briefProgress, hasDependencies, type BriefProgress } from "./brief/progress.ts";
+import { briefProgress, countBriefs, type BriefProgress } from "./brief/progress.ts";
 
 // All visible copies and the close dialog share one calculation per status change.
 function derive(state: WorkspaceState) {
@@ -14,20 +14,23 @@ function derive(state: WorkspaceState) {
   const statuses = new Map(open.map(({ id }) => [id, statusOf(id, state, implementations)]));
   const groups = Map.groupBy(implementations, work => work.planningDiscussionId);
   const summaries = new Map(Array.from(groups, ([id, work]) => [id, groupStatus(work, statuses, statuses.get(id ?? ""))]));
+  /** Missing for a discussion without briefs, and `null` while nobody knows them. */
+  const briefCounts = new Map<string, ReturnType<typeof countBriefs> | null>();
   // A dependency plan can be expanded before launch. Other drafts appear after the first implementation.
-  const briefCounts = new Map<string, { merged: number; total: number }>();
   const briefTrees = new Map<string, BriefProgress[]>();
   const briefDrafts = new Map<string, BriefProgress[]>();
   for (const { id } of open) {
     const work = groups.get(id);
-    if (!workspace || (!work && !hasDependencies(workspace, id))) continue;
-    const briefs = briefProgress(workspace, id);
-    if (briefs.some(brief => brief.requires?.length)) briefTrees.set(id, briefs);
+    const briefs = briefProgress(workspace!, id);
+    if (!briefs) briefCounts.set(id, null);
+    if (!briefs?.length) continue;
+    briefCounts.set(id, countBriefs(briefs));
+    const isTree = briefs.some(brief => brief.requires.length);
+    if (isTree) briefTrees.set(id, briefs);
+    if (!work && !isTree) continue;
     const drafts = briefs.filter(({ state }) => state === "Draft");
     if (!drafts.length) continue;
     briefDrafts.set(id, drafts);
-    if (!work?.some(({ completion }) => completion?.status === "merged")) continue;
-    briefCounts.set(id, { merged: briefs.filter(({ state }) => state === "Merged").length, total: briefs.length });
     if (summaries.get(id) === "Merged") summaries.set(id, "Unfinished");
   }
   // Later runs replace earlier ones. Only a session that shows as working names its agent.

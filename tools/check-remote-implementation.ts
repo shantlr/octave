@@ -161,10 +161,10 @@ await withVps(async (vps) => {
     release();
     await delay(2600);
     assert.ok(both("streaming", true));
-    assert.equal(view().briefs[parallel]?.goal ?? "", "");
+    assert.equal(view().briefs[parallel]?.plan, undefined);
     renameSync(config + ".offline", config);
     await until(id, () => both("completed", false));
-    assert.equal(view().briefs[parallel]?.goal, "Concurrent brief");
+    assert.equal(view().briefs[parallel]?.plan?.outcomes[0]?.document, "Concurrent brief");
     core.close();
     core = open();
     assert.ok(both("completed", false));

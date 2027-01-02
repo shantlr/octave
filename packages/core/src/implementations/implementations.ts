@@ -6,7 +6,7 @@ import { RemoteSource } from "../completion/remote.ts";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  blocksPrompt, destinationOf, mainRef, outcomeId, planRows,
+  blocksPrompt, canStartEarlier, destinationOf, isCurrentApproval, isFree, isOfOutcome, mainRef, planRows,
   branchNameOf,
   canSetUp,
   choicesFor,
@@ -66,6 +66,8 @@ interface Host {
   change: (work: () => WorkspaceChange[]) => void;
   /** A message like any other of the person, with an ID that stays the same. */
   submit: (message: { discussionId: string; submissionId: string; text: string; selection: AgentSelection }) => SubmitResult;
+  /** In the same transaction, once the launch of this approved brief is saved. */
+  onBriefStarted: (revisionId: string) => WorkspaceChange[];
   /** Undefined when the repository cannot be read. */
   countEdits: (repositoryPath: string) => Promise<number | undefined>;
   /** Belongs to this profile alone. Without it, nothing can be implemented. */
@@ -335,9 +337,14 @@ export class Implementations {
         // Another repository has another branch of this name.
         if (feature && destination === feature.ref && feature.repositoryId !== repository.id) return { status: "rejected", reason: "unknown-repository" };
         if (feature?.merge?.status === "merging") return { status: "rejected", reason: "feature-merging" };
-        const row = planRows(plan, revision.discussionId, store.briefs.revisions(revision.discussionId), store.implementations.snapshot()).find(item => item.node.id === outcomeId(revision));
-        if (!row || revision.artifacts.find(ref => ref.kind === "outcome")?.revision !== "version-" + (plan.history?.[row.node.id]?.version ?? saved.agentVersion) || row.run || row.blocked || row.parents.some(parent => !parent?.scope.experiment && parent?.repositoryId !== repository.id) ||
-            request.baseRef !== destination || request.targetRef !== request.baseRef) return { status: "rejected", reason: "unknown-brief" };
+        const implementations = store.implementations.snapshot();
+        const row = planRows(plan, revision.discussionId, store.briefs.revisions(revision.discussionId), implementations).find(item => isOfOutcome(plan, item.node.id, revision));
+        // What was launched cannot change any more. It can still go to another repository, which has its own merge.
+        const canStart = row?.run
+          ? isFree(plan, feature) && !implementations.some(item => !item.isDropped && item.scope.type === "brief" && item.scope.revisionId === revision.id && item.repositoryId === repository.id)
+          : row && (isCurrentApproval(plan, row.node.id, saved.agentVersion, revision) || canStartEarlier(plan, feature, row.node, revision));
+        if (!row || !canStart || row.blocked || row.parents.some(parent => !parent?.scope.experiment && parent?.repositoryId !== repository.id) ||
+            (!isFree(plan, feature) && (request.baseRef !== destination || request.targetRef !== request.baseRef))) return { status: "rejected", reason: "unknown-brief" };
       }
       const { id, number, title, markdown } = revision;
       const experiment = revision.artifacts.some(ref => ref.kind === "outcome" && ref.briefType === "experiment");
@@ -377,7 +384,7 @@ export class Implementations {
       store.setDiscussionAgent(discussion.id, selection);
       store.implementations.add({ id, request, discussionId: discussion.id, planningDiscussionId, repositoryId: repository.id, scope, baseRef: request.baseRef, agent: selection, setupCommand: (scope.type === "brief" ? store.findProject(repository.projectId)?.setupCommand ?? request.setupCommand : request.setupCommand) || null, base: request.base, targetRef: request.targetRef ?? null });
       if (prompt) store.clearSubmittedPrompt(prompt);
-      const changes: WorkspaceChange[] = [created, this.#changed(id)];
+      const changes: WorkspaceChange[] = [created, this.#changed(id), ...(source.type === "brief" ? this.#host.onBriefStarted(source.revisionId) : [])];
       if (request.autoPermissions !== undefined) {
         store.setProjectPermissions(repository.projectId, request.autoPermissions);
         changes.push({ type: "project.changed", project: store.findProject(repository.projectId)! });

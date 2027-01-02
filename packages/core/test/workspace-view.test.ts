@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { emptyBrief, outlineOf, type Brief, type CoreCommand, type WorkspaceEvent, type WorkspaceSnapshot, type WorkspaceView } from "@octave/contracts";
+import { briefOf, emptyBrief, outlineOf, type Brief, type CoreCommand, type WorkspaceEvent, type WorkspaceSnapshot, type WorkspaceView } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -133,7 +133,7 @@ test.each(briefs)("the core and the window agree how far a brief is: %s", (_name
   handle({ type: "project.create", projectId: "p", discussionId: "d", name: "Shop", color: "#6d5bd0", agentOverride: null });
   const compare = () => {
     const { briefs: saved, briefWork } = handle({ type: "workspace.get" });
-    const expected = saved.d || briefWork.revisions.length ? outlineOf(saved.d, briefWork.revisions) : undefined;
+    const expected = outlineOf(saved.d, { title: "Plan", revisions: briefWork.revisions, launched: new Set() });
     expect(see().outlines!["d"]).toEqual(expected);
     return expected;
   };
@@ -143,11 +143,11 @@ test.each(briefs)("the core and the window agree how far a brief is: %s", (_name
   if (events.some((event) => event.type === "brief.changed")) expect(events.findLast((event) => event.type === "brief.outlined")).toMatchObject({ discussionId: "d", outline });
   // Approved, and then changed again.
   const saved = handle({ type: "workspace.get" }).briefs["d"]!;
-  const document = saved.plan?.outcomes[0];
-  const approved: Brief = document ? { ...saved, goal: "Show it.", artifacts: [{ id: "a", label: "First", kind: "outcome", revision: null }] } : { ...saved, openQuestions: "" };
+  const isPlan = brief.plan !== undefined;
+  const approved: Brief = isPlan ? { ...saved, goal: "Show it.", artifacts: [{ id: "a", label: "First", kind: "outcome", revision: null }] } : { ...briefOf(saved, saved.plan?.current), openQuestions: "" };
   const result = handle({ type: "brief.approve", discussionId: "d", revisionId: "ready", brief: approved, markdown: `# Plan\n\n## Goal\n\n${approved.goal.trim()}\n` });
-  if (result.status === "accepted") expect(compare()!.revisions).toHaveLength(1);
-  save("d", { ...handle({ type: "workspace.get" }).briefs["d"]!, goal: "Something else" });
+  if (result.status === "accepted") expect(compare()!.outcomes.flatMap(({ revisionIds }) => revisionIds)).toEqual(["ready"]);
+  save("d", { ...approved, goal: "Something else" });
   compare();
 });
 

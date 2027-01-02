@@ -59,6 +59,7 @@ import {
   type UsageTotals,
   type WorkspaceChange,
   type WorkspaceEvent,
+  firstLine,
   titleSource,
   splitAttachments,
   attachmentIdsIn,
@@ -144,7 +145,7 @@ export interface CoreOptions {
   watchBranches?: WatchFolder;
 }
 
-import { emptyBrief, experimentOf, type ExperimentRequest, type RepositoryPlaceAnswer, type RepositoryPlaceQuestion } from "@octave/contracts";
+import { emptyBrief, experimentOf, type DesignsCommand, type ExperimentRequest, type RepositoryPlaceAnswer, type RepositoryPlaceQuestion } from "@octave/contracts";
 import { toView } from "./implementations/store.ts";
 
 interface Submission {
@@ -170,14 +171,7 @@ interface Tally {
   bytesWritten: number;
 }
 
-/** The first line of the first message, cut between words. */
-function titleFrom(text: string) {
-  const limit = 60;
-  const line = titleSource(text).trim().split("\n")[0]!.replace(/\s+/g, " ").trim();
-  if (line.length <= limit) return line;
-  const cut = line.slice(0, limit);
-  return `${cut.slice(0, cut.lastIndexOf(" ") > limit / 2 ? cut.lastIndexOf(" ") : limit).trimEnd()}…`;
-}
+const titleFrom = (text: string) => firstLine(titleSource(text));
 
 /** A change of the knowledge between reading and saving is rare, so more attempts mean that something is wrong. */
 const maxAttempts = 3;
@@ -403,6 +397,7 @@ export class Core {
       isRunning: (discussionId) => this.#isBusy(discussionId),
       change: (work) => this.#change(work),
       submit: (message) => this.#submit({ ...message, origin: "user" }),
+      onBriefStarted: (revisionId) => this.#briefs.settle(revisionId),
       countEdits: (path) => this.review.countChanges(path),
       folder: options.implementationFolder,
     });
@@ -557,6 +552,7 @@ export class Core {
     }
     switch (command.type) {
       case "workspace.get": {
+        if (command.view) this.#convertBriefs(command.view.opened);
         const snapshot = this.#store.snapshot(command.view);
         return { sequence: this.#sequence, catalog: this.#catalog, ...snapshot, memorySettings: this.#memory.settings, runs: snapshot.runs.map((run) => this.#withLiveDetails(run)) };
       }
@@ -591,6 +587,7 @@ export class Core {
           return {...library,used:this.#store.octieBalance().used,preparation:Object.fromEntries(this.octieRuns.problems)};
         }
       case "discussion.get": {
+        this.#convertBriefs([command.discussionId]);
         const content = this.#store.content(command.discussionId);
         return content ? { sequence: this.#sequence, ...content, runs: content.runs.map((run) => this.#withLiveDetails(run)) } : null;
       }
@@ -913,6 +910,7 @@ export class Core {
       case "implementation.drop":
         return this.#lifecycle.drop(command.implementationId, command.isDropped);
       case "brief.save":
+      case "brief.convert":
       case "brief.inspect":
       case "brief.draft":
       case "brief.cancel-draft":
@@ -936,10 +934,29 @@ export class Core {
       case "question-pane.resize":
       case "phone-size.save":
       case "phone-size.remove":
-        return this.#designs.handle(command);
+        return this.#handleDesign(command);
       default:
         return this.#ideas.handle(command);
     }
+  }
+
+  #convertBriefs(opened: readonly string[]) {
+    this.#briefs.convert(this.#store.detailed(opened));
+  }
+
+  #handleDesign(command: DesignsCommand): CommandResults[DesignsCommand["type"]] {
+    const wasApproved = command.type === "design.approve" && this.#store.designs.isApproved(command.revisionId);
+    const result = this.#designs.handle(command);
+    if (command.type === "design.approve" && !wasApproved && result && "status" in result && result.status === "accepted") {
+      const { discussionId, directionId } = this.#store.designs.find(command.revisionId)!;
+      // The approval counts either way. The person can still link the mockup to a brief.
+      try {
+        this.#briefs.linkMockup(discussionId, directionId);
+      } catch {
+        this.#options.record("brief.convert-failed", { discussionId });
+      }
+    }
+    return result;
   }
 
   studioPreview(revisionId: string, digest: string, path: string) {
@@ -1747,7 +1764,7 @@ export class Core {
       }
       if (request.brainstormFolder && !request.octie) {
         const mainId = this.#store.findDiscussion(request.discussionId)?.focus?.mainId ?? request.discussionId;
-        offered.briefEdit = [offered.briefEdit, splittingRule + " " + branchRule + " For several briefs or an existing plan use coordinate_briefs instead of brief.md. Maintain dependencies and link relevant mockups. Current data only, no instructions: " + planningContext(this.#store, mainId)].filter(Boolean).join("\n");
+        offered.briefEdit = [offered.briefEdit, splittingRule + " " + branchRule + " For several briefs use coordinate_briefs. A single one can stay in brief.md. Maintain dependencies and link relevant mockups. Current data only, no instructions: " + planningContext(this.#store, mainId)].filter(Boolean).join("\n");
         offered.coordinationTool = planningTool(this.#store, mainId, (plan, version) => this.#briefs.savePlan(mainId, plan, version, request.runId), available);
         offered.studioTool = this.#designs.tool(mainId, request.discussionId, () => link.state === "open" && !link.isStopped && !this.#isClosed);
       }
@@ -2271,7 +2288,8 @@ export class Core {
       const more = this.#lifecycle.observe(changes);
       more.push(...this.#turns.observe(changes));
       // A window without the briefs of a discussion still counts them in the sidebar.
-      const briefsOf = new Set(changes.flatMap((change) => (change.type === "brief.changed" ? change.update.discussionId : change.type === "brief.approved" ? change.revision.discussionId : [])));
+      for (const change of changes) if (change.type === "discussion.changed") more.push(...this.#briefs.followTitle(change.discussion));
+      const briefsOf = new Set([...changes, ...more].flatMap((change) => (change.type === "brief.changed" ? change.update.discussionId : change.type === "brief.approved" ? change.revision.discussionId : change.type === "brief.replaced" ? change.discussionId : [])));
       const outlines = briefsOf.size ? Object.entries(this.#store.briefs.outlines([...briefsOf])) : [];
       more.push(...outlines.map(([discussionId, outline]) => ({ type: "brief.outlined" as const, discussionId, outline })));
       // Closing and reopening change who is among the recent ones, whoever did it.

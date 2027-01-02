@@ -17,7 +17,7 @@ import { Dialog, DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
 import { ApprovedHandoff } from "./handoff/approved.tsx";
-import { PlannedHandoff } from "./handoff/planned.tsx";
+import { BriefHandoff } from "./handoff/brief-handoff.tsx";
 import "./ideas/ideas.css";
 import type { IdeasPlace } from "./ideas/ideas-state.ts";
 import { IdeasView } from "./ideas/ideas-view.tsx";
@@ -54,7 +54,7 @@ type Panel =
   | { type: "links" }
   | { type: "ideas"; place: IdeasPlace }
   | { type: "idea"; projectId: string; discussionId: string | null }
-  /** With `briefId`, one brief of a plan. With `revision`, a version that was approved before. */
+  /** With `briefId`, one brief of the discussion. With `revision`, a version that was approved before. */
   | { type: "handoff"; briefId?: string | undefined; revision?: BriefRevision | undefined }
   | { type: "records" }
   | { type: "launch"; intent: LaunchIntent }
@@ -270,7 +270,7 @@ export function App() {
     setProblem("");
     setPanel({ type: "launch", intent: { discussionId, projectIds } });
   };
-  /** A plan has several briefs, so the person picks one in its pane. */
+  /** The person picks a brief in the pane. Before the first one, the modal writes it. */
   const handOff = (discussionId: string) => {
     if (!useWorkspaceStore.getState().workspace?.briefs[discussionId]?.plan) return setPanel({ type: "handoff" });
     close();
@@ -416,7 +416,6 @@ export function App() {
               ideas={ideas}
               studio={studio}
               brief={brief}
-              onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
               onHandoff={(briefId) => setPanel({ type: "handoff", briefId })}
               knowledge={knowledge}
               onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
@@ -529,7 +528,7 @@ export function App() {
               onHandoff={(revision) => {
                 setProblem("");
                 if (revision) setPanel({ type: "handoff", revision });
-                else handOff(discussion.id);
+                else setPanel({ type: "handoff" });
               }}
               onOpen={openDiscussion}
               onClose={close}
@@ -562,13 +561,11 @@ export function App() {
   );
 }
 
-type LaterProps = Omit<ComponentProps<typeof PlannedHandoff>, "plan" | "briefId"> & { panel: Extract<Panel, { type: "handoff" }> };
+type LaterProps = ComponentProps<typeof BriefHandoff> & { panel: Extract<Panel, { type: "handoff" }> };
 
-/** What is handed off after the single brief of a discussion: a brief of its plan, or an approved version. */
+/** Each brief gets a modal of its own, so the choices for one never reach another. */
 function LaterHandoff({ panel: { briefId, revision }, ...props }: LaterProps) {
-  const plan = props.workspace.briefs[props.discussion.id]?.plan;
-  if (revision) return <ApprovedHandoff {...props} revision={revision} />;
-  return plan && briefId ? <PlannedHandoff key={briefId} {...props} plan={plan} briefId={briefId} /> : null;
+  return revision ? <ApprovedHandoff {...props} revision={revision} /> : <BriefHandoff key={briefId} {...props} briefId={briefId} />;
 }
 
 /** The agent of the discussion where the work comes from, or that of its project. New work never starts with one that is off. */

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { designReference, emptyBrief, type OctaveBridge } from "@octave/contracts";
+import { briefOf, designReference, emptyBrief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Page } from "@playwright/test";
 import { colorsOf } from "../support/button-colors.ts";
@@ -17,6 +17,11 @@ type Window = { octave: OctaveBridge };
 const { diagnostics, checkout } = fixtureIds;
 
 const workspace = (octave: Instance) => octave.page.evaluate(() => (globalThis as unknown as Window).octave.getWorkspace());
+/** The brief of the agent's file, as Handoff shows it. */
+const current = async (octave: Instance) => {
+  const saved = (await workspace(octave)).briefs[diagnostics]!;
+  return briefOf(saved, saved.plan?.current);
+};
 const button = (octave: Instance, name: string | RegExp) => octave.page.getByRole("button", { name, exact: true });
 const field = (octave: Instance, name: string) => octave.page.getByRole("textbox", { name, exact: true });
 const studio = (octave: Instance) => octave.page.getByRole("complementary", { name: "Design Studio" });
@@ -285,8 +290,9 @@ test("a design of another discussion, a lost one and raw markup stay out", async
       },
       [diagnostics, forged] as const,
     );
-    expect(answers).toEqual([{ status: "rejected", reason: "unknown-design" }, { status: "rejected", reason: "unknown-design" }]);
-    expect((await workspace(octave)).briefs[diagnostics]!.artifacts).toMatchObject([{ revision: "own" }]);
+    expect(answers[1]).toEqual({ status: "rejected", reason: "unknown-design" });
+    const { briefs, designs: { revisions } } = await workspace(octave);
+    expect(briefs[diagnostics]!.plan!.outcomes.map(({ mockups }) => mockups)).toEqual([[revisions.find(({ id }) => id === "own")!.directionId]]);
 
     const asked = await answerFolderDialog(octave, lab.root);
     const send = (revisionId: string, html: string) =>
@@ -314,7 +320,7 @@ test("a design of another discussion, a lost one and raw markup stay out", async
   await screenshot(again, "87-lost-design");
   await again.page.getByRole("button", { name: "Edit brief" }).click();
   await field(again, "Goal").fill("Still mine");
-  await expect.poll(async () => (await workspace(again)).briefs[diagnostics]!.goal).toBe("Still mine");
+  await expect.poll(async () => (await current(again)).goal).toBe("Still mine");
   await button(again, "Preview").click();
   await expect(text(again)).not.toContainText("Artifacts");
   await again.quit();
@@ -347,6 +353,6 @@ test("an agent that drafts gets no page, and another approval meanwhile changes 
   await button(octave, "Review suggestions").click();
   await button(octave, "Add all").click();
   await expect(field(octave, "Goal")).toHaveValue("The screen shows why an agent stopped.");
-  await expect.poll(async () => (await workspace(octave)).briefs[diagnostics]).toMatchObject({ goal: "The screen shows why an agent stopped.", parked: "My own words", artifacts: [{ label: "A1", revision: "first" }, { label: "B1", revision: "second" }, { kind: "studio-flow" }] });
+  await expect.poll(() => current(octave)).toMatchObject({ goal: "The screen shows why an agent stopped.", parked: "My own words" });
   await octave.quit();
 });

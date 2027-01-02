@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { CoreCommand, WorkspaceEvent } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
+import { briefUpdatesMigration } from "../src/brief/migration.ts";
 import { Core } from "../src/core.ts";
 import { runIdFor } from "../src/ids.ts";
 import { migrate, migrations } from "../src/migrations.ts";
@@ -154,6 +155,22 @@ test.each([1, 2, 3, 4])("resumes an Octies database after fork step %i", (steps)
     for (const table of ["recent_sessions", "experiment_settings", "octie_usage"]) {
       expect(database.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(table)).toBeDefined();
     }
+  } finally {
+    database.close();
+  }
+});
+
+test.each([1, 2, 3])("resumes a database of a brief progress build after fork step %i", (steps) => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    const fork = migrations.indexOf(recentSessionsMigration) + 2;
+    const branch = [briefUpdatesMigration, ...migrations.slice(fork, fork + 3)];
+    migrate(database, [...migrations.slice(0, fork), ...branch.slice(0, steps)]);
+    migrate(database);
+    for (const table of ["octie_templates", "octie_schedule", "octie_usage"]) {
+      expect(database.prepare("SELECT 1 FROM sqlite_schema WHERE name = ?").get(table)).toBeDefined();
+    }
+    expect(database.prepare("PRAGMA user_version").get()).toEqual({ user_version: migrations.length });
   } finally {
     database.close();
   }

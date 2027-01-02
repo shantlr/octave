@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { briefSections, emptyBrief, type AgentSelection, type Brief, type BriefOutline, type BriefType, type DesignDocument, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
+import { emptyBrief, outlineOf, type AgentSelection, type Brief, type BriefOutline, type BriefType, type DesignDocument, type BriefDraft, type BriefRevision, type BriefSection, type BriefUpdate, type BriefWork, type DraftFailure, type DraftStatus, type Entry, type Idea, type RunStatus, type RunUsage, type SuggestionChoice, type UsageScope, type UsageSource } from "@octave/contracts";
 import type { RunRates } from "../pricing/rates.ts";
 import type { StoredUsage } from "../pricing/usage.ts";
 
@@ -8,8 +8,6 @@ const revisionColumns = `id, discussion_id AS discussionId, number, title, markd
 
 const of = `WHERE discussion_id IN (SELECT value FROM json_each(?))`;
 const listed = (ids: readonly string[] | undefined) => (ids ? [JSON.stringify(ids)] : []);
-/** What `trim` takes away in JavaScript, as far as somebody can type it. */
-const blank = `char(9, 10, 11, 12, 13, 32, 160, 8232, 8233, 65279)`;
 
 /** The brief tables of a profile. The connection belongs to the store of the core. */
 export class BriefStore {
@@ -38,20 +36,29 @@ export class BriefStore {
     this.#run(`UPDATE briefs SET file_digest = ? WHERE discussion_id = ?`, digest, discussionId);
   }
 
-  /** Extends the last change when the same run, or the person again, wrote it. */
-  addUpdate({ id, discussionId, runId, author, updatedAt }: Omit<BriefUpdate, "isFirst">, before: string, text: string): BriefUpdate {
-    const last = this.#updates(`WHERE discussion_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId)[0];
+  /** Extends the last change of this brief when the same run, or the person again, wrote it. */
+  addUpdate({ id, discussionId, briefId, runId, author, updatedAt }: Omit<BriefUpdate, "isFirst" | "briefId"> & { briefId: string }, before: string, text: string): BriefUpdate {
+    const last = this.#lastUpdate(discussionId, briefId);
     if (last && last.author === author && last.runId === runId) {
       this.#run(`UPDATE brief_updates SET text = ?, updated_at = ? WHERE id = ?`, text, updatedAt, last.id);
       return { ...last, updatedAt };
     }
-    this.#run(`INSERT INTO brief_updates (id, discussion_id, run_id, author, before_text, text, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, discussionId, runId, author, before, text, updatedAt);
-    return { id, discussionId, runId, author, isFirst: before === "", updatedAt };
+    this.#run(`INSERT INTO brief_updates (id, discussion_id, outcome_id, run_id, author, before_text, text, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, discussionId, briefId, runId, author, before, text, updatedAt);
+    return { id, discussionId, briefId, runId, author, isFirst: before === "", updatedAt };
   }
 
-  /** The last change, if the person made it to a brief that was there. */
-  lastEdit(discussionId: string) {
-    const last = this.#updates(`WHERE discussion_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId)[0];
+  #lastUpdate(discussionId: string, briefId: string) {
+    return this.#updates(`WHERE discussion_id = ? AND outcome_id = ? ORDER BY rowid DESC LIMIT 1`, discussionId, briefId)[0];
+  }
+
+  /** Gives the changes of a single brief to the one that it became. */
+  adoptUpdates(discussionId: string, briefId: string) {
+    this.#run(`UPDATE brief_updates SET outcome_id = ? WHERE discussion_id = ? AND outcome_id IS NULL`, briefId, discussionId);
+  }
+
+  /** The last change of this brief, if the person made it and the brief was there. */
+  lastEdit(discussionId: string, briefId: string) {
+    const last = this.#lastUpdate(discussionId, briefId);
     return last?.author === "user" && !last.isFirst ? this.changes(last.id) : undefined;
   }
 
@@ -184,40 +191,58 @@ export class BriefStore {
     return this.#revisions(`WHERE discussion_id = ?`, discussionId);
   }
 
-  /** How far the briefs of these discussions are. SQLite looks at the texts, and none of them leaves it. */
-  outlines(discussionIds: readonly string[]): Record<string, BriefOutline> {
+  /**
+   * How far the briefs of these discussions are, and `null` where that cannot be read. SQLite looks at the texts of a plan, and none of them leaves it.
+   * Only a discussion from before there were plans is read whole, until somebody opens it.
+   */
+  outlines(discussionIds: readonly string[]): Record<string, BriefOutline | null> {
     const ids = JSON.stringify(discussionIds);
     const isOwn = `discussion_id IN (SELECT value FROM json_each(?))`;
-    const isFilled = (section: BriefSection) => `trim(coalesce(json_extract(content, '$.${section}'), ''), ${blank}) <> ''`;
-    const goal = `trim(coalesce(json_extract(content, '$.goal'), ''), ${blank})`;
-    const briefs = this.#all(
-      `SELECT discussion_id AS id, json_extract(content, '$.plan.outcomes') IS NOT NULL AS hasPlan, ${briefSections.map(isFilled).join(" OR ")} AS hasText,
-         coalesce((SELECT ${goal} = '' OR instr(last.markdown, ${goal}) > 0 FROM brief_revisions AS last WHERE last.discussion_id = briefs.discussion_id ORDER BY last.rowid DESC LIMIT 1), 0) AS hasApprovedGoal
-       FROM briefs WHERE ${isOwn}`,
-      ids,
-    ) as { id: string; hasPlan: number; hasText: number; hasApprovedGoal: number }[];
+    const kinds = this.#all(
+      `SELECT discussion_id AS id, CASE WHEN NOT json_valid(content) THEN NULL ELSE json_extract(content, '$.plan.outcomes') IS NOT NULL END AS hasPlan FROM briefs WHERE ${isOwn}
+       UNION SELECT discussion_id, 0 FROM brief_revisions WHERE ${isOwn} AND discussion_id NOT IN (SELECT discussion_id FROM briefs)`,
+      ids, ids,
+    ) as { id: string; hasPlan: number | null }[];
+    const planned = JSON.stringify(kinds.filter(({ hasPlan }) => hasPlan === 1).map(({ id }) => id));
+    const ofPlan = (field: string) => `json_extract(content, '$.plan.history."' || (node.value ->> '$.id') || '".${field}')`;
     const outcomes = this.#all(
       `SELECT discussion_id AS discussionId, node.value ->> '$.id' AS id, node.value ->> '$.type' AS type, node.value ->> '$.title' AS title, node.value -> '$.requires' AS requires,
-         json_extract(content, '$.plan.history."' || (node.value ->> '$.id') || '".originalRevision') AS original
+         ${ofPlan("originalRevision")} AS original, ${ofPlan("earlier")} AS earlier
        FROM briefs, json_each(content, '$.plan.outcomes') AS node WHERE ${isOwn} ORDER BY briefs.rowid, node.key`,
-      ids,
-    ) as { discussionId: string; id: string; type: BriefType | null; title: string; requires: string; original: string | null }[];
+      planned,
+    ) as { discussionId: string; id: string; type: BriefType | null; title: string; requires: string; original: string | null; earlier: string | null }[];
     const revisions = this.#all(
-      `SELECT discussion_id AS discussionId, id, title, (SELECT item.value ->> '$.id' FROM json_each(artifacts) AS item WHERE item.value ->> '$.kind' = 'outcome' ORDER BY item.key LIMIT 1) AS outcome
+      `SELECT discussion_id AS discussionId, id, (SELECT item.value ->> '$.id' FROM json_each(artifacts) AS item WHERE item.value ->> '$.kind' = 'outcome' ORDER BY item.key LIMIT 1) AS outcome
        FROM brief_revisions WHERE ${isOwn} ORDER BY rowid`,
-      ids,
-    ) as { discussionId: string; id: string; title: string; outcome: string | null }[];
-    const saved = new Map(briefs.map((brief) => [brief.id, brief]));
-    return Object.fromEntries([...new Set([...briefs.map(({ id }) => id), ...revisions.map(({ discussionId }) => discussionId)])].map((discussionId): [string, BriefOutline] => {
-      const [brief, approved] = [saved.get(discussionId), revisions.filter((revision) => revision.discussionId === discussionId)];
-      const nodes = outcomes.filter((node) => node.discussionId === discussionId).map(({ id, type, title, requires, original }) => ({ id, ...(type && { type }), title, requires: JSON.parse(requires) as string[], revisionIds: approved.filter((revision) => revision.outcome === id || revision.id === original).map((revision) => revision.id) }));
-      return [discussionId, {
-        ...(brief?.hasPlan && { outcomes: nodes }),
-        revisions: approved.map(({ id, title }) => ({ id, title })),
-        hasText: brief?.hasText === 1,
-        hasApprovedGoal: brief ? brief.hasApprovedGoal === 1 : approved.length > 0,
-      }];
+      planned,
+    ) as { discussionId: string; id: string; outcome: string | null }[];
+    return Object.fromEntries(kinds.flatMap(({ id: discussionId, hasPlan }): [string, BriefOutline | null][] => {
+      if (hasPlan === null) return [[discussionId, null]];
+      if (hasPlan === 0) {
+        try {
+          const outline = outlineOf(this.find(discussionId), this.single(discussionId));
+          return outline ? [[discussionId, outline]] : [];
+        } catch {
+          return [[discussionId, null]];
+        }
+      }
+      const approved = revisions.filter((revision) => revision.discussionId === discussionId);
+      return [[discussionId, {
+        outcomes: outcomes.filter((node) => node.discussionId === discussionId).map(({ id, type, title, requires, original, earlier }) => {
+          const older = parse<string[]>(earlier) ?? [];
+          return { id, ...(type && { type }), title, requires: JSON.parse(requires) as string[], revisionIds: approved.filter((revision) => revision.outcome === id || revision.id === original || older.includes(revision.id)).map((revision) => revision.id) };
+        }),
+      }]];
     }));
+  }
+
+  /** What decides how a discussion from before there were plans gets one. */
+  single(discussionId: string) {
+    const [row] = this.#all(`SELECT title FROM discussions WHERE id = ?`, discussionId) as { title: string }[];
+    const works = this.#all(
+      `SELECT scope ->> '$.revisionId' AS id FROM implementations AS i WHERE planning_discussion_id = ? AND scope ->> '$.type' = 'brief'
+         AND (SELECT kind FROM memory_lifecycle_events WHERE implementation_id = i.id AND kind IN ('dropped', 'resumed') ORDER BY id DESC LIMIT 1) IS NOT 'dropped'`, discussionId) as { id: string }[];
+    return { title: row?.title ?? "", revisions: this.revisions(discussionId), launched: new Set(works.map(({ id }) => id)) };
   }
 
   /** In which of them a brief is being drafted. */
@@ -241,8 +266,8 @@ export class BriefStore {
   }
 
   #updates(rest: string, ...values: SQLInputValue[]) {
-    const rows = this.#all(`SELECT id, discussion_id AS discussionId, run_id AS runId, author, before_text = '' AS isFirst, updated_at AS updatedAt FROM brief_updates ${rest}`, ...values) as (Omit<BriefUpdate, "isFirst"> & { isFirst: number })[];
-    return rows.map((row): BriefUpdate => ({ ...row, isFirst: row.isFirst === 1 }));
+    const rows = this.#all(`SELECT id, discussion_id AS discussionId, outcome_id AS briefId, run_id AS runId, author, before_text = '' AS isFirst, updated_at AS updatedAt FROM brief_updates ${rest}`, ...values) as (Omit<BriefUpdate, "isFirst" | "briefId"> & { isFirst: number; briefId: string | null })[];
+    return rows.map(({ briefId, ...row }): BriefUpdate => ({ ...row, ...(briefId !== null && { briefId }), isFirst: row.isFirst === 1 }));
   }
 
   #drafts(where: string, ...values: SQLInputValue[]) {

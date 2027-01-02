@@ -89,6 +89,7 @@ const bridge: OctaveBridge = {
   removeComment: (discussionId, commentId) => send({ type: "comment.remove", discussionId, commentId }),
   saveBrief: (discussionId, brief) => send({ type: "brief.save", discussionId, brief }),
   briefs: {
+    convert: (discussionId) => send({ type: "brief.convert", discussionId }),
     inspect: (discussionId, selection, { excludedDecisionIds, includedNoteIds }) => send({ type: "brief.inspect", discussionId, selection, excludedDecisionIds, includedNoteIds }),
     draft: (discussionId, draftId, selection, brief) => send({ type: "brief.draft", discussionId, draftId, selection, brief }),
     cancelDraft: (draftId) => send({ type: "brief.cancel-draft", draftId }),

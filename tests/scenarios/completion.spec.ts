@@ -564,7 +564,7 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
   const parent = octave.row("Octave", "Coordinating briefs");
   const child = (title: string) => page.locator(".sessions .discussion").filter({ hasText: title });
   const toggle = button(page, "Implementation sessions");
-  const count = parent.getByRole("img", { name: "1 of 2 briefs merged", exact: true });
+  const count = parent.getByRole("img", { name: "1 of 2 briefs done", exact: true });
   const warning = page.getByRole("group", { name: "Close Coordinating briefs" });
   const closedCount = async () => (await data()).discussions.filter(({ closedAt }) => closedAt !== null).length;
   const more = parent.locator("..").locator(":scope > .session-more");
@@ -607,8 +607,8 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
   await test.step("the count shows folded and unfolded, and an approval changes nothing", async () => {
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(count).toHaveText("1/2");
-    await expect(count).toHaveAttribute("title", "1 of 2 briefs merged");
-    await expect(parent).toHaveAccessibleName(/Coordinating briefs 1 of 2 briefs merged/);
+    await expect(count).toHaveAttribute("title", "1 of 2 briefs done");
+    await expect(parent).toHaveAccessibleName(/Coordinating briefs 1 of 2 briefs done/);
     await sidebar("folded");
     await toggle.click();
     await expect(page.locator(".draft-brief")).toHaveText("Shared mockupsNot started");
@@ -726,13 +726,13 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await parent.click();
   });
 
-  await test.step("a start ends the draft while the warning is open, and the last merge ends the count", async () => {
+  await test.step("a start ends the draft while the warning is open, and the last merge completes the count", async () => {
     await askToClose();
     await launch(1);
     await expect(warning.locator(".open-briefs")).toHaveCount(0);
     await expect(warning.getByRole("checkbox", { name: /Shared mockups/ })).not.toBeChecked();
     await button(page, "Cancel").click();
-    await expect(count).toHaveCount(0);
+    await expect(count).toBeVisible();
     await expect(child("Shared mockups")).toContainText("Working");
     await askToClose();
     const plain = page.getByRole("dialog", { name: "Close discussion" });
@@ -741,7 +741,7 @@ test("an unfinished brief shows beside merged work, and closing its discussion a
     await expect(plain).toHaveCount(0);
     await merge("Shared mockups", "src/mockups.ts");
     await expect(parent.locator('small[data-status="Merged"]')).toBeVisible();
-    await expect(count).toHaveCount(0);
+    await expect(parent.getByRole("img", { name: "2 of 2 briefs done", exact: true })).toHaveText("2/2");
     await sidebar("all-merged");
   });
   await octave.quit();
@@ -790,7 +790,7 @@ test("briefs that nobody started show before the first merge, and stay when all 
     await sidebar("running");
     await arrow("Implementation sessions").click();
     await expect(status("Working")).toBeVisible();
-    await expect(parent().getByRole("img", { name: /briefs merged/ })).toHaveCount(0);
+    await expect(parent().getByRole("img", { name: "0 of 3 briefs done" })).toBeVisible();
     await sidebar("running-folded");
     await arrow("Implementation sessions").click();
     await work(agents, (received) => received.includes("Support Arrow keys."), () => {});

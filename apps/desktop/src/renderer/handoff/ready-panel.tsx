@@ -1,5 +1,5 @@
 import type { WorkspaceData } from "../workspace-state.ts";
-import { briefDesigns, briefFileName, type BriefRevision } from "@octave/contracts";
+import { briefDesigns, briefFileName, canStartEarlier, isCurrentApproval, isFree, isOfOutcome, planRows, type BriefRevision } from "@octave/contracts";
 import { StartedFrom } from "../implementation/started-from.tsx";
 import "../implementation/implementation.css";
 import { Select } from "../select.tsx";
@@ -24,6 +24,19 @@ interface ReadyPanelProps {
   onSaveFolder: (revisionId: string) => Promise<void>;
   onHandoff: (revision: BriefRevision) => void;
   onOpen: (discussionId: string) => void;
+}
+
+/** The core decides the same. Work that started cannot start again, except in a repository that has none of it yet. */
+function canLaunch({ briefs, briefWork, implementations, features, discussions, repositories }: WorkspaceData, revision: BriefRevision) {
+  const saved = briefs[revision.discussionId];
+  if (!saved?.plan) return false;
+  const row = planRows(saved.plan, revision.discussionId, briefWork.revisions, implementations).find(({ node }) => isOfOutcome(saved.plan!, node.id, revision));
+  if (!row || row.blocked) return false;
+  const feature = features.find(({ id }) => id === revision.discussionId);
+  if (!row.run) return isCurrentApproval(saved.plan, row.node.id, saved.agentVersion, revision) || canStartEarlier(saved.plan, feature, row.node, revision);
+  const home = discussions.find(({ id }) => id === revision.discussionId);
+  const used = implementations.flatMap(({ isDropped, scope, repositoryId }) => (!isDropped && scope.type === "brief" && scope.revisionId === revision.id ? [repositoryId] : []));
+  return used.length > 0 && isFree(saved.plan, feature) && repositories.some(({ id, projectId }) => !used.includes(id) && (projectId === home?.homeProjectId || home?.linkedProjectIds.includes(projectId)));
 }
 
 /** An approved brief. It is stored as it was shown, and nothing here writes it anew. */
@@ -53,7 +66,7 @@ export function ReadyPanel({ revisions, revision, workspace, designs, status, is
         <button className="outline" onClick={() => onCopy(markdown)}>
           Copy Markdown
         </button>
-        <SubmitButton onClick={() => onHandoff(revision)}>
+        <SubmitButton disabled={!canLaunch(workspace, revision)} onClick={() => onHandoff(revision)}>
           Review handoff
         </SubmitButton>
       </footer>

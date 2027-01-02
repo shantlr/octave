@@ -3,7 +3,7 @@ import { inPaneOrder } from "../brief/lanes.ts";
 
 /** What one brief of a discussion still asks. */
 export interface QuestionGroup {
-  /** The brief in the plan. Undefined for the one brief of a discussion that was never split. */
+  /** The brief in the plan. Undefined for an older one that could not become part of a plan yet, so it cannot change. */
   briefId: string | undefined;
   title: string;
   questions: string[];
@@ -19,7 +19,7 @@ interface Source {
   implementations: Implementation[];
 }
 
-/** By brief, in the order of the Briefs pane. A split brief keeps its old text beside the plan, which nobody updates any more, so only the plan counts then. */
+/** By brief, in the order of the Brief pane. */
 export function questionGroups({ discussionId, brief, revisions, implementations }: Source): QuestionGroup[] {
   const read = ({ openQuestions, parked }: Brief) => ({ questions: [...new Set(briefLines(openQuestions))], parked: briefLines(parked) });
   if (!brief?.plan) return [{ briefId: undefined, title: "", isLocked: false, ...read(brief ?? emptyBrief) }];

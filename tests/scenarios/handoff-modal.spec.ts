@@ -463,6 +463,8 @@ test("an approved version of the history starts as it was approved, and not agai
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect.poll(async () => (await workspace(octave)).implementations.map(({ scope }) => scope.markdown.includes("keeps its filter"))).toEqual([true]);
   expect(await revisions(octave)).toHaveLength(1);
+  // The newer words are a brief of their own, and wait for their start.
+  expect((await workspace(octave)).briefs[diagnostics]!.plan!.outcomes.map(({ document }) => document.split("\n")[0])).toEqual([single.goal, "Something newer that nobody approved."]);
 });
 
 test("long names get shorter before the line of the start button wraps", async ({ lab }) => {

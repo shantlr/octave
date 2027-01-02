@@ -8,7 +8,7 @@ import { completionMigration, squashMigration } from "./completion/migration.ts"
 import { designCommentsMigration } from "./designs/comment-store.ts";
 import { designsMigration, phoneSizesMigration, questionPaneMigration, setAsideMigration, studioMapMigration } from "./designs/migration.ts";
 import { StartupError } from "./errors.ts";
-import { briefsMigration, livingBriefsMigration } from "./brief/migration.ts";
+import { briefsMigration, briefUpdatesMigration, livingBriefsMigration } from "./brief/migration.ts";
 import { ideasMigration, settledSuggestionsMigration } from "./ideas/migration.ts";
 import { implementationsMigration, projectToolsMigration } from "./implementations/migration.ts";
 import { lifecycleMigration } from "./memory/lifecycle/migration.ts";
@@ -514,6 +514,7 @@ export const migrations: readonly string[] = [
    CREATE INDEX octie_discussions ON discussions(closed_at) WHERE octie IS NOT NULL;
    CREATE TABLE octie_meter (id INTEGER PRIMARY KEY CHECK(id=1), week INTEGER NOT NULL, used INTEGER NOT NULL);
    CREATE TABLE octie_usage (run TEXT PRIMARY KEY, tokens INTEGER NOT NULL);`,
+  briefUpdatesMigration,
 ];
 
 export function transaction<Result>(database: DatabaseSync, work: () => Result): Result {
@@ -550,6 +551,14 @@ export function migrate(database: DatabaseSync, list: readonly string[] = migrat
       database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='octie_templates'").get() &&
       !database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='experiment_settings'").get()) {
     list = [...list.slice(0, recent), ...list.slice(recent + 2, recent + 5), ...list.slice(recent, recent + 2), ...list.slice(recent + 5)];
+  }
+
+  // Builds of the brief progress counts used the first version of Octies for their own step.
+  const counts = list.indexOf(briefUpdatesMigration);
+  const octies = recent + 2;
+  if (recent >= 0 && current > octies && current <= counts &&
+      database.prepare("SELECT 1 FROM pragma_table_info('brief_updates') WHERE name = 'outcome_id'").get()) {
+    list = [...list.slice(0, octies), briefUpdatesMigration, ...list.slice(octies, counts), ...list.slice(counts + 1)];
   }
 
   // Replacing a table that others refer to needs this off, and SQLite ignores the switch inside a transaction.

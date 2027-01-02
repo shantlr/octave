@@ -1465,8 +1465,7 @@ async function openFamilies(lab: Lab, families: { title: string; runner?: string
         const own = approved.filter((revision) => revision.discussionId === discussionId);
         return [discussionId, {
           ...outline,
-          revisions: [...outline.revisions, ...own.map(({ id, title }) => ({ id, title }))],
-          ...(outline.outcomes && { outcomes: outline.outcomes.map((outcome: { id: string; revisionIds: string[] }) => ({ ...outcome, revisionIds: [...outcome.revisionIds, ...own.filter(({ artifacts }) => artifacts[0]!.id === outcome.id).map(({ id }) => id)] })) }),
+          ...(outline?.outcomes && { outcomes: outline.outcomes.map((outcome: { id: string; revisionIds: string[] }) => ({ ...outcome, revisionIds: [...outcome.revisionIds, ...own.filter(({ artifacts }) => artifacts[0]!.id === outcome.id).map(({ id }) => id)] })) }),
         }];
       }));
       // A logo beside the spinner leaves the least room, so the rows with runners have one.
@@ -1851,6 +1850,85 @@ test("selecting sessions and clearing moves nothing in their rows", async ({ lab
     expectNear(await layout(), before);
     await shot("adjacent");
     await clear();
+  });
+  await octave.quit();
+});
+
+test("the count of briefs stays beside the status at every width", async ({ lab }) => {
+  const names = ["Sidebar navigation", "Editor shortcuts", "Activity history and search filters", "Project settings", "New ideas"];
+  const [navigation, shortcuts, history, settings, ideas] = names as [string, string, string, string, string];
+  // The newest is first in the sidebar.
+  const order = [ideas, settings, history, shortcuts, navigation];
+  const child = (title: string, briefId: string, state: object) => ({ title, briefId, ...state });
+  const { octave, page, row } = await openFamilies(lab, [
+    { title: ideas, children: [] },
+    { title: settings, children: [child("General", "a", { merged: true }), child("Appearance", "b", { merged: true })] },
+    { title: history, children: [child("Search", "a", { merged: true }), child("Filters", "b", { asks: true })] },
+    { title: shortcuts, children: [] },
+    { title: navigation, children: [child("Project list", "a", { merged: true }), child("Keyboard shortcuts", "b", { merged: true }), child("Active project", "c", { running: true })] },
+  ]);
+  const plans: Record<string, string[]> = { [navigation]: ["Project list", "Keyboard shortcuts", "Active project", "Row spacing"], [shortcuts]: ["Key bindings"], [history]: ["Search", "Filters", "History"], [settings]: ["General", "Appearance"] };
+  for (const [parent, title] of order.entries()) {
+    if (!plans[title]) continue;
+    const outcomes = plans[title].map((name, index) => ({ id: "abcd"[index]!, title: name, document: name, requires: [], mockups: [] }));
+    expect((await page.evaluate(([id, brief]) => (globalThis as unknown as { octave: OctaveBridge }).octave.saveBrief(id, brief), [`parent-${parent}`, { ...emptyBrief, plan: { branch: "main", outcomes } }] as const)).status).toBe("accepted");
+  }
+  const counts: Record<string, string> = { [navigation]: "2/4", [shortcuts]: "0/1", [history]: "1/3", [settings]: "2/2" };
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [340, 310, sidebarWidths.min]) {
+    await page.evaluate(width => (globalThis as unknown as { octave: OctaveBridge }).octave.saveSidebarWidth(width), width);
+    await page.reload();
+    await expect(row(ideas)).toBeVisible();
+    await page.mouse.move(700, 300);
+    for (const isOpen of [true, false]) {
+      for (const title of [navigation, history, settings]) {
+        const toggle = row(title).locator("..").locator(".session-toggle");
+        if ((await toggle.getAttribute("aria-expanded") === "true") !== isOpen) await toggle.click();
+      }
+      await expect(row(ideas).locator(".brief-count")).toHaveCount(0);
+      for (const [title, text] of Object.entries(counts)) {
+        const count = row(title).locator(".brief-count");
+        await expect(count).toHaveText(text);
+        await expect(count).toHaveAccessibleName(`${text.replace("/", " of ")} ${text.endsWith("/1") ? "brief" : "briefs"} done`);
+        // All of it is inside of the row, right of the title and beside the status, which stays readable.
+        expect(await row(title).evaluate((element: any) => {
+          const box = (selector: string) => element.querySelector(selector)?.getBoundingClientRect();
+          const [line, name, status, count] = [element.getBoundingClientRect(), box(".title"), box("small"), box(".brief-count")];
+          const isOneLine = (other: any) => Math.abs(other.top + other.height / 2 - (count.top + count.height / 2)) < 3;
+          return { inside: count.right <= line.right, apart: count.left >= (status?.width ? status.right : name.right), line: isOneLine(name) && (!status?.width || isOneLine(status)), title: name.width >= 26, fits: element.scrollWidth <= element.clientWidth };
+        }), `${title} at ${width}`).toEqual({ inside: true, apart: true, line: true, title: true, fits: true });
+      }
+      await page.locator(".sidebar").screenshot({ path: `test-reports/screenshots/progress-sidebar-${width}-${isOpen ? "open" : "folded"}.png`, animations: "disabled", scale: "css" });
+    }
+  }
+
+  await test.step("the keys go through the rows as before", async () => {
+    await row(navigation).press("ArrowDown");
+    await expect(row(shortcuts)).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowRight");
+    await expect(row(history).locator("..").locator(".session-toggle")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  await test.step("a count that nobody knows is a dash, and never a zero", async () => {
+    await octave.app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers;
+      const original = handlers.get("octave:command");
+      handlers.set("octave:command", async (event: unknown, input: { type: string }) => {
+        const answer = await original(event, input);
+        return input.type === "workspace.get" && answer?.outlines ? { ...answer, outlines: { ...answer.outlines, "parent-4": null } } : answer;
+      });
+    });
+    await row(ideas).click();
+    await page.reload();
+    const count = row(navigation).locator(".brief-count");
+    await expect(count).toHaveText("–");
+    await expect(count).toHaveAccessibleName("Brief progress is not available");
+    await expect(row(history).locator(".brief-count")).toHaveText("1/3");
+    await page.locator(".sidebar").screenshot({ path: "test-reports/screenshots/progress-sidebar-dash.png", animations: "disabled", scale: "css" });
+    // Opening it reads its briefs.
+    await row(navigation).click();
+    await expect(count).toHaveText("2/4");
   });
   await octave.quit();
 });

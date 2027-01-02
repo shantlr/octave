@@ -261,7 +261,7 @@ await withVps(async (fixture) => {
     await cleanAfter(8);
     await until(() => !exists(folder(talk)), "closed discussion");
     assert.equal(exists("/data/octave/brainstorm-" + talk), false);
-    assert.equal(view().briefs["talk"]?.goal, "Written at the end");
+    assert.equal(view().briefs["talk"]?.plan?.outcomes[0]?.document, "Written at the end");
     assert.ok(view().discussions.find(one => one.id === "talk")!.closedAt);
     await cleanAfter(8);
     assert.ok(existsSync(join(directory, "projects", projectId, "archived", "talk.zip")));
@@ -273,7 +273,7 @@ await withVps(async (fixture) => {
     await settled("talk", 3);
     assert.match(answers("talk").at(-1)!, /Written at the end.*index\.html/);
     assert.equal(admin(`git -c safe.directory='*' -C ${folder(talk)} rev-parse HEAD`), commit);
-    assert.equal(view().briefs["talk"]?.goal, "Written at the end");
+    assert.equal(view().briefs["talk"]?.plan?.outcomes[0]?.document, "Written at the end");
     accepted({ type: "discussion.close", discussionId: "talk" });
     await cleanAfter(8);
     await until(() => !exists(folder(talk)), "discussion that was closed again");

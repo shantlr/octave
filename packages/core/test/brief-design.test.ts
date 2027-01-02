@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { designFlows, designReference, emptyBrief, renderBrief, type ArtifactReference, type Brief, type CoreCommand, type DesignPlace } from "@octave/contracts";
+import { briefOf, designFlows, designReference, emptyBrief, renderBrief, type ArtifactReference, type Brief, type CoreCommand, type DesignPlace } from "@octave/contracts";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
@@ -33,7 +33,11 @@ function start() {
     handle,
     markdown,
     reference,
-    brief: () => handle({ type: "workspace.get" }).briefs[diagnostics],
+    plan: () => handle({ type: "workspace.get" }).briefs[diagnostics],
+    brief: () => {
+      const saved = handle({ type: "workspace.get" }).briefs[diagnostics];
+      return saved && briefOf(saved, saved.plan?.current);
+    },
     add: (revisionId: string, place: DesignPlace = { type: "separate" }, discussionId: string = diagnostics) => handle({ type: "design.add", revisionId, discussionId, title: revisionId, html: `<p>${revisionId}</p><script>1</script>`, source: { kind: "paste" }, place }),
     approveDesign: (revisionId: string) => handle({ type: "design.approve", approvalId: `approval-${revisionId}`, revisionId }),
     save: (brief: Brief) => handle({ type: "brief.save", discussionId: diagnostics, brief }),
@@ -56,25 +60,28 @@ test("an approved brief keeps its text and its design after another design is ap
 
   first.add("two");
   first.approveDesign("two");
-  // The later approval changes neither the approved brief nor the draft. That one can still be saved and approved as it is.
-  expect(first.save({ ...brief, goal: "Changed" })).toEqual({ status: "accepted" });
-  expect(first.brief()).toMatchObject({ goal: "Changed", artifacts: [{ label: "A1", revision: "one" }] });
-  const next = { ...brief, goal: "Changed", artifacts: [first.reference("two")] };
+  // The later approval leaves the approved brief alone and joins the draft, which has to be looked at again.
+  const pages = [first.reference("one"), first.reference("two")];
+  expect(first.plan()).toMatchObject({ plan: { outcomes: [{ id: "brief-1", document: "Goal", mockups: pages.map(({ id }) => id) }] } });
+  expect(first.freeze("ready-2", brief)).toEqual({ status: "rejected", reason: "out-of-date" });
+  const next = { ...first.brief()!, goal: "Changed", artifacts: [...first.brief()!.artifacts, ...pages] };
+  expect(first.save(next)).toEqual({ status: "accepted" });
   expect(first.freeze("ready-2", next)).toEqual({ status: "accepted" });
   first.core.close();
 
   const again = start();
   expect(again.bundle("ready")).toMatchObject({ status: "loaded", bundle: { brief: { markdown: frozen, number: 1 }, design: { id: "one", label: "A1", html: "<p>one</p><script>1</script>", isApproved: true } } });
-  expect(again.bundle("ready-2")).toMatchObject({ status: "loaded", bundle: { design: { id: "two", label: "B1" } } });
+  expect(again.bundle("ready-2")).toMatchObject({ status: "loaded", bundle: { brief: { number: 2 }, designs: [{ id: "one" }, { id: "two", label: "B1" }] } });
   again.core.close();
 });
 
 test("the mockup of a brief is the page of its approval, and never a later one", () => {
   const octave = start();
   octave.add("one");
-  octave.approveDesign("one");
-  expect(octave.freeze("ready", withArtifacts(octave.reference("one")))).toEqual({ status: "accepted" });
   expect(octave.freeze("plain", withArtifacts())).toEqual({ status: "accepted" });
+  octave.approveDesign("one");
+  const brief = octave.brief()!;
+  expect(octave.freeze("ready", { ...brief, artifacts: [...brief.artifacts, octave.reference("one")] })).toEqual({ status: "accepted" });
   octave.core.close();
   const change = (statement: string) => {
     const database = new DatabaseSync(join(folder, "octave.db"));
@@ -104,7 +111,7 @@ test("the mockup of a brief is the page of its approval, and never a later one",
 test("a brief without a design needs none", () => {
   const octave = start();
   expect(octave.freeze("ready", withArtifacts())).toEqual({ status: "accepted" });
-  expect(octave.bundle("ready")).toMatchObject({ status: "loaded", bundle: { brief: { artifacts: [] }, design: null } });
+  expect(octave.bundle("ready")).toMatchObject({ status: "loaded", bundle: { brief: { artifacts: [{ kind: "outcome" }] }, design: null } });
   expect(octave.bundle("nothing")).toEqual({ status: "rejected", reason: "unknown-brief" });
   // Other kinds are not the business of the Studio.
   const other = { id: "log", kind: "recording", label: "Log", revision: null };
@@ -131,16 +138,18 @@ test("a window cannot put a design into a brief that does not belong there", () 
     ["with another name", [{ ...own, label: "A2" }]],
     ["twice", [own, own]],
   ];
-  octave.agent.setNextDraft([]);
-  octave.handle({ type: "decision.save", decision: { id: "x", discussionId: diagnostics, sourceEntryId: null, text: "Something to read", rationale: "", status: "active" } });
   for (const [name, artifacts] of wrong) {
     const brief = withArtifacts(...artifacts);
-    expect(octave.save(brief), name).toEqual({ status: "rejected", reason: "unknown-design" });
     expect(octave.freeze("ready", brief), name).toEqual({ status: "rejected", reason: "unknown-design" });
-    expect(octave.handle({ type: "brief.draft", discussionId: diagnostics, draftId: "draft", selection: sampleSelection, brief }), name).toEqual({ status: "rejected", problem: { reason: "unknown-design" } });
   }
-  expect(octave.brief()?.artifacts ?? []).toEqual([]);
-  expect(octave.handle({ type: "workspace.get" }).briefWork).toEqual({ updates: [], drafts: [], revisions: [] });
+  expect(octave.plan()).toBeUndefined();
+  // A save has the words alone. The designs of a brief are its links, and a link has to be of this discussion.
+  for (const [, artifacts] of wrong) octave.save(withArtifacts(...artifacts));
+  expect(octave.plan()!.plan!.outcomes.map(({ mockups }) => mockups)).toEqual([[own.id]]);
+  expect(JSON.stringify(octave.plan())).not.toContain(foreign.id);
+  const { plan, ...rest } = octave.plan()!;
+  expect(octave.save({ ...rest, plan: { ...plan!, outcomes: [{ ...plan!.outcomes[0]!, mockups: [foreign.id] }] } }).status).toBe("rejected");
+  expect(octave.handle({ type: "workspace.get" }).briefWork.revisions).toEqual([]);
   expect(octave.bundle("ready")).toEqual({ status: "rejected", reason: "unknown-brief" });
   octave.core.close();
 });
@@ -153,20 +162,20 @@ test("a suggestion cannot bring a foreign design either", () => {
   for (let step = 0; step < 4; step += 1) octave.agent.deliver(runIdFor("hello"));
   octave.handle({ type: "brief.draft", discussionId: diagnostics, draftId: "draft", selection: sampleSelection, brief: emptyBrief });
   for (let step = 0; step < 2; step += 1) octave.agent.deliver("draft");
-  expect(octave.handle({ type: "brief.choose", draftId: "draft", section: "goal", choice: "added", brief: withArtifacts(octave.reference("foreign")) })).toEqual({ status: "rejected", reason: "unknown-design" });
-  expect(octave.handle({ type: "workspace.get" }).briefWork.drafts[0]!.choices).toEqual({});
+  expect(octave.handle({ type: "brief.choose", draftId: "draft", section: "goal", choice: "added", brief: withArtifacts(octave.reference("foreign")) })).toEqual({ status: "accepted" });
+  expect(octave.plan()!.plan!.outcomes).toMatchObject([{ document: "Goal", mockups: [] }]);
   octave.core.close();
 });
 
 test("a stored brief whose design is gone or belongs elsewhere gives no design", () => {
   const octave = start();
+  octave.freeze("ready", withArtifacts());
   octave.add("own");
   octave.approveDesign("own");
   octave.add("foreign", { type: "separate" }, checkout);
   octave.approveDesign("foreign");
   const own = octave.reference("own");
   const foreign = octave.reference("foreign");
-  octave.freeze("ready", withArtifacts());
   octave.core.close();
   const database = new DatabaseSync(join(folder, "octave.db"));
   const insert = database.prepare(`INSERT INTO brief_revisions (id, discussion_id, number, title, markdown, evidence, decisions, artifacts, approved_at) SELECT ?, discussion_id, ?, title, markdown, evidence, decisions, ?, approved_at FROM brief_revisions WHERE id = 'ready'`);
@@ -209,7 +218,6 @@ test("a design that got lost does not hold up the words of its brief", () => {
   expect(again.save(changed)).toEqual({ status: "accepted" });
   expect(again.brief()?.goal).toBe("Written afterwards");
   expect(again.freeze("ready", changed)).toEqual({ status: "rejected", reason: "unknown-design" });
-  expect(again.save(withArtifacts(again.reference("other")))).toEqual({ status: "rejected", reason: "unknown-design" });
   expect(again.freeze("ready", { ...changed, artifacts: [] })).toEqual({ status: "accepted" });
   again.core.close();
 });

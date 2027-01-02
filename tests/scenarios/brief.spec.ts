@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { briefSections, emptyBrief, type Brief, type OctaveBridge } from "@octave/contracts";
+import { briefOf, briefSections, emptyBrief, type Brief, type OctaveBridge } from "@octave/contracts";
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
@@ -247,7 +247,7 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
       { title: "Second project" },
       { id: "d", title: "New discussion" },
     ]);
-    expect(snapshot.briefs["d"]?.goal).toBe("Show why an agent stopped.");
+    expect(snapshot.briefs["d"]!.plan!.outcomes).toMatchObject([{ document: "Show why an agent stopped." }]);
     expect(snapshot.briefWork.revisions).toMatchObject([{ discussionId: "d" }]);
   });
   await octave.quit();
@@ -305,7 +305,8 @@ test("a reply that comes late overwrites nothing, and each section has its own c
   const again = await lab.open("late");
   await openDiagnostics(again);
   const { briefs, briefWork } = await workspace(again);
-  expect(Object.fromEntries(briefSections.map((section) => [section, briefs[diagnostics]![section]]))).toEqual({ ...mine, parked: `${words.parked}\nMore` });
+  const brief = briefOf(briefs[diagnostics]!, briefs[diagnostics]!.plan!.current);
+  expect(Object.fromEntries(briefSections.map((section) => [section, brief[section]]))).toEqual({ ...mine, parked: `${words.parked}\nMore` });
   expect(briefWork.drafts[0]!.choices).toEqual({ goal: "kept", parked: "replaced", openQuestions: "added", acceptanceChecks: "added", ruledOut: "added" });
   await openRecords(again);
   await expect(bar(again)).toContainText("This agent cannot work without tools");
@@ -583,7 +584,7 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await expect(preview(octave)).toContainText("Explain each stop.");
   await expect(permissions).toHaveText("Auto");
   // An open question blocks approval.
-  await expect(page.getByText("1 open question blocks approval.")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Handoff" }).getByText("1 open question blocks approval.")).toBeVisible();
   await button(octave, "Park for later").click();
   await expect(page.getByText("1 open question blocks approval.")).toHaveCount(0);
   await choose(page, "Project permissions", "Standard");
@@ -601,6 +602,11 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await expect.poll(launches.asked).toBe(1);
   await launches.fail();
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("revision card");
+  // The pane behind it lists one brief, and it is the one that was drafted.
+  expect((await workspace(octave)).briefs[diagnostics]!.plan!.outcomes).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".plan-row")).toHaveCount(1);
+  await expect(page.locator(".plan-page")).toContainText("Explain each stop.");
 });
 
 test("a new discussion and a handoff share one model picker and its pins", async ({ lab }) => {
@@ -1100,7 +1106,7 @@ test("with several briefs, the open questions are those of each brief under its 
     await octave.page.screenshot({ path: `test-reports/screenshots/${name}.png`, animations: "disabled" });
   };
 
-  await test.step("one brief has no bands, and the split leaves its old questions behind", async () => {
+  await test.step("one brief has no bands", async () => {
     await save({ ...emptyBrief, goal: "Both.", openQuestions: questions.flat().join("\n") });
     await octave.page.reload();
     await openDiagnostics(octave);
@@ -1112,7 +1118,6 @@ test("with several briefs, the open questions are those of each brief under its 
     await octave.page.keyboard.press("Escape");
     expect((await splitInto([[], []])).status).toBe("accepted");
     await expect(count()).toHaveCount(0);
-    expect((await saved()).openQuestions).toContain(questions[0]![0]);
     await octave.page.screenshot({ path: "test-reports/screenshots/brief-questions-none.png", animations: "disabled" });
   });
 

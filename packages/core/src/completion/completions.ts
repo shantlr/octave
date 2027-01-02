@@ -4,6 +4,7 @@ import {
   branchNameOf,
   defaultDelivery,
   destinationOf,
+  isFree,
   mergeMethodFor,
   resolveAgent,
   type AgentCatalog,
@@ -208,7 +209,8 @@ export class Completions {
     if (scope.type === "goal" && scope.conflict) return targetRef!;
     if (!planningDiscussionId || scope.type !== "brief") return undefined;
     const plan = this.#host.store.briefs.find(planningDiscussionId)?.plan;
-    return plan && destinationOf(plan, this.#host.store.features.find(planningDiscussionId));
+    const feature = this.#host.store.features.find(planningDiscussionId);
+    return plan && !isFree(plan, feature) ? destinationOf(plan, feature) : undefined;
   }
 
   async #chooseTarget(implementation: StoredImplementation, targetRef: string): Promise<CompletionResults["completion.choose-target"]> {

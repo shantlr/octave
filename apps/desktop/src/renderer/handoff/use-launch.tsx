@@ -16,6 +16,8 @@ interface Options {
   projectIds: string[];
   /** Where a plan sends the work. Nobody chooses that here. */
   planned?: PlannedBranch | undefined;
+  /** Where several briefs usually meet, as long as the repository has it. */
+  suggestedRef?: string | undefined;
   agent: AgentSelection | null;
   disabled: boolean;
   /** There is a brief that can start. Until then, nothing has to be known about its place. */
@@ -24,13 +26,13 @@ interface Options {
 }
 
 /** Where a brief is implemented and with which settings, for every kind of brief. It starts the work as well. */
-export function useLaunch({ workspace, projectIds, planned, agent, disabled, isReady, onOpen }: Options) {
+export function useLaunch({ workspace, projectIds, planned, suggestedRef, agent, disabled, isReady, onOpen }: Options) {
   // One for each opening, so a second click or a lost answer cannot start a second implementation.
   const [launchId] = useState(() => `launch-${crypto.randomUUID()}`);
   const [isStarting, setStarting] = useState(false);
   const [failure, setFailure] = useState({ text: "", choices: "" });
   const locked = disabled || isStarting;
-  const choice = useLaunchRepository(workspace, projectIds, planned);
+  const choice = useLaunchRepository(workspace, projectIds, planned, suggestedRef);
   const { repository, base, refreshing } = choice;
   const project = workspace.projects.find(({ id }) => id === (repository?.projectId ?? projectIds[0]));
   useEffect(() => void window.octave.refreshCatalog().catch(() => {}), []);

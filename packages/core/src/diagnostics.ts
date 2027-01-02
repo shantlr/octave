@@ -70,6 +70,7 @@ export type DiagnosticName =
   | "images.capture-failed"
   | "studio.scan-failed"
   | "studio.picture-failed"
+  | "brief.convert-failed"
   | "brief.file-failed"
   | "brief.file-unreadable"
   | "memory.stale"

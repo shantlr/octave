@@ -3,7 +3,7 @@ import { OctiePicture } from "./octie-picture.tsx";
 import { ClosedRows, useClosedRows } from "./closed-rows.tsx";
 import { QuickAction } from "./quick-action.tsx";
 import { RecentSessions } from "./recent-sessions.tsx";
-import { SessionLabel } from "./session-label.tsx";
+import { BriefCount, SessionLabel } from "./session-label.tsx";
 import { sessionStatus } from "./session-status.ts";
 import { useWorkspaceStore } from "./workspace.ts";
 import { useShallow } from "zustand/react/shallow";
@@ -142,6 +142,7 @@ export function Sidebar({ onOcties, onUsage, initialWidth, instance, updateNotic
         {paused ? <span aria-label="Paused">Ⅱ</span> : finished && !run.read ? <span className="oct-new">New</span> :
           run.status==="running" ? <Icon name="working" small/> : run.status!=="waiting" &&
           <small>{new Date(run.started).toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})}</small>}
+        <BriefCount discussionId={d.id}/>
       </button>
       {!run.answer && <QuickAction session={d} stopped={coreStopped}/>}
       <Menu label={d.title+" run menu"} className="quiet oct-more" icon={<Icon name="more"/>}>

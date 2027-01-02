@@ -1,5 +1,6 @@
 import { useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import "./question-notice.css";
 
 /**
  * Nobody may approve words that changed under their eyes. `isOpen` while there is nothing to approve yet, such as during a draft:

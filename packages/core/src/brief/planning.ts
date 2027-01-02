@@ -1,4 +1,5 @@
-import { branchNameOf, branchRule, designFlows, documentText, emptyBrief, mainRef, outcomeId, parsePlan, planRows, readDocument, splittingRule, type FeatureBranch, type Plan } from "@octave/contracts";
+import { isDeepStrictEqual } from "node:util";
+import { branchNameOf, branchRule, designFlows, emptyBrief, isFree, isOfOutcome, mainRef, nextVersion, outcomeId, parsePlan, planRows, readDocument, splittingRule, type FeatureBranch, type Plan } from "@octave/contracts";
 import type { AgentTool } from "../agent.ts";
 import type { Store } from "../store.ts";
 
@@ -7,7 +8,7 @@ export function planningContext(store: Store, id: string, notCarriedOver?: Retur
   const runs = store.implementations.snapshot();
   const revisions = store.briefs.revisions(id);
   const history = revisions.map(r => ({
-    outcome: outcomeId(r) ?? saved?.plan?.outcomes.find(node => saved.plan?.history?.[node.id]?.originalRevision === r.id)?.id ?? "ready-" + r.number, title: r.title, revision: r.number,
+    outcome: outcomeId(r) ?? saved?.plan?.outcomes.find(node => isOfOutcome(saved.plan!, node.id, r))?.id ?? "ready-" + r.number, title: r.title, revision: r.number,
     implementations: runs.filter(i => i.scope.type === "brief" && i.scope.revisionId === r.id).map(i => ({
       status: i.isDropped ? "dropped" : i.completion?.status ?? i.status, target: i.targetRef, agent: i.agent.backendId,
     })),
@@ -22,14 +23,16 @@ export function planningContext(store: Store, id: string, notCarriedOver?: Retur
     version: saved?.agentVersion ?? 0,
     plan: saved?.plan ? { branch: saved.plan.branch, outcomes: saved.plan.outcomes } : null,
     branchState: saved?.plan && describeBranch(saved.plan, store.features.find(id)),
-    original: saved?.plan ? undefined : documentText(saved ?? emptyBrief),
+    inBriefFile: saved?.plan?.current ?? null,
     history, mockups, notCarriedOver,
   });
 }
 
-function describeBranch({ branch, destination }: Plan, feature: FeatureBranch | undefined) {
+function describeBranch(plan: Plan, feature: FeatureBranch | undefined) {
+  const { branch, destination } = plan;
   if (feature?.merge?.status === "merged") return `${branch} was merged into main. Later Handoffs start from main and merge into main. Keep this branch name in the plan.`;
   if (feature) return `${branch} exists and is shared by all briefs. Its name is fixed.`;
+  if (isFree(plan, feature)) return "No branch is planned. The person chooses at each Handoff where it starts and merges.";
   if (branch === branchNameOf(mainRef)) return "Every brief starts from main and merges into main.";
   return destination ? `The person saved ${branch}. The first Handoff ${destination.kind === "new" ? "creates it from main" : "uses this existing branch"}.` : `${branch} is your suggestion. The person confirms or edits it before the first Handoff.`;
 }
@@ -60,42 +63,34 @@ export function preparePlan(store: Store, id: string, plan: Plan, byPerson = fal
     if (unknown.length) return `Brief "${node.title}" links mockups that this discussion does not have: ${unknown.join(", ")}. Use the IDs under mockups.`;
     if (!readDocument(emptyBrief, node.document)) return `The document of brief "${node.title}" has a section that is too long. Shorten it.`;
   }
-  const revisions = store.briefs.revisions(id);
-  const runs = store.implementations.snapshot().filter(i => i.planningDiscussionId === id && !i.isDropped);
   const history: NonNullable<Plan["history"]> = Object.create(null);
+  const version = nextVersion(saved);
+  const changed = new Set<string>();
+  const { title } = store.findDiscussion(id)!;
+  const isMerge = old?.outcomes.some((item) => !plan.outcomes.some((node) => node.id === item.id)) === true;
   for (const node of plan.outcomes) {
     const previous = old?.outcomes.find(item => item.id === node.id);
-    const record = old?.history?.[node.id];
-    const unchanged = old?.branch === plan.branch && JSON.stringify(previous) === JSON.stringify(node);
+    const { followsTitle, followsGoal, ...record } = old?.history?.[node.id] ?? { version: saved.agentVersion };
+    if (old?.branch !== plan.branch || !isDeepStrictEqual(previous, node)) changed.add(node.id);
     history[node.id] = {
       ...record,
-      version: unchanged ? record?.version ?? saved.agentVersion : saved.agentVersion + 1,
+      ...(changed.has(node.id) && { version, ...(isMerge && { mergedVersion: version }) }),
       ...(previous && previous.document !== node.document && { before: previous.document }),
+      ...((previous ? followsTitle && previous.title === node.title : byPerson && node.title === title) && { followsTitle: true as const }),
+      ...(followsGoal && previous?.title === node.title && { followsGoal: true as const }),
     };
   }
   // Whatever was not launched can go. Its approval goes with it, because a launch needs the brief in the plan at the approved version.
-  for (const { node, run } of old ? planRows(old, id, revisions, runs) : []) {
+  for (const { node, run } of old ? planRows(old, id, store.briefs.revisions(id), store.implementations.outlines()) : []) {
     if (!run) continue;
     const launched = `Brief "${node.title}" (${node.id}) is already launched`;
     if (!history[node.id]) return `${launched} and cannot be removed. Include it unchanged. Only briefs that were not launched can be merged.`;
-    if (old!.branch !== plan.branch) return `${launched}, so the branch has to stay ${old!.branch}.`;
-    if (history[node.id]!.version === saved.agentVersion + 1) return `${launched} and cannot be changed. Include it unchanged, and put new work into another brief.`;
+    const isElsewhere = !run.scope.experiment && run.targetRef !== "refs/heads/" + plan.branch;
+    if (old!.branch !== plan.branch && isElsewhere) return `${launched}, so the branch has to stay ${old!.branch}.`;
+    if (isElsewhere && isFree(old!, feature) && plan.outcomes.some(({ requires }) => requires.includes(node.id))) return `${launched} for ${run.targetRef ?? "no branch"}, so a brief that requires it needs that branch for the whole plan.`;
+    if (!isDeepStrictEqual(old!.outcomes.find(item => item.id === node.id), plan.outcomes.find(item => item.id === node.id))) return `${launched} and cannot be changed. Include it unchanged, and put new work into another brief.`;
   }
-
-  // A discussion may already have work in progress when a second feature emerges.
-  for (const revision of revisions) {
-    if (outcomeId(revision)) continue;
-    const run = runs.find(i => i.scope.type === "brief" && i.scope.revisionId === revision.id);
-    if (!run || Object.values(history).some(item => item.originalRevision === revision.id)) continue;
-    const node = plan.outcomes.find(item => item.id === "ready-" + revision.number)
-      ?? plan.outcomes.find(item => item.document === documentText(saved) && item.document.trim());
-    const launched = `Brief "${revision.title}" (ready-${revision.number}) is already launched`;
-    if (!node) return `${launched} and cannot be removed. Include it with the ID ready-${revision.number}.`;
-    if (node.requires.length) return `${launched} and cannot require another brief.`;
-    if (history[node.id]!.originalRevision) return `${launched}. Include it as a brief of its own with the ID ready-${revision.number}.`;
-    if (run.targetRef !== "refs/heads/" + plan.branch) return `${launched} for ${run.targetRef ?? "no branch"}, so the plan cannot use the branch ${plan.branch}.`;
-    history[node.id]!.originalRevision = revision.id;
-  }
+  if (old?.current !== undefined) plan.current = old.current;
   plan.history = history;
   return null;
 }
@@ -103,7 +98,7 @@ export function preparePlan(store: Store, id: string, plan: Plan, byPerson = fal
 export function planningTool(store: Store, id: string, save: (plan: Plan, version: number) => string | null, available: () => boolean): AgentTool {
   return {
     name: "coordinate_briefs", title: "Coordinate briefs",
-    description: "Read with no arguments. A null plan means you can create one now. An empty original means no draft exists yet. Create the first draft yourself in brief/brief.md, or submit version and plan here to create it. " + splittingRule + " Replace the whole plan with stable IDs and current version. Include the original brief too. To merge briefs that were not launched, submit the plan once with one brief in their place and leave the others out. Carry over their content, open questions and mockup links. If the result has notCarriedOver, it lists open questions and mockups of removed briefs that no brief has now. Add them in another update unless the person settled or dropped them. A brief is launched when history lists an implementation for it that is not dropped. For a launched brief use its exact outcome ID from history and keep the original destination. Update dependencies and affected drafts whenever they change. Use brief.md headings for each document. Link Studio direction IDs under mockups. Preserve user links. Leave launched outcomes unchanged. " + branchRule + " Never starts work.",
+    description: "Read with no arguments. Every brief of the discussion is in the plan, also a single one. A null plan means no draft exists yet. Create the first draft yourself in brief/brief.md, or submit version and plan here to create it. inBriefFile names the brief whose text is in brief/brief.md now. Edit that text in the file, and keep its ID here. Without one, every brief was handed off, and new words in that file become a new brief. " + splittingRule + " Replace the whole plan with stable IDs and current version. To merge briefs that were not launched, submit the plan once with one brief in their place and leave the others out. Carry over their content, open questions and mockup links. If the result has notCarriedOver, it lists open questions and mockups of removed briefs that no brief has now. Add them in another update unless the person settled or dropped them. A brief is launched when history lists an implementation for it that is not dropped. For a launched brief use its exact outcome ID from history and keep the original destination. Update dependencies and affected drafts whenever they change. Use brief.md headings for each document. Link Studio direction IDs under mockups. Preserve user links. Leave launched outcomes unchanged. " + branchRule + " Never starts work.",
     inputSchema: { type: "object", properties: { version: { type: "integer" }, plan: { type: "object", properties: { branch: { type: "string" }, outcomes: { type: "array", items: { type: "object", properties: { type: { type: "string", enum: ["implementation", "experiment"] }, id: { type: "string" }, title: { type: "string" }, document: { type: "string" }, requires: { type: "array", items: { type: "string" } }, mockups: { type: "array", items: { type: "string" } } }, required: ["id","title","document","requires","mockups"], additionalProperties: false } } }, required: ["branch","outcomes"], additionalProperties: false } }, additionalProperties: false },
     onOffered() {},
     call(input) {

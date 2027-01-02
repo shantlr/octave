@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { _electron, type ElectronApplication, type Page } from "@playwright/test";
-import { documentText, emptyBrief, isBranchName, renderBrief, type AgentSelection, type OctaveBridge } from "@octave/contracts";
+import { briefLines, briefOf, documentText, emptyBrief, isBranchName, renderBrief, type AgentSelection, type OctaveBridge, type Outcome } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
@@ -13,15 +13,17 @@ import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts
 import { acquireBuild } from "../../../tools/test-build.ts";
 import type { BackendId } from "../src/events.ts";
 import { Ledger, reportedTokens, sharedLedger } from "../src/ledger.ts";
+import { createRepository, git } from "../../core/test/support/repository.ts";
 import { forget, settle } from "./agents.ts";
 
 /**
  * When real agents write the brief of a discussion, and what they do with the edits and comments of the person, in a hidden, disposable Octave.
  * `--answers` only has the agent record three open questions, and sends queued answers to two of them in one message.
  * `--coordination` has the agent keep simple changes in one brief, split off a substantial feature, merge everything into one again, and suggest a shared branch for briefs that need each other.
+ * `--handed-off` has the agent go on after its brief went to an implementation, whose agent never starts.
  * Short messages in four discussions and a focused thread for each agent. `--rehearse` plays the agents and uses nothing. `--only claude` or `--only codex` asks one.
  */
-const { values } = parseArgs({ options: { coordination: { type: "boolean" }, only: { type: "string" }, answers: { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { coordination: { type: "boolean" }, only: { type: "string" }, answers: { type: "boolean", default: false }, "handed-off": { type: "boolean", default: false }, rehearse: { type: "boolean", default: false } } });
 const tokenLimit = 250_000;
 const agents: Record<string, AgentSelection> = values.rehearse
   ? { sample: { backendId: "sample", modelId: null, thinkingId: null } }
@@ -111,8 +113,10 @@ async function startDiscussion({ backendId, modelId, thinkingId }: AgentSelectio
     const reply = state.entries.filter(({ runId, role }) => runId === run.id && role === "agent").map((entry) => entry.text).join("\n");
     console.log(`     | ${reply.trim().slice(0, 600).replaceAll("\n", "\n     | ")}`);
     const owner = state.discussions.find(d => d.id === discussionId)?.focus?.mainId ?? discussionId;
-    const brief = state.briefs[owner] ?? emptyBrief;
-    return { reply, brief, text: documentText(brief), hasUpdate: state.briefWork.updates.some(({ runId }) => runId === run.id) };
+    const saved = state.briefs[owner] ?? emptyBrief;
+    // The one in the file, or the only one of those that the agent saved through its tool.
+    const brief = briefOf(saved, saved.plan?.current ?? saved.plan?.outcomes[0]?.id);
+    return { reply, saved, brief, text: documentText(brief), hasUpdate: state.briefWork.updates.some(({ runId }) => runId === run.id) };
   };
   return { send, hasFile: () => existsSync(file), read: () => readFileSync(file, "utf8"), id: () => discussionId };
 }
@@ -126,7 +130,7 @@ async function runAnswers(who: string, selection: AgentSelection) {
   const goal = "People notice delayed trips in the list.";
   const lines = questions.map((question) => `- ${question}`).join("\n");
   const asked = await discussion.send("three open questions", `Start the brief, and write it into its file now. The goal: ${goal} Record exactly these three open questions, word for word, and settle none of them:\n${lines}`, `${goal}\n\n## Open questions\n${lines}\n`);
-  check("the agent records the three questions", asked.brief.openQuestions.split("\n").map((line) => line.replace(/^- /, "")).join() === questions.join());
+  check("the agent records the three questions", briefLines(asked.brief.openQuestions).join() === questions.join());
   const id = discussion.id();
   await button("3 open questions").click();
   const list = page.getByRole("dialog", { name: "Open questions" });
@@ -137,7 +141,7 @@ async function runAnswers(who: string, selection: AgentSelection) {
     await button("Queue in Main").click();
     await list.locator("summary", { hasText: question }).getByText("Queued in Main").waitFor();
   }
-  check("queuing starts nothing and settles nothing", (await workspace()).runs.filter((one) => one.discussionId === id).length === 1 && (await workspace()).briefs[id]!.openQuestions === asked.brief.openQuestions);
+  check("queuing starts nothing and settles nothing", (await workspace()).runs.filter((one) => one.discussionId === id).length === 1 && JSON.stringify((await workspace()).briefs[id]!.plan) === JSON.stringify(asked.saved.plan));
   await button("Review in Main").click();
   const answered = await discussion.send("two answers in one message", "", `People notice delayed trips in the list by a violet dot. Its tooltip uses UTC.\n\n## Open questions\n- ${questions[2]}\n`);
   show(answered.text);
@@ -149,7 +153,7 @@ async function runAnswers(who: string, selection: AgentSelection) {
 }
 
 /** What an agent does with the planning tool, for a rehearsal. */
-async function savePlan(id: string, branch: string, played: { type?: "experiment"; title: string; document: string; requires?: string[] }[]) {
+async function savePlan(id: string, branch: string, played: { type?: NonNullable<Outcome["type"]>; title: string; document: string; requires?: string[] }[]) {
   await page.evaluate(async ([id, branch, played]) => {
     const bridge = (globalThis as unknown as Global).octave;
     const outcomes = played.map((item, index) => ({ requires: [], ...item, id: "feature-" + index, mockups: [] }));
@@ -162,15 +166,15 @@ async function coordinate(who: string, selection: AgentSelection) {
   console.log(`--- ${who}: an explicit request`);
   const explicit = await startDiscussion(selection);
   const direct = await explicit.send("an explicit request", "Start the brief. No mockups or repository research. Add a Copy button to the details page of a trip. It copies the booking code, and its label says Copied for two seconds. Nothing else changes.", "Add a Copy button.\n\n## Acceptance checks\n- [ ] It copies the booking code\n");
-  const firstDraft = direct.brief.plan?.outcomes[0]?.document ?? direct.text;
+  const firstDraft = direct.saved.plan?.outcomes[0]?.document ?? "";
   show(firstDraft);
   check("the first reply saved the copy feature", direct.hasUpdate && /copy/i.test(firstDraft));
 
-  /** The briefs of the discussion now. Without a plan, brief.md is the only one. In a rehearsal, `played` is saved first. */
+  /** The briefs of the discussion now. In a rehearsal, `played` is saved first. */
   const briefsAfter = async (played: { title: string; document: string }[]) => {
     if (values.rehearse) await savePlan(explicit.id(), "main", played);
     const brief = (await workspace()).briefs[explicit.id()]!;
-    const briefs = brief.plan?.outcomes ?? [{ title: "brief.md", document: documentText(brief) }];
+    const briefs = brief.plan?.outcomes ?? [];
     for (const { title, document } of briefs) show(`${title}\n${document}`);
     return { briefs, branch: brief.plan?.branch ?? "main" };
   };
@@ -214,6 +218,43 @@ async function coordinate(who: string, selection: AgentSelection) {
   check("the agent suggests a name for their shared branch by itself", !!plan && plan.branch !== "main" && isBranchName(plan.branch));
   check("it names the branch in its reply", values.rehearse || (!!plan && planned.reply.includes(plan.branch)));
   check("only the person can confirm it", !!plan && plan.destination === undefined && (await workspace()).features.length === 0);
+}
+
+/** What was handed off is settled. New work gets a brief of its own, without the person asking for one. */
+async function goOn(who: string, selection: AgentSelection) {
+  console.log(`--- ${who}: new work after the Handoff`);
+  const folder = createRepository(join(root, `trips-${who}`), { "README.md": "# Trips\n" });
+  await app!.evaluate(({ dialog }, path) => { dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] }); }, folder);
+  const discussion = await startDiscussion(selection);
+  const first = await discussion.send("the first brief", "Start the brief. No mockups or repository research. Add a Copy button to the details page of a trip. It copies the booking code. Nothing else changes.", "Add a Copy button.\n\n## Acceptance checks\n- It copies the booking code\n");
+  check("the discussion has one brief", first.saved.plan?.outcomes.length === 1);
+  const handedOff = first.saved.plan!.outcomes[0]!;
+  const ready = { ...first.brief, openQuestions: "" };
+  const state = await workspace();
+  const markdown = renderBrief({ discussion: state.discussions.find(({ id }) => id === discussion.id())!, projects: state.projects, decisions: state.decisions, brief: ready });
+  const launched = await page.evaluate(async ([id, brief, text, base, agent, launchId, path]) => {
+    const { octave } = globalThis as unknown as Global;
+    const { homeProjectId } = (await octave.getWorkspace()).discussions.find((one) => one.id === id)!;
+    await octave.review.chooseRepository();
+    await octave.review.saveRepositories(homeProjectId, [path]);
+    const repositoryId = (await octave.getWorkspace()).repositories.find(({ projectId }) => projectId === homeProjectId)!.id;
+    await octave.saveBrief(id, brief);
+    const revisionId = `brief-${launchId}`;
+    const approved = await octave.briefs.approve(id, revisionId, brief, text);
+    // The setup lasts longer than this check, so no agent ever starts.
+    const result = await octave.implementations.launch({ launchId, source: { type: "brief", revisionId }, repositoryId, baseRef: "refs/heads/main", targetRef: "refs/heads/main", base, selection: agent, setupCommand: "sleep 600" });
+    return { approved: approved.status, result };
+  }, [discussion.id(), ready, markdown, git(folder, "rev-parse", "main").trim(), selection, `launch-${newId()}`, folder] as const);
+  check("the brief is approved and launched", launched.approved === "accepted" && launched.result.status === "accepted");
+  const before = (await workspace()).briefs[discussion.id()]!.plan!.outcomes[0]!;
+  const next = await discussion.send("new work", "We also need a second change. Write its brief, planning only: rename the Cancel button of the trip form to Discard.", "Rename the Cancel button of the trip form to Discard.\n\n## Acceptance checks\n- The button says Discard\n");
+  const outcomes = next.saved.plan?.outcomes ?? [];
+  for (const { id, title, document } of outcomes) show(`${id} ${title}\n${document}`);
+  check("the launched brief stays as it was", handedOff.id === before.id && JSON.stringify(outcomes.find(({ id }) => id === before.id)) === JSON.stringify(before));
+  const added = outcomes.filter(({ id }) => id !== before.id);
+  check("the new work is one brief of its own, without the old one in it", added.length === 1 && /discard/i.test(added[0]!.document) && !/booking code/i.test(added[0]!.document));
+  const implementation = (await workspace()).runs.find(({ discussionId }) => launched.result.status === "accepted" && discussionId === launched.result.discussionId);
+  if (implementation) await page.evaluate((id) => (globalThis as unknown as Global).octave.cancelRun(id), implementation.id);
 }
 
 async function run(who: string, selection: AgentSelection) {
@@ -294,7 +335,7 @@ try {
   ({ path: build } = await acquireBuild());
   for (const [who, selection] of chosen) {
     await open();
-    await (values.coordination ? coordinate : values.answers ? runAnswers : run)(who, selection);
+    await (values["handed-off"] ? goOn : values.coordination ? coordinate : values.answers ? runAnswers : run)(who, selection);
     await app!.close().catch(() => {});
   }
   // The runner of a reply ends a moment after the window.

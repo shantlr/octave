@@ -1,6 +1,6 @@
 import { briefSections, type Brief, type BriefDraft, type BriefSection, type SuggestionChoice } from "@octave/contracts";
 import { SuggestionSources, type ShowMessage } from "./evidence.tsx";
-import { addItems, newItems, openSections, replaceItems } from "./merge.ts";
+import { addItems, isSameText, newItems, openSections, replaceItems } from "./merge.ts";
 import { describeOmitted, sectionNames } from "./words.ts";
 
 /** What a section was before a choice, as long as this window is open. */
@@ -43,7 +43,7 @@ export function SuggestionsPanel({ brief, draft, before, onChoose, onUndo, onAdd
           const isEmpty = brief[section].trim() === "";
           const added = addItems(brief, section, items);
           const replaced = replaceItems(brief, section, items);
-          const canUndo = choice === "kept" || (choice !== undefined && before[section]?.after === brief[section]);
+          const canUndo = choice === "kept" || (choice !== undefined && before[section] !== undefined && isSameText(section, before[section].after, brief[section]));
           return (
             <section key={section} className="brief-suggestion" aria-label={`Suggestion for ${sectionNames[section]}`}>
               <h4>{sectionNames[section]}</h4>
@@ -73,7 +73,7 @@ export function SuggestionsPanel({ brief, draft, before, onChoose, onUndo, onAdd
                   <span>Nothing new</span>
                 ) : (
                   <>
-                    <span>{!added ? "Too long to add." : !isEmpty && brief[section] !== draft.base[section] ? "You changed this section after the draft started." : ""}</span>
+                    <span>{!added ? "Too long to add." : !isEmpty && !isSameText(section, brief[section], draft.base[section]) ? "You changed this section after the draft started." : ""}</span>
                     <button type="button" className="quiet" onClick={() => onChoose(section, "kept", brief)}>
                       {isEmpty ? "Leave empty" : "Keep mine"}
                     </button>

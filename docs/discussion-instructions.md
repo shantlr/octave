@@ -34,7 +34,9 @@ The agent offers up to three with a choice or a next step. Each toggles on its o
 
 ## Brief file
 
-The brief of a discussion is `brief/brief.md` in its workspace, next to `studio/`. The [Brief skill](../packages/agent-acp/src/brief-skill.ts) tells both providers when to write it. A vague idea gets questions first. A clear direction or an explicit request gets a brief in the same reply. "Start the brief" and "let's keep exploring" override that judgment. There is no separate generation step. Handoff still offers one while the goal is empty.
+The brief of a discussion is `brief/brief.md` in its workspace, next to `studio/`. The [Brief skill](../packages/agent-acp/src/brief-skill.ts) tells both providers when to write it. A vague idea gets questions first. A clear direction or an explicit request gets a brief in the same reply. "Start the brief" and "let's keep exploring" override that judgment. There is no separate generation step. The Brief pane still offers one while there is no brief.
+
+Every brief is part of a plan, also a single one, so the pane, the sidebar and the tool work with one list. The file holds the brief that is still being drafted. Once that one is launched, the file is empty, and what the agent writes there next becomes a brief of its own. How briefs are stored and counted is in [core](core.md#briefs-and-their-progress). `pnpm live:living-brief --handed-off` checks the step after a launch with both agents.
 
 Octave reads the file while the agent works and once more when the run ends. It keeps the text before and after each run, so the pane can show what changed. Edits by the person go into the file, and the agent reads it again before every change. With the next message, Octave also tells the agent which lines the person changed, because the file does not say whose words are whose. The transcript does not show that note. When both changed it, the first save is refused and the person sees both versions. A file that is a link, too long or unreadable changes nothing and leaves a diagnostic.
 
@@ -44,7 +46,7 @@ Several briefs that build one feature share a branch. The agent suggests its nam
 
 A comment on an open question waits in the queue above the message field, in the thread of that question or else in Main. The core moves it when that thread opens or closes. Queuing sends nothing and leaves the question open. The next message there carries every queued answer below its full question, and the agent settles the questions in the brief. `pnpm live:living-brief --answers` checks this with both agents.
 
-A comment on the brief keeps the words that it was made on. Only the person can approve, in Handoff, which opens from the Brief pane. An approved revision is a copy in SQLite, so later changes of the file never reach it.
+A comment on the brief keeps the words that it was made on. Only the person can approve, with the start in Handoff, which opens from the Brief pane. An approved revision is a copy in SQLite, so later changes of the file never reach it.
 
 Project knowledge can name approved briefs of other discussions. The skill keeps those out of this one. `pnpm live:living-brief` checks all of this with both agents.
 

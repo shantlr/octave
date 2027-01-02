@@ -11,7 +11,7 @@ import { Button } from "../ui/button.tsx";
 
 const times = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[], planned?: PlannedBranch) {
+export function useLaunchRepository(workspace: WorkspaceData, projectIds: string[], planned?: PlannedBranch, suggestedRef?: string) {
   const repositories = workspace.repositories.filter(({ id, projectId }) => projectIds.includes(projectId) && (!planned?.repositoryId || id === planned.repositoryId));
   // From when the dialog opened. A launch elsewhere must not change which repository is about to be used.
   const [earlier] = useState(workspace.implementations);
@@ -29,7 +29,8 @@ export function useLaunchRepository(workspace: WorkspaceData, projectIds: string
     setChoices((current) => new Map(current).set(repository.id, { ...current.get(repository.id), ...change }));
   };
   const chosen = repository && choices.get(repository.id);
-  const branches = launchBranches(base?.branches ?? [], planned?.ref ?? repository?.delivery?.targetRef ?? null, chosen);
+  const suggested = base?.branches.some(({ ref, canReceive }) => ref === suggestedRef && canReceive) ? suggestedRef : undefined;
+  const branches = launchBranches(base?.branches ?? [], planned?.ref ?? suggested ?? repository?.delivery?.targetRef ?? null, chosen);
   const { branch, target } = branches;
   const fixed = planned && base ? sharedStart(planned, base.branches) : undefined;
   const launch = refreshing || !repository ? undefined

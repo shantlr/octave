@@ -3,7 +3,7 @@ import { Fragment, useId, useImperativeHandle, useMemo, useRef, useState, type R
 import { flushSync } from "react-dom";
 import { Icon } from "../controls.tsx";
 import { useWorkspaceStore } from "../workspace.ts";
-import { parkInPlan, parkQuestion } from "../handoff/document.ts";
+import { parkInPlan } from "../handoff/document.ts";
 import { isSendShortcut } from "../shortcuts.ts";
 import { sendDraft } from "../submissions.ts";
 import { Popover } from "../ui/popover.tsx";
@@ -147,15 +147,8 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
     await send({ ...main, id }, question);
   }
 
-  async function park(question: string, briefId: string | undefined) {
-    if (!brief) return;
-    if (briefId !== undefined) {
-      if (!brief.plan || !await parkInPlan(main.id, { ...brief, plan: brief.plan }, briefId, question)) throw Error();
-      return;
-    }
-    const next = await parkQuestion(main.id, brief, question);
-    if (!next) throw Error();
-    useWorkspaceStore.getState().dispatch({ type: "brief", discussionId: main.id, brief: next });
+  async function park(question: string, briefId: string) {
+    if (!brief?.plan || !await parkInPlan(main.id, { ...brief, plan: brief.plan }, briefId, question)) throw Error();
   }
 
   async function finish() {
@@ -233,7 +226,7 @@ export function OpenQuestions({ ref, main, active, select, message, review, chil
           {isOpen && <>
             <Button disabled={pending} onClick={() => thread ? go(thread.id) : attempt(() => start(question))}>{thread ? "Resume thread" : "Start thread"}</Button>
             {!thread && <Button disabled={pending} onClick={() => attempt(() => send(main, question))}>Discuss in Main</Button>}
-            {!group.isLocked && <Button disabled={pending} onClick={() => attempt(() => park(question, group.briefId))}>Park for later</Button>}
+            {!group.isLocked && group.briefId !== undefined && <Button disabled={pending} onClick={() => attempt(() => park(question, group.briefId!))}>Park for later</Button>}
           </>}
         </div>
       </>}

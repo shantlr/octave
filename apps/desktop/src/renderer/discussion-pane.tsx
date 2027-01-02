@@ -1,6 +1,6 @@
 import { useWorkspaceFields } from "./workspace.ts";
 import { useState } from "react";
-import { experimentOf, resolveAgent, type Brief, type Discussion, type Project } from "@octave/contracts";
+import { experimentOf, resolveAgent, type Discussion, type Project } from "@octave/contracts";
 import { BriefPane } from "./brief/brief-pane.tsx";
 import type { BriefControl } from "./brief/use-brief.ts";
 import { FilePane } from "./files/file-pane.tsx";
@@ -29,7 +29,6 @@ interface Props {
   ideas: IdeasControl;
   studio: StudioControl;
   brief: BriefControl;
-  onBrief: (brief: Brief) => void;
   onHandoff: (briefId?: string) => void;
   knowledge: KnowledgeControl;
   /** Opens the knowledge of the project: a topic, or the rules. */
@@ -40,7 +39,7 @@ interface Props {
   onOpenSession: (discussionId: string) => unknown;
 }
 
-export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onBrief, onHandoff, knowledge, onKnowledge, replyKnowledge, onOpenIdea, onOpenSession }: Props) {
+export function DiscussionPane({ discussion, project, coreStopped, memoryVersion, panes, ideas, studio, brief, onHandoff, knowledge, onKnowledge, replyKnowledge, onOpenIdea, onOpenSession }: Props) {
   const defaults = useWorkspaceFields(({ catalog, defaultAgent, implementations }) => ({ catalog, defaultAgent, exploring: experimentOf(implementations.find(item => item.discussionId === discussion.id))?.started === false }));
   const { id } = discussion;
   const pane = panes.active(id);
@@ -94,7 +93,7 @@ export function DiscussionPane({ discussion, project, coreStopped, memoryVersion
       content = <TerminalPane discussion={discussion} panes={panes} commandIn={pane.commandIn} />;
       break;
     case "brief":
-      content = <BriefPane discussion={discussion} control={brief} studio={studio} panes={panes} coreStopped={coreStopped} onBrief={onBrief} onHandoff={onHandoff} onOpenSession={onOpenSession} />;
+      content = <BriefPane discussion={discussion} control={brief} panes={panes} coreStopped={coreStopped} onHandoff={onHandoff} onOpenSession={onOpenSession} />;
       break;
     case "knowledge":
       content = (

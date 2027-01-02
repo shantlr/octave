@@ -12,7 +12,7 @@ test("starting a chain keeps its pane order, sibling rails and independent work"
   expect(before.map(row => row.last)).toEqual([false, false, true, true, true, true]);
   expect(before.map(row => row.rails)).toEqual([[], [0], [0], [0], [0], []]);
 
-  const started = plan.map((brief, index): BriefProgress => index < 3 ? { ...brief, state: index ? "Implementing" : "Merged", sessionId: String(index) } : brief);
+  const started = plan.map((brief, index): BriefProgress => index < 3 ? { ...brief, state: index ? "Implementing" : "Done", sessionId: String(index) } : brief);
   const after = sidebarTree(["2", "extra", "1", "0"].map(id => discussion(id)), started, started.slice(3));
   expect(after.map(row => row.session?.id ?? row.brief?.id)).toEqual(["0", "1", "2", "both", "end", "other", "extra"]);
   expect(after.slice(0, 6).map(row => row.depth)).toEqual(before.map(row => row.depth));
@@ -27,7 +27,7 @@ test("a straight run inside a fork keeps the sibling rail in the parent column",
 });
 
 test("hidden sessions are not replaced with guessed parents, and missing plans retain navigation", () => {
-  const plan: BriefProgress[] = [draft("base"), { ...draft("closed", "base"), sessionId: "hidden", state: "Merged" }, draft("child", "base", "closed")];
+  const plan: BriefProgress[] = [draft("base"), { ...draft("closed", "base"), sessionId: "hidden", state: "Done" }, draft("child", "base", "closed")];
   expect(sidebarTree([], plan, []).map(row => row.depth)).toEqual([0, 0]);
   const fallback = sidebarTree([discussion("older"), discussion("newer")], [], [draft("remaining")]);
   expect(fallback.map(row => row.session?.id ?? row.brief?.id)).toEqual(["older", "newer", "remaining"]);

@@ -1,4 +1,4 @@
-import { briefDesigns, outcomeId, type AgentSelection, type BriefRevision, type Discussion } from "@octave/contracts";
+import { briefDesigns, isFree, mainRef, type AgentSelection, type BriefRevision, type Discussion } from "@octave/contracts";
 import { briefText } from "../implementation/brief-text.ts";
 import { plannedBranch } from "../implementation/launch-branches.ts";
 import { Markdown } from "../markdown.tsx";
@@ -20,8 +20,10 @@ interface Props {
 /** Starts a version from the history exactly as it was approved, whatever the brief says by now. */
 export function ApprovedHandoff({ discussion, workspace, revision, agent, disabled, onOpen, onClose }: Props) {
   const plan = workspace.briefs[discussion.id]?.plan;
-  const planned = plan && outcomeId(revision) ? plannedBranch(plan, workspace.features.find(({ id }) => id === discussion.id)) : undefined;
-  const launch = useLaunch({ workspace, projectIds: [discussion.homeProjectId, ...discussion.linkedProjectIds], planned, agent, disabled, isReady: true, onOpen });
+  const feature = workspace.features.find(({ id }) => id === discussion.id);
+  const isOpen = !!plan && isFree(plan, feature);
+  const planned = plan && !isOpen ? plannedBranch(plan, feature) : undefined;
+  const launch = useLaunch({ workspace, projectIds: [discussion.homeProjectId, ...discussion.linkedProjectIds], planned, suggestedRef: isOpen && plan.outcomes.length > 1 ? mainRef : undefined, agent, disabled, isReady: true, onOpen });
   const kind = revision.artifacts.some(({ kind, briefType }) => kind === "outcome" && briefType === "experiment") ? "experiment" : "implementation";
   const flows = revision.artifacts.filter((reference) => reference.kind === "studio-flow");
   const text = briefText(revision.markdown, [...briefDesigns(revision), ...flows]).replace(/^- \[ \] /gm, "- ");

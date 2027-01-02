@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { workspace, discussion } from "../sample-workspace.ts";
-import { emptyBrief, outlineOf, type Implementation, type PermissionRequest, type Run, type RunStatus } from "@octave/contracts";
+import { emptyBrief, outlineOf, type BriefOutline, type Implementation, type PermissionRequest, type Run, type RunStatus } from "@octave/contracts";
 import { expect, test } from "vitest";
 import { sessionStatus } from "../../src/renderer/session-status.ts";
-import { initialState, reduce } from "../../src/renderer/workspace-state.ts";
+import { initialState, reduce, type WorkspaceState } from "../../src/renderer/workspace-state.ts";
 
 let count = 0;
 const run = (discussionId: string, backendId: string, status: RunStatus = "streaming"): Run => ({
@@ -82,12 +82,15 @@ test("merged work beside a brief that nobody started is unfinished, and activity
   const fix = work("one", { ...merged, scope: { type: "goal", title: "", markdown: "" } });
   const idle = status([], [fix]);
   expect(idle.summaries.get("plan")).toBe("Unfinished");
-  expect(idle.briefCounts.get("plan")).toEqual({ merged: 0, total: 1 });
-  expect(idle.briefDrafts.get("plan")).toEqual([{ title: "plan", state: "Draft" }]);
+  expect(idle.briefCounts.get("plan")).toEqual({ done: 0, total: 1 });
+  expect(idle.briefDrafts.get("plan")).toMatchObject([{ title: "plan", state: "Draft" }]);
   expect(status([run("plan", "codex")], [fix]).summaries.get("plan")).toBe("Working");
   const active = status([], [work("one", { scope: fix.scope })]);
   expect(active.summaries.get("plan")).toBe("Open");
-  expect(active.briefCounts.size).toBe(0);
+  // The count stays, whatever its sessions do.
+  expect(active.briefCounts.get("plan")).toEqual({ done: 0, total: 1 });
+  expect(active.briefCounts.has("one")).toBe(false);
+  expect(status([], []).briefCounts).toEqual(active.briefCounts);
   expect(active.briefDrafts.get("plan")).toEqual(idle.briefDrafts.get("plan"));
   const dropped = status([], [work("one", { scope: fix.scope, isDropped: true })]);
   expect(dropped.summaries.get("plan")).toBe("Dropped");
@@ -102,10 +105,25 @@ test("the plan of a discussion that nobody opened has the same tree in the sideb
     const revision = { id: "ready", discussionId: "plan", number: 1, title: "Base", markdown: "", evidence: [], decisions: [], artifacts: [{ id: "base", kind: "outcome" as const, label: "", revision: null }], approvedAt: "" };
     const briefs = { plan: { ...emptyBrief, plan } };
     const whole = reduce(initialState, { type: "loaded", workspace: { ...snapshot, implementations, briefs, briefWork: { updates: [], drafts: [], revisions: [revision] } } });
-    const outlined = reduce(initialState, { type: "loaded", workspace: { ...snapshot, implementations, details: [], outlines: { plan: outlineOf(briefs.plan, [revision]) } } });
+    const outlined = reduce(initialState, { type: "loaded", workspace: { ...snapshot, implementations, details: [], outlines: { plan: outlineOf(briefs.plan, { title: "plan", revisions: [revision], launched: new Set() })! } } });
     const { briefTrees, briefDrafts } = sessionStatus(outlined);
     expect(briefTrees.get("plan")?.map(({ id, type, sessionId }) => [id, type, sessionId])).toEqual([["base", undefined, implementations[0]?.discussionId], ["next", "experiment", undefined]]);
     const expected = sessionStatus(whole);
+    expect(sessionStatus(outlined).briefCounts).toEqual(expected.briefCounts);
     expect([briefTrees, briefDrafts]).toEqual([expected.briefTrees, expected.briefDrafts]);
   }
+});
+
+test("the last known count stays when the briefs of a discussion cannot be read", () => {
+  const outlined = (outlines: Record<string, BriefOutline | null>) => ({ type: "loaded" as const, workspace: { ...workspace, discussions: [discussion("plan")], details: [], outlines } });
+  const count = (state: WorkspaceState) => sessionStatus(state).briefCounts.get("plan");
+  const known = { outcomes: [{ id: "a", title: "A", requires: [], revisionIds: [] }] };
+  const unknown = reduce(initialState, outlined({ plan: null }));
+  expect(count(unknown)).toBeNull();
+  const loaded = reduce(unknown, outlined({ plan: known }));
+  expect(count(loaded)).toEqual({ done: 0, total: 1 });
+  expect(count(reduce(loaded, outlined({ plan: null })))).toEqual({ done: 0, total: 1 });
+  const event = { type: "brief.outlined" as const, discussionId: "plan", outline: null, sequence: loaded.sequence + 1 };
+  expect(count(reduce(loaded, { type: "event", event }))).toEqual({ done: 0, total: 1 });
+  expect(count(reduce(loaded, outlined({})))).toBeUndefined();
 });

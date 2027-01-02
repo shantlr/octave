@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { OwnedProcesses } from "../src/implementations/owned-processes.ts";
-import { emptyBrief, renderBrief } from "@octave/contracts";
+import { briefOf, emptyBrief, renderBrief } from "@octave/contracts";
 import { ScriptedAgent } from "../src/agent.ts";
 import { Core } from "../src/core.ts";
 import { sampleSelection } from "../src/sample-catalog.ts";
@@ -73,7 +73,7 @@ test.each(["absent", "unreachable"])("local discussion, Handoff and merge with r
     await send(discussionId, "draft");
     await send(discussionId, "stop-discussion");
     await send(discussionId, "follow-discussion");
-    const brief = workspace().briefs[discussionId] ?? emptyBrief;
+    const brief = briefOf(workspace().briefs[discussionId] ?? emptyBrief, "brief-1");
     expect(brief.goal).toBe("Improve the example");
     expect(JSON.stringify(workspace().designs)).toContain("Local example");
     const markdown = renderBrief({ discussion: workspace().discussions.find(d => d.id === discussionId)!, projects: workspace().projects, decisions: [], brief });

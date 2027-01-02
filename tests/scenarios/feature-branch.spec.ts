@@ -132,7 +132,7 @@ test("a feature goes from a suggested name to main while its last brief stays a 
     await expect(inPane(octave, "Review handoff")).toHaveCount(0);
     await expect(shortcut(octave)).toHaveAttribute("aria-pressed", "true");
     await expect(pane(octave).locator(".plan-row[aria-pressed=true]")).toHaveCount(0);
-    await expect(pane(octave).getByRole("heading", { name: "Briefs · 3" })).toBeVisible();
+    await expect(pane(octave).getByRole("heading", { name: "Briefs 0 of 3 briefs done" })).toBeVisible();
     await shot(octave, "L1-new");
     await nameField(octave).fill("feature/composer");
     await expect(pane(octave)).toContainText("Already exists. Use existing or choose another name.");
@@ -332,7 +332,7 @@ test("conflicts with main get a session of their own, and its merge never squash
     await expect(notice.getByRole("button", { name: "Open session" })).toBeVisible();
     await expect(ask).toHaveCount(0);
     await expect(octave.row("Octave", title)).toBeVisible();
-    await expect(pane(octave).getByRole("heading", { name: "Briefs · 2" })).toBeVisible();
+    await expect(pane(octave).getByRole("heading", { name: /of 2 briefs done$/ })).toBeVisible();
     await expect(progress(octave)).toContainText("1 of 2 merged");
     await windowShot(octave, "I1-open-session");
   });

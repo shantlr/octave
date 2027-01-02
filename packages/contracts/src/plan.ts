@@ -33,7 +33,28 @@ export interface Plan {
   destination?: { kind: "new" | "existing"; repositoryId: string };
   outcomes: Outcome[];
   /** Maintained by core and never taken from an incoming plan. */
-  history?: Record<string, { version: number; before?: string; originalRevision?: string }>;
+  history?: Record<string, OutcomeRecord>;
+  /** The brief in `brief/brief.md`. Also maintained by core. Without one, new words in that file become a brief of their own. */
+  current?: string;
+}
+
+/** What the core knows about one brief of a plan, across all of its edits. */
+export interface OutcomeRecord {
+  /** Changes with every edit, so an approval names the text that it is about. */
+  version: number;
+  before?: string;
+  /** An approval from when the discussion had no plan. */
+  originalRevision?: string;
+  /** The version that `originalRevision` approved, if the brief still was what the person had approved. */
+  originalVersion?: number;
+  /** Older approvals without a plan that were never launched. */
+  earlier?: string[];
+  /** The version in which it took the place of other briefs. An approval from before is about less than that. */
+  mergedVersion?: number;
+  /** Nobody named it, so it has the title of its discussion and keeps it until the Handoff. */
+  followsTitle?: true;
+  /** Nobody named it, and an earlier brief has the title of the discussion. It goes by its goal. */
+  followsGoal?: true;
 }
 
 /** The one rule for when work gets a brief of its own. Every place that instructs an agent about it uses these words. */
@@ -57,6 +78,9 @@ export function findTakenBranch(name: string, existing: readonly string[]) {
   });
 }
 
+/** A brief from before there were plans could have five sections as long as a message. */
+const maxDocumentLength = 600_000;
+
 /** Validate the whole replacement before publishing any edge. */
 export function parsePlan(value: unknown): Plan {
   const { branch, outcomes, destination } = value as Plan;
@@ -68,7 +92,7 @@ export function parsePlan(value: unknown): Plan {
     if (typeof id !== "string" || !/^[\w-]{1,80}$/.test(id)) throw Error("Every brief needs an ID of up to 80 letters, digits, dashes or underscores");
     if (ids.has(id)) throw Error(`Two briefs have the ID "${id}"`);
     if (typeof title !== "string" || !title.trim() || title.length > 180) throw Error(`Brief "${id}" needs a title of up to 180 characters`);
-    if (typeof document !== "string" || document.length > 60000) throw Error(`Brief "${id}" needs a document of up to 60000 characters`);
+    if (typeof document !== "string" || document.length > maxDocumentLength) throw Error(`Brief "${id}" needs a document of up to ${maxDocumentLength} characters`);
     if (!list(requires) || !list(mockups)) throw Error(`Brief "${id}" needs lists of different IDs for requires and mockups`);
     ids.add(id);
     if (type !== undefined && type !== "implementation" && type !== "experiment") throw Error("Invalid brief type");
@@ -94,13 +118,36 @@ export function outcomeId(revision: BriefRevision) {
   return revision.artifacts.find(ref => ref.kind === "outcome")?.id;
 }
 
-/** Also the brief that there was before the plan. */
-export const isOfOutcome = (plan: Plan, id: string, revision: BriefRevision) => outcomeId(revision) === id || plan.history?.[id]?.originalRevision === revision.id;
+/** Also an approval from before there was a plan. */
+export function isOfOutcome({ history }: Pick<Plan, "history">, id: string, revision: BriefRevision) {
+  const record = history?.[id];
+  return outcomeId(revision) === id || record?.originalRevision === revision.id || record?.earlier?.includes(revision.id) === true;
+}
+
+/** The version that an approval is about. Undefined for one from before there was a plan. */
+export function approvedVersion({ artifacts }: BriefRevision) {
+  const version = /^version-(\d+)$/.exec(artifacts.find(({ kind }) => kind === "outcome")?.revision ?? "")?.[1];
+  return version === undefined ? undefined : Number(version);
+}
+
+/** Whether this approval is about the brief as it is now. An approved text never changes, so an edited brief needs another one. */
+export function isCurrentApproval({ history }: Pick<Plan, "history">, id: string, agentVersion: number, revision: BriefRevision) {
+  const record = history?.[id];
+  const reference = revision.artifacts.find(({ kind }) => kind === "outcome");
+  if (reference) return reference.id === id && reference.revision === `version-${record?.version ?? agentVersion}`;
+  return record?.originalRevision === revision.id && record.originalVersion === record.version;
+}
+
+/** Done for good: a merged implementation, or an experiment whose findings reached the discussion. A failed merge or submission is neither. */
+export const isDone = ({ scope, completion }: Pick<Implementation, "scope" | "completion">) => (scope.experiment ? scope.experiment.shares.length > 0 : completion?.status === "merged");
+
+/** One brief can go to several repositories. Finished work counts, whatever else is still under way. */
+export const workOf = (runs: readonly Implementation[]) => runs.findLast(isDone) ?? runs.at(-1);
 
 export function planRows(plan: Plan, discussionId: string, revisions: BriefRevision[], implementations: Implementation[]) {
   const runs = plan.outcomes.map(node => {
     const own = revisions.filter(r => r.discussionId === discussionId && isOfOutcome(plan, node.id, r));
-    const run = implementations.findLast(i => !i.isDropped && i.scope.type === "brief" && own.some(r => i.scope.type === "brief" && i.scope.revisionId === r.id));
+    const run = workOf(implementations.filter(i => !i.isDropped && i.scope.type === "brief" && own.some(r => i.scope.type === "brief" && i.scope.revisionId === r.id)));
     return { node, run };
   });
   return runs.map(({ node, run }) => {

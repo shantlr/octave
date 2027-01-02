@@ -152,6 +152,8 @@ export interface BriefRevision {
 export interface BriefUpdate {
   id: string;
   discussionId: string;
+  /** The brief of the plan that it changed. Missing for changes of a whole plan from before each brief had its own. */
+  briefId?: string;
   /** The run that wrote it. `null` for the person, and for a file that changed outside of a run. */
   runId: string | null;
   author: "agent" | "user";
@@ -172,19 +174,14 @@ export interface BriefWork {
 export type BriefChange = { type: "brief.draft-changed"; draft: BriefDraft } | { type: "brief.approved"; revision: BriefRevision }
   /** `brief` is `null` when a window wrote it, because that window can be further ahead by now. */
   | { type: "brief.changed"; update: BriefUpdate; brief: Brief | null }
-  /** Follows every change of a brief, for windows that do not have the brief itself. */
-  | { type: "brief.outlined"; discussionId: string; outline: BriefOutline };
+  /** A change of the plan around the texts, such as a link, a title or its form. */
+  | { type: "brief.replaced"; discussionId: string; brief: Brief }
+  /** Follows every change of a brief, for windows that do not have the brief itself. `null`: it cannot be read now, so nobody can tell how far it is. */
+  | { type: "brief.outlined"; discussionId: string; outline: BriefOutline | null };
 
 /** As much of the briefs of a discussion as it takes to tell how far they are. */
 export interface BriefOutline {
-  /** Of a plan. Missing for a single brief. */
-  outcomes?: { id: string; type?: BriefType; title: string; requires: string[]; /** Its approved revisions. */ revisionIds: string[] }[];
-  /** Approved ones, oldest first. */
-  revisions: { id: string; title: string }[];
-  /** Something is written in the single brief. */
-  hasText: boolean;
-  /** The last approval has the goal as it is now. */
-  hasApprovedGoal: boolean;
+  outcomes: { id: string; type?: BriefType; title: string; requires: string[]; /** Its approved revisions. */ revisionIds: string[] }[];
 }
 
 /** Why no draft can start. */
@@ -197,7 +194,10 @@ export type DraftProblem =
   | { reason: "too-long"; characters: number; limit: number };
 
 export type BriefCommand =
+  /** With a plan, all of it. Without one, `brief` is a single brief as `briefOf` gives it, and every other one stays as it is. */
   | { type: "brief.save"; discussionId: string; brief: Brief }
+  /** Gives a brief from before there were plans its place in one, after that failed. */
+  | { type: "brief.convert"; discussionId: string }
   /** Shows what an agent would read. Sends nothing. */
   | { type: "brief.inspect"; discussionId: string; selection: AgentSelection | null; excludedDecisionIds: string[]; includedNoteIds: string[] }
   /** Saves the brief as it is on screen, and starts one request. */
@@ -233,8 +233,10 @@ type BundleProblem = { status: "rejected"; reason: "unknown-brief" | "missing-de
 type Result<Reason extends string> = { status: "accepted" } | { status: "rejected"; reason: Reason };
 
 export interface BriefResults {
-  /** `out-of-date`: the agent changed the brief since. `unknown-design`: a design of another discussion, one that was never approved, or none at all. */
-  "brief.save": Result<"unknown-discussion" | "unknown-design" | "out-of-date">;
+  /** `out-of-date`: the agent changed the brief since, or it was handed off. */
+  "brief.save": Result<"unknown-discussion" | "out-of-date">;
+  /** `failed`: the brief is as it was before. */
+  "brief.convert": Result<"unknown-discussion" | "failed">;
   "brief.inspect": { status: "loaded"; input: DraftInput; problem: DraftProblem | null } | { status: "rejected"; reason: "unknown-discussion" };
   "brief.draft": { status: "accepted"; duplicate: boolean } | { status: "rejected"; problem: DraftProblem | { reason: "unknown-discussion" | "unknown-design" | "out-of-date" | "draft-active" | "id-conflict" } };
   "brief.cancel-draft": Result<"unknown-draft" | "already-finished">;
@@ -251,6 +253,7 @@ export interface BriefResults {
 export interface BriefBridge {
   inspect(discussionId: string, selection: AgentSelection | null, choice: Pick<Brief, "excludedDecisionIds" | "includedNoteIds">): Promise<BriefResults["brief.inspect"]>;
   draft(discussionId: string, draftId: string, selection: AgentSelection, brief: Brief): Promise<BriefResults["brief.draft"]>;
+  convert(discussionId: string): Promise<BriefResults["brief.convert"]>;
   cancelDraft(draftId: string): Promise<BriefResults["brief.cancel-draft"]>;
   choose(draftId: string, section: BriefSection, choice: SuggestionChoice | null, brief: Brief): Promise<BriefResults["brief.choose"]>;
   approve(discussionId: string, revisionId: string, brief: Brief, markdown: string): Promise<BriefResults["brief.approve"]>;
@@ -343,6 +346,9 @@ export function parseBriefCommand(input: Record<string, unknown>, read: CommandR
     case "brief.save":
       read.fields("discussionId", "brief");
       return { type: "brief.save", discussionId: id("discussionId"), brief: parseBrief(input["brief"], read) };
+    case "brief.convert":
+      read.fields("discussionId");
+      return { type: "brief.convert", discussionId: id("discussionId") };
     case "brief.inspect":
       read.fields("discussionId", "selection", "excludedDecisionIds", "includedNoteIds");
       return {
