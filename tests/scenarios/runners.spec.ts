@@ -645,17 +645,17 @@ test("Handoff offers an independent implementation runner", async ({ lab }) => {
   await button("Decisions & brief history").click();
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Improve search results");
-  await button("Approve & implement").click();
-  const launch = page.getByRole("dialog", { name: "Implement now" });
+  await button("Review handoff").click();
+  const launch = page.locator(".handoff-modal");
   const picker = launch.getByRole("combobox", { name: "Runner" });
   await expect(picker).toContainText("Paris VPS");
-  await expect(launch.getByText("Start from", { exact: true })).toBeVisible();
+  await expect(field(launch, "Start from")).toHaveText("main");
   await expect(launch.getByRole("button", { name: /Setup command/ })).toBeVisible();
-  await expect(launch.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expect(launch.getByRole("button", { name: "Approve & start" })).toBeEnabled();
   await launch.screenshot({ path: "test-reports/screenshots/runners-handoff.png", scale: "css", animations: "disabled" });
   await picker.click();
   await expect(machines(page)).toHaveText(["This Mac", "Paris VPS Default"]);
-  await shoot(page, "runners-implement-now-list");
+  await shoot(page, "runners-handoff-list");
   await page.getByRole("option", { name: "This Mac" }).click();
   await expect(picker).toContainText("This Mac");
   await page.keyboard.press("Escape");
@@ -856,7 +856,7 @@ test("Handoff asks for another runner while the default one is disabled, before 
   await expect(start).toBeEnabled();
 });
 
-test("the runner chosen in Handoff stays when Implement now asks for the rest", async ({ lab }) => {
+test("the runner chosen in Handoff stays when a repository is chosen after it", async ({ lab }) => {
   const instance = await lab.open("handoff-missing");
   const { page } = instance;
   await page.evaluate(async () => {
@@ -865,13 +865,16 @@ test("the runner chosen in Handoff stays when Implement now asks for the rest", 
   });
   const handoff = await openReadyHandoff(instance);
   await choose(page, "Runner", "data-box");
-  await handoff.getByRole("button", { name: "Approve & configure" }).click();
-  const launch = page.getByRole("dialog", { name: "Implement now" });
-  await expect(field(launch, "Runner")).toHaveText("data-box");
-  await field(launch, "Runner").click();
+  await instance.app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, createRepository(join(lab.root, "sample"), { "README.md": "# Sample\n" }));
+  await handoff.getByRole("button", { name: "Choose repository…" }).click();
+  await expect(handoff.getByRole("button", { name: "Approve & start" })).toBeEnabled();
+  await expect(field(handoff, "Runner").locator("span")).toHaveText("data-box");
+  await field(handoff, "Runner").click();
   await expect(machines(page)).toHaveText(["This Mac Default", "data-box"]);
   await page.getByRole("option", { name: "This Mac" }).click();
-  await expect(field(launch, "Runner")).toHaveText("This Mac");
+  await expect(field(handoff, "Runner").locator("span")).toHaveText("This Mac");
 });
 
 test("New Discussion names This Mac and shortens a long model name", async ({ lab }) => {
@@ -1309,7 +1312,7 @@ test("a launch on a runner offers the install command of the repository, and onl
   expect(await instance.app.evaluate(() => (globalThis as unknown as { launches: { setupCommand: string | null }[] }).launches[0]!.setupCommand)).toBe("pnpm install");
 });
 
-test("Implement now offers the install command until the person writes one", async ({ lab }) => {
+test("Handoff offers the install command until the person writes one", async ({ lab }) => {
   const { instance, page } = await openProject(lab, "setup-offer-dialog", ["build-vps"]);
   writeFileSync(join(lab.root, "sample", "package.json"), JSON.stringify({ packageManager: "pnpm@11.25.0" }));
   await instance.row("Octave", "Agent diagnostics").click();
@@ -1318,8 +1321,8 @@ test("Implement now offers the install command until the person writes one", asy
   await button("Decisions & brief history").click();
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill("Improve search results");
-  await button("Approve & implement").click();
-  const launch = page.getByRole("dialog", { name: "Implement now" });
+  await button("Review handoff").click();
+  const launch = page.locator(".handoff-modal");
   await choose(page, "Runner", "build-vps");
   const offer = launch.getByRole("checkbox", { name: "Run pnpm install before the agent starts" });
   await offer.check();

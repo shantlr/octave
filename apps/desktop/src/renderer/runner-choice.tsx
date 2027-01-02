@@ -49,16 +49,15 @@ const notes: Record<Mode, string> = {
 
 interface LaunchRunnerOptions {
   compact?: boolean;
-  /** Chosen in an earlier step of the same launch. It holds for every project until another one is chosen here. */
-  initial?: string | undefined;
+  /** A choice also holds after the repository of another project is chosen. */
+  isForEveryProject?: boolean;
 }
 
 /** Where one launch runs. The defaults in Settings stay as they are. */
-export function useLaunchRunner(workspace: WorkspaceData, projectId: string, mode: Mode, disabled: boolean, { compact = false, initial }: LaunchRunnerOptions = {}) {
+export function useLaunchRunner(workspace: WorkspaceData, projectId: string, mode: Mode, disabled: boolean, { compact = false, isForEveryProject = false }: LaunchRunnerOptions = {}) {
   const [choices, set] = useState<Record<string, string>>({});
-  const key = mode + "/" + projectId;
-  /** Undefined while the default applies. */
-  const chosen = choices[key] ?? initial;
+  const key = isForEveryProject ? mode : mode + "/" + projectId;
+  const chosen = choices[key];
   const inherited = effectiveRunner(workspace.runnerPreferences, projectId, mode);
   const runner = chosen ?? inherited;
   const machines = options(workspace);
@@ -74,5 +73,5 @@ export function useLaunchRunner(workspace: WorkspaceData, projectId: string, mod
     }))}
     {...(compact ? { compact: { icon: <Icon name="runner" />, text: machine?.label ?? "Unavailable", namesChoice: true, shortcut: "E", switches: true, showHeading: true } } : {})}
     onChange={value => set(previous => ({ ...previous, [key]: value }))} />;
-  return { picker, problem, note, runner, chosen };
+  return { picker, problem, note, runner };
 }

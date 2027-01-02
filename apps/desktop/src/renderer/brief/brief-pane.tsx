@@ -28,7 +28,8 @@ interface BriefPaneProps {
   panes: DiscussionPanes;
   coreStopped: boolean;
   onBrief: (brief: Brief) => void;
-  onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
+  /** With an ID, that brief of the plan. */
+  onHandoff: (briefId?: string) => void;
   onOpenSession: (discussionId: string) => void;
 }
 
@@ -93,7 +94,7 @@ export function BriefPane({ discussion, control, studio, panes, coreStopped, onB
     : `Draft${lastRevision ? `, changed since Ready ${lastRevision.number}` : ""}`;
 
   if (brief.plan) return <RightPane className="brief-pane" label="Brief" resizeLabel="Resize brief" initialWidth={panes.briefWidth ?? Math.round(window.innerWidth * 0.53)} limits={widths} onWidth={async next => panes.setBriefWidth(next)} onClose={() => control.close(id)}>
-    <BriefPlan commenting={commenting} comments={own} page={page} discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onImplement={onHandoff} onOpenSession={onOpenSession}/>
+    <BriefPlan commenting={commenting} comments={own} page={page} discussion={discussion} plan={brief.plan} control={control} disabled={coreStopped} onClose={() => control.close(id)} onHandoff={onHandoff} onOpenSession={onOpenSession}/>
   </RightPane>;
 
   return (

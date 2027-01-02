@@ -31,3 +31,22 @@ export function useSetupOffer(repositoryId: string | undefined, isOffered: boole
     ),
   };
 }
+
+/** What someone wrote stays with its repository. `saved` applies until then. */
+export function useSetupCommand(repositoryId: string | undefined, saved: string | null | undefined) {
+  const [edits, setEdits] = useState(() => new Map<string, string>());
+  const [opened, setOpened] = useState<string>();
+  const draft = repositoryId === undefined ? undefined : edits.get(repositoryId);
+  const value = draft ?? saved ?? "";
+  const autoFocus = repositoryId !== undefined && opened === repositoryId;
+  return {
+    value,
+    autoFocus,
+    changed: edits.size > 0,
+    visible: autoFocus || draft !== undefined || value !== "",
+    open: () => setOpened(repositoryId),
+    edit(command: string) {
+      if (repositoryId !== undefined) setEdits((current) => new Map(current).set(repositoryId, command));
+    },
+  };
+}

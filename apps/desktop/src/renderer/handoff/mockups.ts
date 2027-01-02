@@ -1,25 +1,50 @@
 import type { Brief, DecisionRecord, DesignRevision } from "@octave/contracts";
 import type { Designs } from "../studio/studio-state.ts";
 
-/** The designs that the work is about by its own words. What was ruled out or put off names designs that nobody wants now. */
-export function mentionedDesigns(designs: Designs, brief: Pick<Brief, "goal" | "openQuestions" | "acceptanceChecks">, decisions: Pick<DecisionRecord, "text">[]) {
-  const words = new Set([brief.goal, brief.openQuestions, brief.acceptanceChecks, ...decisions.map(({ text }) => text)].join("\n").match(/(?<![\p{L}\p{N}_-])[A-Z]+\d+(?![\p{L}\p{N}_-])/gu));
-  return designs.directions.flatMap(({ revisions }) => revisions).filter((revision) => words.has(designs.label(revision)));
+/** One mockup, and whether it goes along with the brief. */
+export interface OfferedMockup {
+  revision: DesignRevision;
+  isIncluded: boolean;
 }
 
-/** What Handoff reminds of: the designs that the brief names, or else the one of each screen. */
-export function designsToOffer(designs: Designs, brief: Parameters<typeof mentionedDesigns>[1], decisions: Parameters<typeof mentionedDesigns>[2]): { isMentioned: boolean; revisions: DesignRevision[] } {
-  const mentioned = mentionedDesigns(designs, brief, decisions);
-  if (mentioned.length > 0) return { isMentioned: true, revisions: mentioned };
-  return { isMentioned: false, revisions: [...new Set(designs.flows.flatMap(({ steps }) => steps.map(({ current }) => current)))] };
+/** The labels, such as A1, that the work uses in its own words. What was ruled out or put off names mockups that nobody wants now. */
+function namedIn(brief: Pick<Brief, "goal" | "openQuestions" | "acceptanceChecks">, decisions: Pick<DecisionRecord, "text">[]) {
+  return new Set([brief.goal, brief.openQuestions, brief.acceptanceChecks, ...decisions.map(({ text }) => text)].join("\n").match(/(?<![\p{L}\p{N}_-])[A-Z]+\d+(?![\p{L}\p{N}_-])/gu));
+}
+
+const screensOf = (designs: Designs) => {
+  const inOrder = new Set(designs.flows.flatMap(({ steps }) => steps.map(({ id }) => id)));
+  return [...inOrder].map((id) => designs.screens.find((screen) => screen.id === id)!);
+};
+
+/**
+ * For a single brief: each screen of the discussion, with its approved mockup. Without one, those that the brief names stay behind,
+ * or else the version that goes on. What was set aside is not missed.
+ */
+export function mockupsOfDiscussion(designs: Designs, brief: Parameters<typeof namedIn>[0], decisions: Parameters<typeof namedIn>[1]): OfferedMockup[] {
+  const named = namedIn(brief, decisions);
+  return screensOf(designs).flatMap(({ approved, options, current }): OfferedMockup[] => {
+    if (approved) return [{ revision: approved, isIncluded: true }];
+    const mentioned = options.filter((revision) => named.has(designs.label(revision)));
+    const latest = current.isSetAside ? options.findLast(({ isSetAside }) => !isSetAside) : current;
+    return (mentioned.length > 0 ? mentioned : latest ? [latest] : []).map((revision) => ({ revision, isIncluded: false }));
+  });
+}
+
+/** For a brief of a plan: only the mockups that are linked to it. */
+export function mockupsOfOutcome(designs: Designs, directionIds: readonly string[]): OfferedMockup[] {
+  return screensOf(designs).flatMap(({ approved, options }): OfferedMockup[] => {
+    const linked = options.filter(({ directionId }) => directionIds.includes(directionId));
+    if (approved && linked.includes(approved)) return [{ revision: approved, isIncluded: true }];
+    return [...Map.groupBy(linked, ({ directionId }) => directionId).values()].map((versions) => ({ revision: versions.findLast(({ isSetAside }) => !isSetAside) ?? versions.at(-1)!, isIncluded: false }));
+  });
 }
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 
-export function noticeTitle({ included, missing, isMentioned }: { included: string[]; missing: string[]; isMentioned: boolean }) {
-  if (included.length > 0) return `${list.format(included)} will be included${missing.length > 0 ? `, but ${list.format(missing)} won’t be sent` : ""}`;
-  if (isMentioned) return `${list.format(missing)} ${missing.length === 1 ? "is" : "are"} mentioned in the brief but won’t be sent`;
-  return missing.length === 1 ? `${missing[0]} isn’t approved and won’t be sent` : `None of the ${missing.length} mockups in Studio will be sent`;
+/** Empty while there is nothing to say: everything was approved before. */
+export function mockupHeading({ included, missing, isApprovedHere }: { included: string[]; missing: string[]; isApprovedHere: boolean }) {
+  if (missing.length === 0) return isApprovedHere ? `${list.format(included)} will be included` : "";
+  if (included.length > 0) return `${list.format(included)} will be included, but ${list.format(missing)} won’t be sent`;
+  return `${list.format(missing)} ${missing.length === 1 ? "isn’t" : "aren’t"} approved and won’t be sent`;
 }
-
-export const summaryOf = (count: number) => (count === 0 ? "Brief only" : `Brief + ${count} ${count === 1 ? "mockup" : "mockups"}`);

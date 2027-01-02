@@ -32,6 +32,8 @@ interface CompactTrigger {
   shortcut?: string;
   /** The shortcut chooses the next option and leaves the list as it is. It opens the list only when there is no other option. */
   switches?: boolean;
+  /** Asks for attention, because nothing can start with this choice. */
+  isMissing?: boolean;
 }
 
 interface SelectProps {
@@ -198,7 +200,7 @@ export function Select({ hint: description, label, options: entries, compact, sh
         ref={button}
         type="button"
         role="combobox"
-        className={compact ? "select compact" : "select"}
+        className={compact ? `select compact${compact.isMissing ? " missing" : ""}` : "select"}
         {...naming}
         {...(compact && { "aria-label": fullName, title: `${fullName}${hint ? ` (${hint}${next ? " switches" : ""})` : ""}` })}
         data-shortcut={shortcut}

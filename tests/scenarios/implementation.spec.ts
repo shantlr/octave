@@ -17,8 +17,7 @@ import { drawn } from "../support/studio.ts";
 import { StandInAgents, withoutNote } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
 import { checkCopy, copyReply } from "../support/copy-block.ts";
-import { expectPrimary, expectWaiting } from "../support/button-colors.ts";
-import { holdLaunches } from "../support/held-launches.ts";
+import { expectPrimary } from "../support/button-colors.ts";
 
 /** Real repositories, real checkouts and the real adapters, above agents that the test plays. No model, network or credential. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -472,28 +471,28 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
   const { page } = octave;
   const title = "Agent diagnostics";
 
-  await test.step("the approved brief starts it, and only what is missing is asked", async () => {
+  await test.step("the brief starts it, and only what is missing is asked", async () => {
     await button(octave, "Discussion menu").click();
     await button(octave, "Decisions & brief history").click();
     await octave.page.getByRole("button", { name: "Edit brief" }).click();
     await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
     await page.getByRole("textbox", { name: "Acceptance checks" }).fill("The price is in euros");
-    await button(octave, "Approve & implement").click();
-    expect((await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("Prices have a currency.");
+    await button(octave, "Review handoff").click();
+    const launch = page.locator(".handoff-modal");
+    await expect(launch).toContainText("Prices have a currency.");
+    expect((await workspace(octave)).briefWork.revisions).toEqual([]);
     expect((await workspace(octave)).implementations).toEqual([]);
-    await expect(dialog(octave, "Implement now")).toContainText("Ready 1");
-    await expect(button(octave, "Start")).toBeDisabled();
+    await expect(button(octave, "Approve & start")).toBeDisabled();
     await pick(octave, root);
     await button(octave, "Choose repository…").click();
-    await expect(field(page, "Start from")).toContainText(`main · ${before.head.slice(0, 7)}`);
-    await expect(dialog(octave, "Implement now")).toContainText("3 files in shop have changes that are not committed. They stay there");
-    await expect(field(page, "Model")).toContainText("Haiku");
-    const launch = dialog(octave, "Implement now");
+    await expect(field(page, "Start from")).toHaveText("main");
+    await expect(launch).toContainText("3 files in shop have changes that are not committed. They stay there");
+    await expect(field(page, "Implementation model")).toContainText("Haiku");
     await octave.screenshot("B2-ready");
-    await field(page, "Model").press("ArrowDown");
+    await field(page, "Implementation model").press("ArrowDown");
     await octave.screenshot("B2-model");
     await page.keyboard.press("Escape");
-    await expect(field(page, "Model")).toBeFocused();
+    await expect(field(page, "Implementation model")).toBeFocused();
     await page.evaluate(async () => {
       const bridge = (globalThis as unknown as Window).octave;
       await bridge.pinModel({ backendId: "claude-code", modelId: "haiku" }, true);
@@ -501,17 +500,17 @@ test("an approved brief becomes commits in a checkout of its own, and a review l
     });
     await page.keyboard.press("ControlOrMeta+Shift+m");
     await expect(launch.locator(".pinned-strip")).toBeVisible();
-    await expect(field(page, "Model")).toContainText("Luna");
+    await expect(field(page, "Implementation model")).toContainText("Luna");
     await page.keyboard.press("ControlOrMeta+Shift+m");
-    await expect(field(page, "Model")).toContainText("Haiku");
-    const labels = launch.locator(".select > span, .launch-base p[title]");
+    await expect(field(page, "Implementation model")).toContainText("Haiku");
+    const labels = launch.locator(".select > span");
     const originals = await labels.evaluateAll(nodes => nodes.map(node => node.firstChild!.textContent!));
     await labels.evaluateAll(nodes => nodes.forEach(node => node.firstChild!.textContent = "long-branch-or-subject".repeat(12)));
     for (const width of [468, 360]) {
       await launch.evaluate((el, width) => { el.style.width = width + "px"; el.style.maxHeight = "330px"; }, width);
       expect(await launch.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await button(octave, "Start").scrollIntoViewIfNeeded();
-      await expect(button(octave, "Start")).toBeInViewport();
+      await button(octave, "Approve & start").scrollIntoViewIfNeeded();
+      await expect(button(octave, "Approve & start")).toBeInViewport();
       expect(await launch.locator(".select").evaluateAll(nodes => nodes.every(node => {
         const dialog = node.closest("dialog")!.getBoundingClientRect();
         const box = node.getBoundingClientRect();
@@ -1162,7 +1161,7 @@ async function expectFooterAligned(launch: Locator) {
   return { cancel, main };
 }
 
-test("the main button of a launch stays readable while it waits, after a failure and beside a long message", async ({ lab, agents }) => {
+test("the main button of a quick fix stays readable and in place beside a long message", async ({ lab, agents }) => {
   const root = createApp(lab);
   const long = "release-of-the-orchard-with-a-name-that-needs-several-lines";
   git(root, "branch", long);
@@ -1170,43 +1169,6 @@ test("the main button of a launch stays readable while it waits, after a failure
   const { page } = octave;
   const capture = (name: string) => page.screenshot({ path: `test-reports/screenshots/launch-${name}.png`, animations: "disabled", scale: "css" });
   const startIn = (launch: Locator) => launch.locator("footer .primary");
-
-  await test.step("an approved brief: each key and click starts once", async () => {
-    await button(octave, "Discussion menu").click();
-    await button(octave, "Decisions & brief history").click();
-    await button(octave, "Edit brief").click();
-    await page.getByRole("textbox", { name: "Goal" }).fill("Prices have a currency.");
-    await button(octave, "Approve & implement").click();
-    const launch = dialog(octave, "Implement now");
-    await expect(field(page, "Start from")).toContainText("main · ");
-    await expectPrimary(startIn(launch), (state) => capture(`brief-${state}`));
-    const idle = await expectFooterAligned(launch);
-
-    const launches = await holdLaunches(octave);
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expectWaiting(startIn(launch));
-    await expect(startIn(launch)).toHaveText(/Starting$/);
-    await capture("brief-waiting");
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await startIn(launch).click({ force: true });
-    expect(await launches.asked()).toBe(1);
-    await launches.fail();
-    await expect(launch.locator("footer > [role=alert]")).toHaveText("Nothing was started. Try again.");
-    await expect(launch.locator("footer > [role=alert]")).toHaveCSS("color", await warning(page));
-    expect(await expectFooterAligned(launch)).toEqual(idle);
-    await expectPrimary(startIn(launch));
-    await page.mouse.move(0, 0);
-    await capture("brief-failed");
-
-    await startIn(launch).click();
-    await expectWaiting(startIn(launch));
-    expect(await launches.asked()).toBe(2);
-    await launches.fail();
-    await expect(startIn(launch)).toBeEnabled();
-    await page.keyboard.press("Escape");
-    await expect(launch).toHaveCount(0);
-    await page.keyboard.press("Escape");
-  });
 
   await test.step("a quick fix: a long message keeps the buttons where they are", async () => {
     await openQuickFix(octave, "Check the label");
@@ -2092,12 +2054,13 @@ test("compact handoff starts a separate checkout with the selected defaults", as
   await page.getByRole("textbox", { name: "Brief" }).fill("Show the currency next to each price. Keep the amount and its currency together.\n\n## Acceptance checks\n- Show a currency for each price.\n- Keep the original precision.\n- Use the selected currency.\n- Preserve the sort order.\n\n## Ruled out\n- Converting amounts.");
   await page.keyboard.press("Meta+Enter");
   await expect(button(octave, "Approve & start")).toBeEnabled();
-  await expect(page.getByText("shop / main")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Destination" })).toContainText("shop");
+  await expect(field(page, "Merge into")).toHaveText("main");
   await expect(page.getByText("Approved mockup")).toHaveCount(0);
   await chooseModel(page, "Implementation model", longName);
   await octave.screenshot("compact-configured");
   const footer = dialog(octave, "Handoff").locator("footer");
-  await expect(footer.locator("kbd:visible")).toHaveCount(2);
+  await expect(footer.locator("kbd:visible")).toHaveCount(1);
   const centers = await footer.getByRole("region", { name: "Implementation settings" }).locator("button:visible").evaluateAll((buttons) => buttons.map((button) => {
     const rect = button.getBoundingClientRect();
     return rect.y + rect.height / 2;
@@ -2130,7 +2093,7 @@ for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(button(octave, "Approve & start")).toBeEnabled();
 
-    const handoff = page.locator("dialog.compact-brief");
+    const handoff = page.locator("dialog.handoff-modal");
     const scrolled = await handoff.locator("article").evaluate((article) => {
       article.scrollTop = 200;
       return article.scrollTop;
@@ -2139,11 +2102,11 @@ for (const [size, checks] of [["short", 2], ["long", 60]] as const) {
     // Offsets leave out the scale of the fade.
     const layout = () => handoff.evaluate((element) => ({
       size: [element.offsetWidth, element.offsetHeight],
-      parts: [...element.querySelectorAll(":scope > :is(header, article, footer)")].map((part: any) => [part.localName, part.offsetLeft, part.offsetTop, part.offsetWidth, part.offsetHeight]),
+      parts: [...element.querySelectorAll(":scope > :is(header, article, section, footer)")].map((part: any) => [part.localName, part.offsetLeft, part.offsetTop, part.offsetWidth, part.offsetHeight]),
       scrolled: element.querySelector("article")!.scrollTop,
     }));
     const before = await layout();
-    expect(before.parts.map(([name]) => name)).toEqual(["header", "article", "footer"]);
+    expect(before.parts.map(([name]) => name)).toEqual(["header", "article", "section", "footer"]);
     await octave.screenshot(`handoff-${size}-open`);
 
     // The parts of the brief once fell on each other as soon as it began to fade out (6135571a). This holds the fade from
@@ -2361,7 +2324,6 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
   const { page } = octave;
   const handoff = dialog(octave, "Handoff");
   const notice = handoff.getByRole("region", { name: "Mockup inclusion" });
-  const summary = handoff.getByRole("status", { name: "Goes to Implementation" });
   const approvals = async () => (await workspace(octave)).designs.approvals.filter(({ ended }) => !ended).length;
   const reopen = async () => {
     await page.reload();
@@ -2374,19 +2336,16 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
     await reopen();
     await expect(button(octave, "Approve & start")).toBeEnabled();
     await expect(notice).toHaveCount(0);
-    await expect(summary).toHaveCount(0);
   });
 
-  await test.step("a mockup that the brief names is reported as left out", async () => {
+  await test.step("mockups without an approval are reported as left out", async () => {
     await page.evaluate(async (discussionId) => {
       const { designs } = (globalThis as unknown as Window).octave;
       for (const title of ["Price table", "Price cards"]) await designs.add({ revisionId: title.replace(" ", "-"), discussionId, title, html: `<style>body{padding:40px;font:24px system-ui}</style><h1>${title}</h1>`, source: { kind: "paste" }, place: { type: "separate" } });
     }, fixtureIds.diagnostics);
     await reopen();
-    await expect(notice).toContainText("A1 is mentioned in the brief but won’t be sent");
+    await expect(notice).toContainText("A1 and B1 aren’t approved and won’t be sent");
     await expect(notice).toContainText("Price table");
-    await expect(notice).not.toContainText("B1");
-    await expect(summary).toHaveText("Brief only");
     await expect(button(octave, "Start with brief only")).toBeEnabled();
     await octave.screenshot("handoff-reminder");
   });
@@ -2399,22 +2358,19 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
     // The keys of the handoff wait until the preview is closed.
     await page.keyboard.press("ControlOrMeta+Enter");
     await handoff.getByRole("dialog", { name: "A1 preview" }).getByRole("button", { name: "Close" }).click();
-    await expect(summary).toHaveText("Brief only");
     expect(await approvals()).toBe(0);
     expect((await workspace(octave)).implementations).toHaveLength(0);
   });
 
-  await test.step("an approval changes the summary at once, and undoing it brings the reminder back", async () => {
+  await test.step("an approval counts at once, and undoing it brings the reminder back", async () => {
     await notice.getByRole("button", { name: "Approve A1" }).click();
-    await expect(notice).toContainText("A1 will be included");
-    await expect(summary).toHaveText("Brief + 1 mockup");
+    await expect(notice).toContainText("A1 will be included, but B1 won’t be sent");
     await expect(button(octave, "Approve & start")).toBeEnabled();
     await expect(handoff.getByText("Approved mockup")).toHaveCount(0);
     expect(await approvals()).toBe(1);
     await octave.screenshot("handoff-included");
     await notice.getByRole("button", { name: "Undo approval" }).click();
-    await expect(notice).toContainText("A1 is mentioned in the brief but won’t be sent");
-    await expect(summary).toHaveText("Brief only");
+    await expect(notice).toContainText("A1 and B1 aren’t approved and won’t be sent");
     expect(await approvals()).toBe(0);
   });
 
@@ -2427,7 +2383,6 @@ test("the handoff says that a named mockup stays behind, and starts with the bri
     });
     await notice.getByRole("button", { name: "Approve A1" }).click();
     await expect(notice.getByRole("alert")).toHaveText("The approval was not saved. Try again.");
-    await expect(summary).toHaveText("Brief only");
     await expect(button(octave, "Start with brief only")).toBeEnabled();
   });
 

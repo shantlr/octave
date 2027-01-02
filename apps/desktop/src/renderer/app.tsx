@@ -7,7 +7,7 @@ import { useShortcuts } from "./ui/keys.ts";
 import { OpenSession } from "./markdown.tsx";
 import { PreviewedSession } from "./session-link.tsx";
 import { DiscussionPane } from "./discussion-pane.tsx";
-import { resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
+import { type BriefRevision, resolveAgent, sidebarWidths, unlessOff, type AgentDefault, type InstanceSummary } from "@octave/contracts";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { explainRejection } from "./agent-choice.tsx";
 import { sendDraft } from "./submissions.ts";
@@ -16,6 +16,8 @@ import { Conversation } from "./conversation/conversation.tsx";
 import { Dialog, DialogPresence } from "./controls.tsx";
 import { DecisionDialog, type DecisionDraft } from "./decision.tsx";
 import { Handoff } from "./handoff.tsx";
+import { ApprovedHandoff } from "./handoff/approved.tsx";
+import { PlannedHandoff } from "./handoff/planned.tsx";
 import "./ideas/ideas.css";
 import type { IdeasPlace } from "./ideas/ideas-state.ts";
 import { IdeasView } from "./ideas/ideas-view.tsx";
@@ -51,7 +53,9 @@ type Panel =
   | { type: "links" }
   | { type: "ideas"; place: IdeasPlace }
   | { type: "idea"; projectId: string; discussionId: string | null }
-  | { type: "handoff" | "records" }
+  /** With `briefId`, one brief of a plan. With `revision`, a version that was approved before. */
+  | { type: "handoff"; briefId?: string | undefined; revision?: BriefRevision | undefined }
+  | { type: "records" }
   | { type: "launch"; intent: LaunchIntent }
   /** Opened from the handoff, and returns to it. */
   | { type: "decision"; decision: DecisionDraft };
@@ -260,7 +264,13 @@ export function App() {
 
   const quickFix = (projectIds: string[], discussionId: string | null) => {
     setProblem("");
-    setPanel({ type: "launch", intent: { type: "goal", discussionId, projectIds } });
+    setPanel({ type: "launch", intent: { discussionId, projectIds } });
+  };
+  /** A plan has several briefs, so the person picks one in its pane. */
+  const handOff = (discussionId: string) => {
+    if (!useWorkspaceStore.getState().workspace?.briefs[discussionId]?.plan) return setPanel({ type: "handoff" });
+    close();
+    brief.open(discussionId);
   };
   /** Also from a project whose list is closed. */
   const openDiscussion = (discussionId: string) => {
@@ -376,7 +386,7 @@ export function App() {
                 onScope: () => panes.toggle(discussion.id, "scope"),
                 onEditor: () => setPanel({ type: "settings", page: { section: "projects" } }),
                 onRecords: () => setPanel({ type: "records" }),
-                onHandoff: () => useWorkspaceStore.getState().workspace?.briefs[discussion.id]?.plan ? brief.open(discussion.id) : setPanel({ type: "handoff" }),
+                onHandoff: () => handOff(discussion.id),
               }}
             />
           )}
@@ -391,9 +401,7 @@ export function App() {
               studio={studio}
               brief={brief}
               onBrief={(next) => dispatch({ type: "brief", discussionId: discussion.id, brief: next })}
-              onHandoff={(revision) => setPanel(revision
-                ? { type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } }
-                : { type: "handoff" })}
+              onHandoff={(briefId) => setPanel({ type: "handoff", briefId })}
               knowledge={knowledge}
               onKnowledge={(topic) => openProject(project.id, "Knowledge", topic)}
               replyKnowledge={replyKnowledge}
@@ -477,7 +485,16 @@ export function App() {
               onClose={close}
             />
           )}
-          {detail && discussion && project && (panel.type === "handoff" || panel.type === "records") && (
+          {detail && discussion && project && panel.type === "handoff" && (panel.briefId || panel.revision) && <LaterHandoff
+            panel={panel}
+            discussion={discussion}
+            workspace={detail}
+            agent={unlessOff(detail.catalog, resolveAgent(detail, project, discussion))}
+            disabled={coreStopped}
+            onOpen={openDiscussion}
+            onClose={close}
+          />}
+          {detail && discussion && project && (panel.type === "records" || (panel.type === "handoff" && !panel.briefId && !panel.revision)) && (
             <Handoff
               records={panel.type === "records"}
               disabled={coreStopped}
@@ -493,9 +510,10 @@ export function App() {
                 close();
                 void ideas.goTo({ discussionId: discussion.id, entryId, quote: "", start: null });
               }}
-              onImplement={(revision) => {
+              onHandoff={(revision) => {
                 setProblem("");
-                setPanel({ type: "launch", intent: { type: "brief", revision, projectIds: [project.id, ...discussion.linkedProjectIds] } });
+                if (revision) setPanel({ type: "handoff", revision });
+                else handOff(discussion.id);
               }}
               onOpen={openDiscussion}
               onClose={close}
@@ -528,11 +546,19 @@ export function App() {
   );
 }
 
+type LaterProps = Omit<ComponentProps<typeof PlannedHandoff>, "plan" | "briefId"> & { panel: Extract<Panel, { type: "handoff" }> };
+
+/** What is handed off after the single brief of a discussion: a brief of its plan, or an approved version. */
+function LaterHandoff({ panel: { briefId, revision }, ...props }: LaterProps) {
+  const plan = props.workspace.briefs[props.discussion.id]?.plan;
+  if (revision) return <ApprovedHandoff {...props} revision={revision} />;
+  return plan && briefId ? <PlannedHandoff key={briefId} {...props} plan={plan} briefId={briefId} /> : null;
+}
+
 /** The agent of the discussion where the work comes from, or that of its project. New work never starts with one that is off. */
 function launchAgent(workspace: WorkspaceData, intent: LaunchIntent) {
   const { catalog, projects, discussions } = workspace;
-  const originId = intent.type === "brief" ? intent.revision.discussionId : intent.discussionId;
-  return unlessOff(catalog, resolveAgent(workspace, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === originId) ?? { agent: null }));
+  return unlessOff(catalog, resolveAgent(workspace, projects.find(({ id }) => id === intent.projectIds[0])!, discussions.find(({ id }) => id === intent.discussionId) ?? { agent: null }));
 }
 
 /** An empty discussion that is already there, so repeated clicks do not fill the sidebar. */

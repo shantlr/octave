@@ -2,12 +2,13 @@ import { inPaneOrder, lanes } from "./lanes.ts";
 import type { useCommenting } from "../comments.tsx";
 import { LoadContent, useWorkspaceStore } from "../workspace.ts";
 import { entriesOf } from "../conversation/selectors.ts";
-import { experimentProblem, isLive, resolveAgent, type BriefType, type PassageComment, designReference, emptyBrief, planProgress, planRows, readDocument, renderBrief, type BriefRevision, type Discussion, type Outcome, type Plan } from "@octave/contracts";
+import { experimentProblem, isLive, resolveAgent, type BriefType, type PassageComment, planProgress, planRows, type Discussion, type Outcome, type Plan } from "@octave/contracts";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { Checkbox, Icon } from "../controls.tsx";
 import { DesignChoice } from "../handoff/design-choice.tsx";
+import { explainOutcome, plannedBrief } from "../handoff/planned-brief.ts";
 import { Markdown } from "../markdown.tsx";
 import { Select } from "../select.tsx";
 import { ResizeHandle } from "../resize-handle.tsx";
@@ -43,11 +44,11 @@ interface Props {
   control: BriefControl;
   disabled: boolean;
   onClose: () => void;
-  onImplement: (revision: BriefRevision) => void;
+  onHandoff: (briefId: string) => void;
   onOpenSession: (discussionId: string) => void;
 }
 
-export function BriefPlan({ commenting, comments, page, discussion, plan, control, disabled, onClose, onImplement, onOpenSession }: Props) {
+export function BriefPlan({ commenting, comments, page, discussion, plan, control, disabled, onClose, onHandoff, onOpenSession }: Props) {
   const { id } = discussion;
   const { designs, briefs, briefWork, implementations, features, projects, decisions } = useWorkspaceFields(({ designs, briefs, briefWork, implementations, features, projects, decisions }) => ({ designs, briefs, briefWork, implementations, features, projects, decisions }));
   const feature = features.find((item) => item.id === id);
@@ -105,20 +106,10 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
   // The sidebar can show another brief while one is being saved.
   const [problem, setProblem] = useState<{ key: string; text: string }>();
   const [saving, setSaving] = useState(false);
-  const [pending, setPending] = useState<string>();
-  const busy = disabled || saving || !!pending;
+  const busy = disabled || saving;
   const studio = designsOf(designs, id);
-  const pages = studio.approved.filter(page => node.mockups.includes(page.directionId));
-  const brief = readDocument({ ...emptyBrief, agentVersion: saved.agentVersion, excludedDecisionIds: decisions.filter(d => d.discussionId === id).map(d => d.id),
-    artifacts: [{ id: node.id, label: node.title, kind: "outcome", revision: null }, ...pages.map(page => designReference(page, studio.label(page)))] }, node.document);
-  const ready = !missing && brief?.goal.trim() && !brief.openQuestions.trim() && !blocked && !run && !isUnsettled && !isPlanning && feature?.merge?.status !== "merging";
-  const accepted = briefWork.revisions.find(r => r.id === pending);
-  useEffect(() => {
-    if (accepted) {
-      setPending(undefined);
-      onImplement(accepted);
-    }
-  }, [accepted, onImplement]);
+  const { pages, brief } = plannedBrief({ discussion, projects, decisions, saved, node, designs: studio });
+  const ready = !explainOutcome(row, rows, plan, feature, brief) && !brief!.openQuestions.trim() && !isPlanning;
 
   async function save(next: Outcome) {
     setSaving(true);
@@ -141,18 +132,6 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
     }).catch(() => undefined);
     setSaving(false);
     if (result?.status !== "saved") setProblem({ key, text: "Could not submit findings. Check both sessions are open and idle, then retry." });
-  }
-
-  async function approve() {
-    if (!brief || !ready || busy) return;
-    const revision = "brief-" + crypto.randomUUID();
-    setPending(revision);
-    const markdown = renderBrief({ discussion, projects, decisions, brief });
-    const result = await window.octave.briefs.approve(id, revision, brief, markdown).catch(() => undefined);
-    if (result?.status !== "accepted") {
-      setPending(undefined);
-      setProblem({ key, text: "Approval failed. Review the current draft and mockups." });
-    }
   }
 
   const layout = lanes(rows.map(row => row.node));
@@ -239,7 +218,7 @@ export function BriefPlan({ commenting, comments, page, discussion, plan, contro
       {(!feature || type === "experiment") && <span className="push"/>}
       {isPlanning ? <SubmitButton anywhere disabled={disabled || !destination.canSave} isWorking={destination.saving} workingText="Saving" onClick={() => destination.save()}>Save destination</SubmitButton> : <>
         {report && !shared && <SubmitButton className="primary review-handoff" anywhere disabled={busy} isWorking={saving} onClick={submitFindings}>Submit findings</SubmitButton>}
-        {!run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || disabled || saving} aria-disabled={!ready || busy} isWorking={!!pending} onClick={approve}>Review handoff</SubmitButton>}
+        {!run && !isUnsettled && <SubmitButton className="primary review-handoff" anywhere disabled={!ready || busy} onClick={() => onHandoff(node.id)}>Review handoff</SubmitButton>}
       </>}
     </footer>}
   </div>;

@@ -3,10 +3,10 @@ import type { WorkspaceData } from "./workspace-state.ts";
 import { Button } from "./ui/button.tsx";
 import { SubmitButton } from "./ui/submit-button.tsx";
 import { briefFileName, briefSections, maxMessageLength, type AgentSelection, type Brief, type BriefRevision, type BriefSection, type DecisionRecord, type Discussion, type SuggestionChoice } from "@octave/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Checkbox, Dialog, Icon } from "./controls.tsx";
 import type { DecisionDraft } from "./decision.tsx";
-import { CompactHandoff } from "./handoff/compact.tsx";
+import { SingleHandoff } from "./handoff/single.tsx";
 import { currentHandoff } from "./handoff/current.ts";
 import { DesignChoice } from "./handoff/design-choice.tsx";
 import { DraftBar } from "./handoff/draft-bar.tsx";
@@ -43,25 +43,25 @@ interface HandoffProps {
   onBrief: (brief: Brief) => void;
   onDecide: (decision: DecisionDraft) => void;
   onShow: (entryId: string) => void;
-  onImplement: (revision: BriefRevision) => void;
+  /** Opens the modal that starts the work. With a revision, it starts that version, and otherwise the brief as it is now. */
+  onHandoff: (revision?: BriefRevision) => void;
   onOpen: (discussionId: string) => void;
   onClose: () => void;
 }
 
-export function Handoff({ records, disabled, discussion, workspace, agent, onBrief, onDecide, onShow, onImplement, onOpen, onClose }: HandoffProps) {
+export function Handoff({ records, disabled, discussion, workspace, agent, onBrief, onDecide, onShow, onHandoff, onOpen, onClose }: HandoffProps) {
   const [status, setStatus] = useState("");
   const [tab, setTab] = useState<Tab>("preview");
   const [isExporting, setIsExporting] = useState(false);
   const [revisionId, setRevisionId] = useState<string>();
   const [editing, setEditing] = useState(false);
-  const [pending, setPending] = useState<string>();
   const { designs, approved, brief, latest, suggested, revisions, markdown, lastRevision, isApproved } = currentHandoff(workspace, discussion);
   const decisions = workspace.decisions.filter(({ discussionId, status }) => discussionId === discussion.id && status === "active");
   const drafting = useDraft({ discussionId: discussion.id, workspace, brief, agent, draft: latest, onGenerated: addAll });
   const busy = drafting.isStarting || isRunning(latest);
   const readyState =
     !brief.goal.trim() ? "Draft with the agent or edit the brief to add a goal."
-    : !lastRevision ? "Approval opens implementation setup."
+    : !lastRevision ? "It is approved when you start it in Handoff."
     : isApproved ? `Same as Ready ${lastRevision.number}.`
     : `Changed since Ready ${lastRevision.number}, which stays as it was.`;
   const openCount = suggested ? openSections(brief, suggested).length : 0;
@@ -97,29 +97,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
       next = added;
     }
   }
-  const submitting = useRef<((revision: BriefRevision) => void) | null>(null);
-  const canApprove = !brief.openQuestions.trim() && !!brief.goal.trim() && !busy && !pending;
-  const approve = async (after = onImplement) => {
-    if (!canApprove || submitting.current) return;
-    if (isApproved && lastRevision) return after(lastRevision);
-    submitting.current = after;
-    const id = `brief-${crypto.randomUUID()}`;
-    setPending(id);
-    const result = await window.octave.briefs.approve(discussion.id, id, brief, markdown).catch(() => undefined);
-    if (result?.status === "accepted") return;
-    submitting.current = null;
-    setPending(undefined);
-    setStatus(result?.reason === "out-of-date" ? "Something changed just now. Look at the preview again." : "The brief was not approved. Try again.");
-  };
-  const accepted = revisions.find(({ id }) => id === pending);
-  useEffect(() => {
-    if (accepted && submitting.current) {
-      const after = submitting.current;
-      submitting.current = null;
-      setPending(undefined);
-      after(accepted);
-    }
-  }, [accepted]);
+  const canHandOff = !brief.openQuestions.trim() && !!brief.goal.trim() && !busy;
 
   const copy = (text: string) =>
     void window.octave.copyText(text).then(
@@ -152,12 +130,10 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
   ];
 
 
-  if (!records) return <CompactHandoff
-    discussion={discussion} workspace={workspace} brief={brief} agent={agent} disabled={disabled}
-    drafting={drafting} latest={latest} busy={busy} pending={!!pending} status={status}
-    designs={designs}
-    ready={isApproved ? lastRevision : undefined} onApprove={approve} onBrief={onBrief}
-    onOpen={onOpen} onClose={onClose}
+  if (!records) return <SingleHandoff
+    discussion={discussion} workspace={workspace} brief={brief} markdown={markdown} agent={agent} disabled={disabled}
+    drafting={drafting} latest={latest} busy={busy} status={status} designs={designs}
+    ready={isApproved ? lastRevision : undefined} onBrief={onBrief} onOpen={onOpen} onClose={onClose}
   />;
 
   return (
@@ -226,7 +202,7 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
           ))}
         </div>
         {shown === "suggestions" && <SuggestionsPanel brief={brief} draft={suggested!} before={undoable.get(suggested!.id) ?? {}} onChoose={(section, choice, next) => void choose(section, choice, next)} onUndo={undo} onAddAll={addAll} onShow={onShow} />}
-        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={saveFolder} onImplement={onImplement} onOpen={onOpen} />}
+        {shown === "ready" && <ReadyPanel revisions={revisions} revision={revision!} workspace={workspace} status={status} onChoose={setRevisionId} onCopy={copy} onSave={save} designs={designs} isExporting={isExporting} onSaveFolder={saveFolder} onHandoff={onHandoff} onOpen={onOpen} />}
         {shown === "preview" && (
           <>
             <div className="brief-document">
@@ -247,8 +223,8 @@ export function Handoff({ records, disabled, discussion, workspace, agent, onBri
               <button className="outline" onClick={() => copy(markdown)}>
                 Copy Markdown
               </button>
-              <SubmitButton disabled={!canApprove} isWorking={!!pending} onClick={() => approve()}>
-                {isApproved ? "Implement now" : "Approve & implement"}
+              <SubmitButton disabled={!canHandOff || disabled} onClick={() => onHandoff()}>
+                Review handoff
               </SubmitButton>
             </footer>
           </>

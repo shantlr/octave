@@ -188,16 +188,16 @@ test("the composer, a handoff and an implementation show the logo as well", asyn
     await expect(page.locator("dialog")).toHaveCount(0);
   });
 
-  await test.step("the full-width field of an implementation", async () => {
+  await test.step("the brief of the history", async () => {
     await page.getByRole("button", { name: "Discussion menu", exact: true }).click();
     await page.getByRole("button", { name: "Decisions & brief history", exact: true }).click();
     await page.getByRole("button", { name: "Edit brief" }).click();
     await page.getByRole("textbox", { name: "Goal" }).fill("The label is easy to read.");
     await page.getByRole("textbox", { name: "Acceptance checks" }).fill("The label has enough contrast");
-    await page.getByRole("button", { name: "Approve & implement", exact: true }).click();
-    const launch = page.getByRole("dialog", { name: "Implement now" });
-    const model = field(launch, "Model");
-    await chooseModel(launch, "Model", defaultName);
+    await page.getByRole("dialog", { name: "Handoff" }).getByRole("button", { name: "Review handoff" }).click();
+    const launch = page.locator(".handoff-modal");
+    const model = field(launch, "Implementation model");
+    await chooseModel(launch, "Implementation model", defaultName);
     await expect(model).toContainText("ClaudeDefault");
     await settle(octave);
     await expectLogo(model, "claude");

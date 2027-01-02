@@ -173,9 +173,9 @@ test("experiment brief with existing delivery waits for receipt", async ({ lab, 
   await shot(octave, "revision");
   await button(octave, "Changes").click();
   await button(octave, "Review handoff").click();
-  const dialog = page.getByRole("dialog", { name: "Start experiment" });
+  const dialog = page.getByRole("dialog", { name: "Handoff" });
   await expect(dialog).toContainText("Stability in gusts");
-  await expect(button(octave, "Start experiment")).toBeEnabled();
+  await expect(button(octave, "Approve & start")).toBeEnabled();
   await shot(octave, "handoff");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -263,7 +263,7 @@ test("a finished experiment stands out from running, unshared and merged briefs"
     await row(item).click();
     await button(octave, "Review handoff").click();
     const dialog = page.getByRole("dialog");
-    const start = dialog.getByRole("button", { name: /^Start/ });
+    const start = dialog.getByRole("button", { name: /^(Approve & start|Start)/ });
     await expect(start).toBeEnabled();
     await start.click();
     await expect(dialog).toHaveCount(0);
@@ -394,7 +394,7 @@ test("the sidebar tells experiments from other briefs and implementations", asyn
     await page.getByLabel("Dependency lanes", { exact: true }).getByRole("button", { name: title }).click();
     await button(octave, "Review handoff").click();
     const dialog = page.getByRole("dialog");
-    const start = dialog.getByRole("button", { name: /^Start/ });
+    const start = dialog.getByRole("button", { name: /^(Approve & start|Start)/ });
     await expect(start).toBeEnabled();
     return { dialog, start };
   };

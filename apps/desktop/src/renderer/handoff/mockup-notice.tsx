@@ -1,11 +1,12 @@
-import type { DesignRevision } from "@octave/contracts";
-import { useId, useRef, useState } from "react";
+import type { ArtifactReference, BriefRevision, DesignRevision } from "@octave/contracts";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../controls.tsx";
-import { Preview } from "../studio/preview.tsx";
+import { useApprovedMockup } from "../implementation/use-approved-mockup.ts";
+import { Preview, PreviewPage } from "../studio/preview.tsx";
 import type { Designs } from "../studio/studio-state.ts";
 import { useFrameEscape } from "../studio/use-frame-escape.ts";
 import { Popover } from "../ui/popover.tsx";
-import { noticeTitle } from "./mockups.ts";
+import { mockupHeading, type OfferedMockup } from "./mockups.ts";
 import { Button } from "../ui/button.tsx";
 
 /** An approval or its undoing that the workspace does not show yet. A handoff in between would leave with the old state. */
@@ -31,32 +32,30 @@ export function useMockupChoice(designs: Designs) {
 
 interface NoticeProps {
   designs: Designs;
-  revisions: DesignRevision[];
-  isMentioned: boolean;
+  mockups: OfferedMockup[];
   disabled: boolean;
   choice: ReturnType<typeof useMockupChoice>;
 }
 
-/** Which mockups would stay behind. It only tells, and nothing waits for an answer. */
-export function MockupNotice({ designs, revisions, isMentioned, disabled, choice }: NoticeProps) {
-  const isIncluded = ({ id }: DesignRevision) => designs.approvedIds.has(id);
-  const labels = (some: DesignRevision[]) => some.map(designs.label);
-  const missing = revisions.filter((revision) => !isIncluded(revision));
-  const isOne = revisions.length === 1;
+/** Which mockups go along with the brief, and which stay behind. It only tells, and nothing waits for an answer. */
+export function MockupNotice({ designs, mockups, disabled, choice }: NoticeProps) {
+  if (mockups.length === 0) return null;
+  const labels = (isIncluded: boolean) => mockups.filter((mockup) => mockup.isIncluded === isIncluded).map(({ revision }) => designs.label(revision));
+  const heading = mockupHeading({ included: labels(true), missing: labels(false), isApprovedHere: mockups.some(({ revision, isIncluded }) => isIncluded && choice.chosen.includes(revision.id)) });
   return (
-    <section className="mockup-notice" aria-label="Mockup inclusion" data-included={missing.length === 0 || undefined}>
-      <b aria-live="polite">{missing.length < revisions.length && <Icon name="check" small />} {noticeTitle({ included: labels(revisions.filter(isIncluded)), missing: labels(missing), isMentioned })}</b>
+    <section className="mockup-notice" aria-label="Mockup inclusion" data-missing={labels(false).length > 0 || undefined}>
+      <b aria-live="polite">{heading}</b>
       <ul>
-        {revisions.map((revision) => {
+        {mockups.map(({ revision, isIncluded }) => {
           const label = designs.label(revision);
+          const isChosen = choice.chosen.includes(revision.id);
           return (
-            <li key={revision.id} data-one={isOne || undefined}>
-              <span>{!isOne && <strong>{label}</strong>} {revision.title}</span>
-              <MockupPreview revision={revision} label={label} />
-              <Button type="button" className="outline" isWorking={choice.pendingId === revision.id} disabled={disabled || choice.isPending} onClick={() => choice.choose(revision, !isIncluded(revision))}>
-                {isIncluded(revision) ? "Undo approval" : `Approve ${label}`}
-              </Button>
-            </li>
+            <MockupRow key={revision.id} label={label} title={revision.title} isIncluded={isIncluded} isSettled={isIncluded && !isChosen}
+              preview={<Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport="auto" />}>
+              {(!isIncluded || isChosen) && <Button type="button" className="outline" isWorking={choice.pendingId === revision.id} workingText="Saving" disabled={disabled || choice.isPending} onClick={() => choice.choose(revision, !isIncluded)}>
+                {isIncluded ? "Undo approval" : `Approve ${label}`}
+              </Button>}
+            </MockupRow>
           );
         })}
       </ul>
@@ -65,21 +64,52 @@ export function MockupNotice({ designs, revisions, isMentioned, disabled, choice
   );
 }
 
+/** The mockups of an approved version, as they were approved with it. */
+export function ApprovedMockups({ revision, references }: { revision: BriefRevision; references: ArtifactReference[] }) {
+  if (references.length === 0) return null;
+  return (
+    <section className="mockup-notice" aria-label="Mockup inclusion">
+      <ul>{references.map((reference) => <ApprovedMockup key={reference.id} briefId={revision.id} reference={reference} />)}</ul>
+    </section>
+  );
+}
+
+function ApprovedMockup({ briefId, reference: { label, title, revision } }: { briefId: string; reference: ArtifactReference }) {
+  const mockup = useApprovedMockup(briefId, revision!);
+  const pageId = `${briefId}/${revision}`;
+  return (
+    <MockupRow label={label} title={title ?? mockup?.title ?? ""} isIncluded isSettled
+      preview={<PreviewPage id={pageId} html={mockup?.isInteractive ? undefined : mockup === null ? null : mockup?.html} address={mockup?.isInteractive ? `octave-studio://ready/${pageId}` : undefined} title={`Preview of ${label}`} viewport="auto" />} />
+  );
+}
+
+/** `isSettled`: approved before the modal opened. */
+function MockupRow({ label, title, isIncluded, isSettled, preview, children }: { label: string; title: string; isIncluded: boolean; isSettled: boolean; preview: ReactNode; children?: ReactNode }) {
+  return (
+    <li>
+      <Icon name={isIncluded ? "check" : "studio"} />
+      <span><strong>{label}</strong> {title}{isSettled && <> <small>Approved</small></>}</span>
+      <MockupPreview label={label} title={title}>{preview}</MockupPreview>
+      {children}
+    </li>
+  );
+}
+
 /** The page as it works in the Studio. Looking at it approves nothing. */
-function MockupPreview({ revision, label }: { revision: DesignRevision; label: string }) {
+function MockupPreview({ label, title, children }: { label: string; title: string; children: ReactNode }) {
   const id = useId();
   const popover = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   useFrameEscape(popover, () => popover.current!.hidePopover());
   return (
     <>
-      <button type="button" className="outline" popoverTarget={id} aria-haspopup="dialog">Preview {label}</button>
+      <button type="button" className="outline" popoverTarget={id} aria-haspopup="dialog" aria-label={`Preview ${label}`}>Preview</button>
       <Popover id={id} ref={popover} className="mockup-preview" role="dialog" aria-label={`${label} preview`} onToggle={(event) => setIsOpen(event.newState === "open")}>
         <header>
-          <strong>{label} · {revision.title}</strong>
+          <strong>{label} · {title}</strong>
           <button type="button" className="outline" popoverTarget={id} popoverTargetAction="hide" autoFocus>Close</button>
         </header>
-        {isOpen && <Preview studio={revision.studio} revisionId={revision.id} title={`Preview of ${label}`} viewport="auto" />}
+        {isOpen && children}
       </Popover>
     </>
   );

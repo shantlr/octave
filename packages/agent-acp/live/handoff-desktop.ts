@@ -11,6 +11,7 @@ import type { AgentSelection, OctaveBridge } from "@octave/contracts";
 import type { Launch } from "../../../apps/desktop/src/main/launch.ts";
 import { isAlive, processTree } from "../../../tests/support/processes.ts";
 import { openCard } from "../../../tests/support/studio.ts";
+import { approveShown } from "../../../tests/support/handoff.ts";
 import { chooseAgent } from "../../../tests/support/select.ts";
 import { electronPath, launchEnvironment, newId } from "../../../tools/launch.ts";
 import { acquireBuild } from "../../../tools/test-build.ts";
@@ -177,18 +178,7 @@ async function claudeToFolder() {
     await button("Edit brief").click();
     await page.getByRole("textbox", { name: "Goal" }).fill("Show the runs of the last week.");
   }
-  await button("Approve & implement").click();
-  await page.getByRole("dialog", { name: "Implement now" }).waitFor();
-  await page.keyboard.press("Escape");
-  // The handoff can stay open below it, and both fade out.
-  await until("the dialogs to close", async () => {
-    await wait(400);
-    if ((await page.getByRole("dialog").count()) === 0) return true;
-    await page.keyboard.press("Escape");
-    return false;
-  }, 10_000);
-  await button("Discussion menu").click();
-  await button("Decisions & brief history").click();
+  await approveShown(page, discussionId);
   await button("Ready").click();
   const frozen = await page.getByLabel("Approved Markdown").textContent();
   await page.keyboard.press("Escape");

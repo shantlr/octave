@@ -185,7 +185,7 @@ const setup = "mkdir node_modules && echo installed > node_modules/shop";
 /** Ends the dialog of a launch. Resolves with the new discussion. */
 async function launch() {
   const known = (await workspace()).implementations.length;
-  await button("Start").click();
+  await page.getByRole("button", { name: /^(Approve & start|Start)/ }).click();
   await until("the launch", async () => (await workspace()).implementations.length > known, 10_000);
   return (await workspace()).implementations.at(-1)!.discussionId;
 }
@@ -273,11 +273,11 @@ async function brief() {
   await button("Edit brief").click();
   await page.getByRole("textbox", { name: "Goal" }).fill('Read the three-letter currency in the approved mockup. Add the line `export const currency = "...";` with that code at the end of src/price.ts, and commit it.');
   await page.getByRole("textbox", { name: "Acceptance checks" }).fill("There is exactly one commit\nNo other file is changed");
-  await button("Approve & implement").click();
+  await button("Review handoff").click();
   await button("Choose repository…").click();
   await page.getByText("2 files in shop have changes that are not committed.").waitFor();
-  await chooseAgent(page.getByRole("dialog"), "Model", claude);
-  if (values.auto) await choose(page.getByRole("dialog"), "Permissions", { value: "auto" });
+  await chooseAgent(page.locator(".handoff-modal"), "Implementation model", claude);
+  if (values.auto) await choose(page.locator(".handoff-modal"), "Project permissions", { value: "auto" });
   await button("Setup command optional").click();
   await page.getByRole("textbox", { name: "Setup command" }).fill(setup);
   await shoot("claude-code-launch");

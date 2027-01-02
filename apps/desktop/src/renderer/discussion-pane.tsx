@@ -30,7 +30,7 @@ interface Props {
   studio: StudioControl;
   brief: BriefControl;
   onBrief: (brief: Brief) => void;
-  onHandoff: (revision?: import("@octave/contracts").BriefRevision) => void;
+  onHandoff: (briefId?: string) => void;
   knowledge: KnowledgeControl;
   /** Opens the knowledge of the project: a topic, or the rules. */
   onKnowledge: (topic?: string) => void;

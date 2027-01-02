@@ -9,6 +9,7 @@ import { designReference, emptyBrief, type OctaveBridge } from "@octave/contract
 import { fixtureIds } from "@octave/core/scenarios";
 import type { Page } from "@playwright/test";
 import { colorsOf } from "../support/button-colors.ts";
+import { approveShown } from "../support/handoff.ts";
 import { expect, test, type Instance } from "../support/lab.ts";
 import { approvedState, startPaste } from "../support/studio.ts";
 
@@ -39,12 +40,8 @@ async function openHandoff(octave: Instance) {
 }
 
 async function approveAndReview(octave: Instance) {
-  await button(octave, "Approve & implement").click();
-  await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
-  await octave.page.keyboard.press("Escape");
-  await expect(octave.page.getByRole("dialog")).toHaveCount(0);
-  await button(octave, "Discussion menu").click();
-  await button(octave, "Decisions & brief history").click();
+  await expect(button(octave, "Review handoff")).toBeEnabled();
+  await approveShown(octave.page, diagnostics);
   await button(octave, "Ready").click();
 }
 
@@ -162,7 +159,6 @@ test("an approved brief keeps A1 after B1 is approved and after a restart, and i
     });
 
     await test.step("a later approval updates the working brief only", async () => {
-      await octave.page.getByRole("button", { name: "Edit brief" }).click();
       await field(octave, "Goal").fill("Show the last events, and who asked.");
       await leaveHandoff(octave);
       await approveNew(octave, "B1", page("Loud board", "#ffd9c7", address));

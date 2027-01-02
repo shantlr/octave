@@ -74,7 +74,7 @@ Individual commands are also available.
     pnpm test:integration                         # integration checks without Electron
     pnpm test                                     # both groups in a single run
     pnpm test:e2e                                 # real Electron windows, hidden
-    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, history, experiment, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, files, comments, ideas, memory, reply-sources, studio, map, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
+    pnpm test:e2e --scenario parallel-instances   # or smoke, workspace, history, experiment, agent-settings, account-check, inventory, pinned-models, model-selector, drafts, session-notes, files, comments, ideas, memory, reply-sources, studio, map, phone-preview, element-comments, tweaks, set-aside, brief, living-brief, handoff, handoff-modal, review, resize, implementation, terminal, open-in, git-graph, lifecycle, worktrees, failure-report
     pnpm build && pnpm start                      # a build that needs no server
     pnpm measure:agents                           # storage and duplicates, from recordings
     node --disable-warning=ExperimentalWarning tools/check-vps.ts   # runners over SSH, in Docker with a second disk

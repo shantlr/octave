@@ -5,11 +5,13 @@ import { fixtureIds } from "@octave/core/scenarios";
 import type { Locator } from "@playwright/test";
 import type { FakeClaude } from "../../packages/agent-acp/test/steering/fake-claude.ts";
 import { expect, test as base, type Instance } from "../support/lab.ts";
-import { openHandoff } from "../support/handoff.ts";
+import { approveShown, openHandoff } from "../support/handoff.ts";
 import { delayNextComment } from "../support/comment-save.ts";
 import { choose, chooseModel, field as select, modelPicker } from "../support/select.ts";
 import { StandInAgents } from "../support/stand-ins.ts";
 import { expectNear } from "../support/near.ts";
+import { holdLaunches } from "../support/held-launches.ts";
+import { createRepository } from "../../packages/core/test/support/repository.ts";
 
 /** The sample agent drafts by fixed rules. In one test, the real adapter of Claude Code does, above an agent that the test plays. */
 const test = base.extend<{ agents: StandInAgents }>({
@@ -93,7 +95,7 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
   await octave.message.fill("An unsent thought");
 
   await openRecords(octave);
-  await expect(button(octave, "Approve & implement")).toBeDisabled();
+  await expect(button(octave, "Review handoff")).toBeDisabled();
   await page.getByRole("checkbox", { name: "Hide Zanzibar everywhere." }).uncheck();
   await expect(bar(octave)).toContainText("Reads 3 messages and 1 decision");
   await octave.screenshot("70-handoff-start");
@@ -120,14 +122,17 @@ test("a discussion becomes a drafted, checked, approved and exported brief", asy
   });
 
   await expect(page.getByRole("dialog", { name: "Handoff" })).toBeFocused();
-  await expect(button(octave, "Approve & implement")).toBeDisabled();
+  await expect(button(octave, "Review handoff")).toBeDisabled();
   await button(octave, "Park all for later").click();
   const shown = await preview(octave).textContent();
   await page.keyboard.press("Meta+Enter");
-  await page.getByRole("dialog", { name: "Implement now" }).waitFor();
+  // It opens for a look, and approves nothing.
+  await expect(page.locator(".handoff-modal")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).toHaveCount(0);
+  expect((await workspace(octave)).briefWork.revisions).toHaveLength(0);
   await openRecords(octave);
+  await approveShown(page, diagnostics);
   await button(octave, "Ready").click();
   const approved = page.getByLabel("Approved Markdown");
   await expect(approved).toHaveText(shown!, { useInnerText: false });
@@ -182,29 +187,31 @@ for (const kind of ["decision", "note"] as const) {
     await answer(octave);
     await expect(button(octave, "Review suggestions")).toBeVisible();
     await expect(preview(octave)).not.toContainText(text);
-    await expect(button(octave, "Approve & implement")).toBeDisabled();
+    await expect(button(octave, "Review handoff")).toBeDisabled();
     await octave.quit();
   });
 }
 
-test("editing from Ready and pressing Command+Enter submits the new revision", async ({ lab }) => {
+test("editing from Ready and pressing Command+Enter hands off the new text, and the approved one stays", async ({ lab }) => {
   const octave = await lab.open("revision");
   await openDiagnostics(octave);
   await openRecords(octave);
   await button(octave, "Edit brief").click();
   await field(octave, "Goal").fill("Use blue tiles.");
-  await button(octave, "Approve & implement").click();
-  const launch = octave.page.getByRole("dialog", { name: "Implement now" });
-  await expect(launch).toContainText("Ready 1");
-  await octave.page.keyboard.press("Escape");
-  await expect(octave.page.locator("dialog")).toHaveCount(0);
-  await openRecords(octave);
+  await approveShown(octave.page, diagnostics);
   await button(octave, "Ready").click();
-  await button(octave, "Edit brief").click();
   await field(octave, "Goal").fill("Use green tiles.");
   await expect(preview(octave)).toContainText("Use green tiles.");
   await field(octave, "Goal").press("Meta+Enter");
-  await expect(launch).toContainText("Ready 2");
+  const handoff = octave.page.locator(".handoff-modal");
+  await expect(handoff).toContainText("Use green tiles.");
+  await expect(handoff.getByRole("button", { name: "Approve & start" })).toBeVisible();
+  await expect(handoff).not.toContainText("Ready 1");
+  expect((await workspace(octave)).briefWork.revisions).toHaveLength(1);
+  await octave.page.keyboard.press("Escape");
+  await expect(octave.page.locator("dialog")).toHaveCount(0);
+  await openRecords(octave);
+  await approveShown(octave.page, diagnostics);
   const { revisions } = (await workspace(octave)).briefWork;
   expect(revisions[0]?.markdown).toContain("Use blue tiles.");
   expect(revisions[1]?.markdown).toContain("Use green tiles.");
@@ -222,11 +229,7 @@ test("a goal is enough for a brief, and no agent is needed", async ({ lab }) => 
   await field(octave, "Goal").fill("Show why an agent stopped.");
   const expected = "# New discussion\n\nProject: Octave\n\n## Goal\n\nShow why an agent stopped.\n";
   expect((await saveTo(octave, join(lab.root, "draft.md"))).toString("utf8")).toBe(expected);
-  await button(octave, "Approve & implement").click();
-  await octave.page.getByRole("dialog", { name: "Implement now" }).waitFor();
-  await octave.page.keyboard.press("Escape");
-  await expect(octave.page.locator("dialog")).toHaveCount(0);
-  await openRecords(octave);
+  await approveShown(octave.page, "d");
   await button(octave, "Ready").click();
   expect((await saveTo(octave, join(lab.root, "ready.md"))).toString("utf8")).toBe(expected);
   expect((await octave.controlAgent({ type: "stats" })).connections).toBe(0);
@@ -570,13 +573,13 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   const edited = (await editor.inputValue()).replace(words.goal, "Explain each stop.");
   await editor.fill(edited);
   await octave.screenshot("compact-edit");
-  await button(octave, /Approved mockup Event card · A1/).click();
-  await expect(button(octave, "Back to brief Esc")).toBeVisible();
-  await expect(page.frameLocator('iframe[title="Event card"]').getByText("Recent events")).toBeVisible();
+  await page.keyboard.press("Meta+Enter");
+  await expect(preview(octave)).toContainText("Explain each stop.");
+  await button(octave, "Preview A1").click();
+  await expect(page.frameLocator('iframe[title="Preview of A1"]').getByText("Recent events")).toBeVisible();
   await octave.screenshot("compact-preview");
   await page.keyboard.press("Escape");
-  await expect(editor).toHaveValue(edited);
-  await page.keyboard.press("Meta+Enter");
+  await expect(page.getByRole("dialog", { name: "A1 preview" })).toHaveCount(0);
   await expect(preview(octave)).toContainText("Explain each stop.");
   await expect(permissions).toHaveText("Auto");
   // An open question blocks approval.
@@ -587,8 +590,16 @@ test("compact handoff generates, previews and edits one document", async ({ lab 
   await select(page, "Implementation model").click();
   await octave.screenshot("compact-model");
   await page.keyboard.press("Escape");
+  const folder = createRepository(join(lab.root, "shop"), { "README.md": "# Shop\n" });
+  await octave.app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [folder] });
+  }, folder);
+  await button(octave, "Choose repository…").click();
+  await expect(button(octave, "Approve & start")).toBeEnabled();
+  const launches = await holdLaunches(octave);
   await page.keyboard.press("Meta+Enter");
-  await expect(page.getByRole("dialog", { name: "Implement now" })).toBeVisible();
+  await expect.poll(launches.asked).toBe(1);
+  await launches.fail();
   await expect.poll(async () => (await workspace(octave)).briefWork.revisions.at(-1)?.markdown).toContain("revision card");
 });
 

@@ -93,10 +93,10 @@ async function handoff(octave: Instance, title: string, look?: () => Promise<voi
   await showPlan(octave);
   await lane(octave, title).click();
   await inPane(octave, "Review handoff").click();
-  const dialog = page.getByRole("dialog", { name: "Implement now" });
-  await expect(dialog.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  const dialog = page.getByRole("dialog", { name: "Handoff" });
+  await expect(dialog.getByRole("button", { name: "Approve & start" })).toBeEnabled();
   await look?.();
-  await dialog.getByRole("button", { name: "Start", exact: true }).click();
+  await dialog.getByRole("button", { name: "Approve & start" }).click();
   await expect(dialog).toHaveCount(0);
 }
 
@@ -174,9 +174,9 @@ test("a feature goes from a suggested name to main while its last brief stays a 
 
   await test.step("a cancelled Handoff leaves no branch, and the first real one creates it", async () => {
     await inPane(octave, "Review handoff").click();
-    const dialog = page.getByRole("dialog", { name: "Implement now" });
+    const dialog = page.getByRole("dialog", { name: "Handoff" });
     await expect(dialog).toContainText("This Handoff creates it from main");
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toHaveCount(0);
     expect(branches(root)).toEqual(untouched);
     await handoff(octave, "Message editor", async () => { await page.screenshot({ path: "test-reports/screenshots/feature-handoff.png", animations: "disabled" }); });
